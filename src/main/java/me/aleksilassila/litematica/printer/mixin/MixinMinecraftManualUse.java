@@ -1,6 +1,9 @@
 package me.aleksilassila.litematica.printer.mixin;
 
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import me.aleksilassila.litematica.printer.config.Configs;
+import me.aleksilassila.litematica.printer.integration.inventory.ManualEasyPlace;
 import me.aleksilassila.litematica.printer.runtime.RuntimeAccess;
 import net.minecraft.client.Minecraft;
 import net.minecraft.world.level.block.AnvilBlock;
@@ -12,6 +15,13 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 @Mixin(Minecraft.class)
 public abstract class MixinMinecraftManualUse {
+
+    // Only the queued physical click may arm a deferred placement. Vanilla's second call repeats while held.
+    @WrapOperation(method = "handleKeybinds", at = @At(value = "INVOKE",
+            target = "Lnet/minecraft/client/Minecraft;startUseItem()V", ordinal = 0))
+    private void litematicaPrinter$manualUse(Minecraft client, Operation<Void> original) {
+        ManualEasyPlace.withInput(() -> original.call(client));
+    }
 
     @Inject(method = "startUseItem", at = @At("HEAD"), cancellable = true)
     private void preserveManualAnvilScreens(CallbackInfo ci) {

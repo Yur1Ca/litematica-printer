@@ -50,13 +50,15 @@ final class MiningFeedback {
             BlockState state = level.getBlockState(pos);
             if (state.isAir() || state.getBlock() instanceof LiquidBlock) {
                 iterator.remove();
-                MineDebugLog.write("mine pending cleared pos=" + MineDebugLog.pos(pos) + " reason=state_cleared");
+                if (MineDebugLog.ENABLED) MineDebugLog.write("mine pending cleared pos=" + MineDebugLog.pos(pos) + " reason=state_cleared");
                 continue;
             }
             if (currentTick >= entry.getValue()) {
                 iterator.remove();
-                MineDebugLog.write("mine pending timeout pos=" + MineDebugLog.pos(pos)
-                        + " deadline=" + entry.getValue() + " state=" + MineDebugLog.describeState(state));
+                if (MineDebugLog.ENABLED) {
+                    MineDebugLog.write("mine pending timeout pos=" + MineDebugLog.pos(pos)
+                            + " deadline=" + entry.getValue() + " state=" + MineDebugLog.describeState(state));
+                }
             }
         }
     }

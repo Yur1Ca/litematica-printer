@@ -20,10 +20,24 @@ public final class PlayerInventoryProvider implements InventoryProvider {
     }
 
     @Override
+    public boolean supports(MaterialRequest request) {
+        return request.source() != MaterialRequest.Source.TAKE_IT_OUT_PICK;
+    }
+
+    @Override
+    public MaterialReservation request(MaterialRequest request, boolean inventoryChecked) {
+        return inventoryChecked ? unavailable(request) : request(request);
+    }
+
+    @Override
     public MaterialReservation request(MaterialRequest request) {
         LocalPlayer player = this.client.player;
         if (player == null || !player.containerMenu.equals(player.inventoryMenu)) {
             return unavailable(request);
+        }
+        if (request.isReservedPrint()) {
+            Item available = request.findAvailableItem(player);
+            return available == null ? unavailable(request) : MaterialReservation.available(request, available);
         }
         Inventory inventory = player.getInventory();
         // Bedrock placement uses the offhand directly; other callers keep their original slots.

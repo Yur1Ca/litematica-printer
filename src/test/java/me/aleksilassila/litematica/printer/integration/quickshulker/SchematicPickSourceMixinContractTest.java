@@ -89,7 +89,11 @@ class SchematicPickSourceMixinContractTest {
                         if (!operation.desc.endsWith("/WrapOperation;")) continue;
                         var entries = (List<?>) value(operation, "method");
                         assertNotNull(entries, "Wrapper must declare its input entry");
-                        if (entries.contains(entryName)) result.add(new Wrapper(annotation, operation, method));
+                        var atValue = value(operation, "at");
+                        var at = atValue instanceof List<?> list ? (AnnotationNode) list.get(0) : (AnnotationNode) atValue;
+                        if (entries.contains(entryName) && PICK_SELECTOR.equals(value(at, "target"))) {
+                            result.add(new Wrapper(annotation, operation, method));
+                        }
                     }
                 }
             }

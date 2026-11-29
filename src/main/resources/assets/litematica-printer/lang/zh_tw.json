@@ -121,7 +121,7 @@
   "litematica-printer.config.printSortSides": "智慧放置面排序",
   "litematica-printer.config.printSortSides.desc": "啟用後，會優先選擇更靠近玩家視角、通常更容易點到的放置面。",
   "litematica-printer.config.printSortTargets": "列印目標預取",
-  "litematica-printer.config.printSortTargets.desc": "預先準備附近的列印目標，減少高速列印時的等待；目標始終按固定分區逐層、逐行處理。\n停用後仍維持相同順序，但不預取目標。",
+  "litematica-printer.config.printSortTargets.desc": "預先快取附近目標。同層普通建材優先連續放置手中材料；裝置與特殊步驟保留施工順序。關閉後依原有逐層、逐行順序列印。",
   "litematica-printer.config.printRepairRailShape": "自動修復鐵軌形態",
   "litematica-printer.config.printRepairRailShape.desc": "啟用後，印表機會在鐵軌放置後檢查 RailShape，發現被鄰居更新改歪時會最多破壞重放 3 次。這是客戶端盡力修復，不能保證修復所有 vanilla 不穩定形態。",
   "litematica-printer.config.placeInterval": "放置間隔時間",

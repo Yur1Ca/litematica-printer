@@ -112,6 +112,10 @@ public final class ScanEngine implements RuntimeComponent {
         return this.cache.openWorkSlice(ownerKey);
     }
 
+    public Predicate<BlockPos> budgetClassification(String ownerKey, Predicate<BlockPos> classify) {
+        return this.cache.budgetClassification(ownerKey, classify);
+    }
+
     public ScanCache.ScanMetrics metricsFor(String ownerKey) {
         return this.cache.metricsFor(ownerKey);
     }

@@ -30,6 +30,8 @@ public final class HeldToolMiningProgress {
     private boolean checkPrevious;
     private boolean raisedEfficiency;
     private boolean checkingStop;
+    private boolean checkingPreviousStart;
+    private Object changedSelection;
     private int firstStart = -1;
     private boolean confirmed;
 
@@ -43,6 +45,35 @@ public final class HeldToolMiningProgress {
         if (this.firstStart >= 0 && ack >= this.firstStart) this.confirmed = true;
         if (this.confirmed || !this.raisedEfficiency && !this.checkPrevious) return heldProgress;
         return Math.min(heldProgress, this.progress(state, player, level, pos, true));
+    }
+
+    boolean canStartAfterSelection(BlockState state, LocalPlayer player, ClientLevel level, BlockPos pos) {
+        // The server can process START with the new item and the outgoing item's equipment modifier.
+        // Wait for equipment settlement if we are replacing a bonus, or either view can break on START.
+        var outgoing = this.expected;
+        this.observeHand(player);
+        return (outgoing == null || Objects.equals(outgoing, this.expected))
+                && state.getDestroyProgress(player, level, pos) < 1F && this.progress(state, player, level, pos) < 1F;
+    }
+
+    boolean waitForEquipmentTick(BlockState state, LocalPlayer player, ClientLevel level, BlockPos pos,
+                                 ToolSwitchService tools) {
+        if (this.changedSelection == null) return false;
+        if (this.firstStart >= 0 && tools.lastAcknowledgedMiningAction() >= this.firstStart) {
+            this.changedSelection = null;
+            return false;
+        }
+        boolean previouslyInstant;
+        this.checkingPreviousStart = true;
+        try {
+            previouslyInstant = this.progress(state, player, level, pos, false) >= 1F;
+        } finally {
+            this.checkingPreviousStart = false;
+        }
+        if (!previouslyInstant || this.progress(state, player, level, pos) >= 1F) return false;
+        if (!tools.equipmentTickConfirmed(this.changedSelection)) return true;
+        this.changedSelection = null;
+        return false;
     }
 
     void started(int sequence) {
@@ -66,6 +97,7 @@ public final class HeldToolMiningProgress {
     }
 
     void reset() {
+        this.changedSelection = null;
         this.enchantments = null;
         this.itemModifiers = null;
         this.expected = null;
@@ -97,6 +129,11 @@ public final class HeldToolMiningProgress {
                 }
             });
             if (!Objects.equals(previous, this.expected)) {
+                // The Efficiency enchantment contributes an additive main-hand modifier.
+                boolean lostEfficiency = previous != null
+                        && (this.expected == null || previous.operation() != this.expected.operation()
+                            || previous.amount() > this.expected.amount());
+                this.changedSelection = lostEfficiency ? new Object() : null;
                 this.previousEfficiency = previous;
                 this.checkPrevious = this.enchantments != null && this.expected != null;
                 this.firstStart = -1;
@@ -112,6 +149,7 @@ public final class HeldToolMiningProgress {
         var attribute = player.getAttribute(Attributes.MINING_EFFICIENCY);
         if (attribute == null) return vanillaValue;
         var synced = attribute.getModifier(EFFICIENCY);
+        if (this.checkingPreviousStart) return this.project(attribute, synced, this.previousEfficiency);
         if (this.checkingStop) {
             // The client can still display the first pick's +26 after pick -> shovel -> pick.
             return this.checkPrevious && !Objects.equals(synced, this.previousEfficiency)

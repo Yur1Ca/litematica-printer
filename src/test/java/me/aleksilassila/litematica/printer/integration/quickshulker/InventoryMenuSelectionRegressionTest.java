@@ -46,7 +46,7 @@ class InventoryMenuSelectionRegressionTest {
             var chest = ChestMenu.threeRows(68, fixture.player.inventory);
             fixture.player.containerMenu = chest;
 
-            assertFalse(callInventoryUtility(fixture, "swapItemToMainHand", bed));
+            assertFalse(callInventoryUtility(fixture, "setPickedItemToHand", bed));
             assertTrue(fixture.traffic.isEmpty());
             assertSame(chest, fixture.player.containerMenu);
             assertSame(bed, fixture.player.inventory.getItem(10));
@@ -105,6 +105,45 @@ class InventoryMenuSelectionRegressionTest {
             assertFalse(fixture.guard.isWaiting());
             assertTrue(fixture.requests.isEmpty());
             assertSame(bed, fixture.player.getMainHandItem());
+        }
+    }
+
+    @ParameterizedTest @ValueSource(booleans = {false, true})
+    void swapsTheLooseStackThatSelectionFound(boolean matching) throws Exception {
+        try (var fixture = new MaterialSelectionFixture()) {
+            var bed = new ItemStack(Items.WHITE_BED);
+            fixture.player.inventory.setItem(10, bed);
+            fixture.player.inventory.setItem(31, bed.copy());
+            assertFalse(matching ? fixture.matching(s -> s.is(Items.WHITE_BED), bed, -1)
+                    : fixture.items(new Item[]{Items.WHITE_BED}, -1));
+            assertEquals(java.util.List.of("select:2", "swap:10:2"), fixture.traffic);
+        }
+    }
+
+    @Test
+    void takesTheOnlyLooseStackFromTheOffhand() throws Exception {
+        try (var fixture = new MaterialSelectionFixture()) {
+            var bed = new ItemStack(Items.WHITE_BED);
+            fixture.player.inventory.setItem(40, bed);
+            assertFalse(fixture.items(new Item[]{Items.WHITE_BED}, -1));
+            assertEquals(java.util.List.of("select:2", "swap:45:2"), fixture.traffic);
+            fixture.player.inventory.setItem(40, ItemStack.EMPTY);
+            fixture.player.inventory.setItem(2, bed);
+            fixture.tick++;
+            assertTrue(fixture.items(new Item[]{Items.WHITE_BED}, -1));
+            assertTrue(fixture.requests.isEmpty());
+        }
+    }
+
+    @Test
+    void requestsBuildingMaterialWhenTheOnlyPumpkinIsWorn() throws Exception {
+        try (var fixture = new MaterialSelectionFixture()) {
+            var pumpkin = new ItemStack(Items.CARVED_PUMPKIN);
+            fixture.player.inventory.setItem(39, pumpkin);
+            assertFalse(fixture.items(new Item[]{Items.CARVED_PUMPKIN}, -1));
+            assertEquals(1, fixture.requests.size());
+            assertTrue(fixture.traffic.isEmpty());
+            assertSame(pumpkin, fixture.player.inventory.getItem(39));
         }
     }
 

@@ -2,9 +2,19 @@
 package me.aleksilassila.litematica.printer.handler.handlers.bedrock;
 
 import java.util.List;
+import me.aleksilassila.litematica.printer.config.Configs;
+import me.aleksilassila.litematica.printer.handler.InventoryAvailabilityTracker;
+import me.aleksilassila.litematica.printer.handler.handlers.print.PrintTargetScheduler;
 import me.aleksilassila.litematica.printer.handler.handlers.print.PrintTaskBuildResult;
+import me.aleksilassila.litematica.printer.handler.handlers.print.SortedSchematicTargetQueue;
+import me.aleksilassila.litematica.printer.handler.scan.ScanCache;
+import me.aleksilassila.litematica.printer.handler.scan.ScanEngine;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.component.DataComponents;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.item.component.ItemContainerContents;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
@@ -15,6 +25,65 @@ class PrintWorkflowMaterialRecoveryTest {
     private static final BlockPos TARGET = new BlockPos(0, 64, 0);
 
     @BeforeAll static void bootstrap() { BedrockPlacementRegressionTest.bootstrap(); }
+
+    @Test void unequippingTheMissingPumpkinWakesTheOrdinaryQueueAtItsNextTick() throws Exception {
+        try (var f = new WaterSupportRegressionTest.WaterFixture()) {
+            var tracker = new InventoryAvailabilityTracker();
+            var inv = f.client.player.getInventory();
+            var pumpkin = new ItemStack(Items.CARVED_PUMPKIN);
+            inv.setItem(39, pumpkin);
+            tracker.tick(f.client.player);
+            var engine = new ScanEngine(() -> null, () -> null, new ScanCache());
+            var targets = new PrintTargetScheduler(new SortedSchematicTargetQueue(engine), () -> {});
+            targets.waitForMaterial(TARGET, 1, false, new Item[]{Items.CARVED_PUMPKIN});
+            var revision = tracker.gainRevision();
+            inv.setItem(39, ItemStack.EMPTY);
+            inv.setItem(10, pumpkin);
+            for (int tick = 2; tick <= 21; tick++) {
+                tracker.tick(f.client.player);
+                targets.wakeMaterials(items -> tracker.gainedSince(items, revision));
+                var ready = targets.readyOrdinaryTargets(tick).iterator();
+                if (ready.hasNext()) {
+                    assertEquals(TARGET, ready.next());
+                    assertEquals(2, tick, "First ready tick after moving worn gear to main inventory");
+                    return;
+                }
+            }
+            fail("The bounded retry deadline was lost");
+        }
+    }
+
+    @Test void refillingIceInTheSameBoxWakesAnExistingWaterStageAtItsNextTick() throws Exception {
+        boolean old = Configs.Placement.QUICK_SHULKER.getBooleanValue();
+        try (var f = new WaterSupportRegressionTest.WaterFixture()) {
+            Configs.Placement.QUICK_SHULKER.setBooleanValue(true);
+            var tracker = new InventoryAvailabilityTracker();
+            var inv = f.client.player.getInventory();
+            var box = new ItemStack(Items.BLUE_SHULKER_BOX);
+            inv.setItem(10, box);
+            tracker.tick(f.client.player);
+            f.now = 1;
+            var stage = f.build(TARGET);
+            var context = f.context(TARGET);
+            f.workflows.onMaterialUnavailable(context, false, stage.action().getRequiredItems(context.requiredState.getBlock()));
+            long revision = tracker.gainRevision();
+            box.set(DataComponents.CONTAINER, ItemContainerContents.fromItems(List.of(new ItemStack(Items.ICE, 8))));
+            for (f.now = 2; f.now <= 21; f.now++) {
+                tracker.tick(f.client.player);
+                f.workflows.wakeMaterials(items -> tracker.gainedSince(items, revision));
+                f.workflows.tick(f.level, f.schematic);
+                if (f.workflows.hasReadyWorkflow()) {
+                    assertEquals(List.of(TARGET), f.workflows.readyTargetPositions());
+                    assertTrue(f.build(TARGET).hasAction());
+                    assertEquals(2, f.now, "First ready tick after refilling the same box");
+                    return;
+                }
+            }
+            fail("The bounded retry deadline was lost");
+        } finally {
+            Configs.Placement.QUICK_SHULKER.setBooleanValue(old);
+        }
+    }
 
     @Test void ordinaryMaterialWaitRechecksAfterTwentyTicksButNotOnNeighbourTraffic() throws Exception {
         try (var f = new WaterSupportRegressionTest.WaterFixture()) {

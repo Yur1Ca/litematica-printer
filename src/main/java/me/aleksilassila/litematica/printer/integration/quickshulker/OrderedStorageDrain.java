@@ -3,6 +3,7 @@ package me.aleksilassila.litematica.printer.integration.quickshulker;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.BooleanSupplier;
+import me.aleksilassila.litematica.printer.integration.quickshulker.OrderedStorageEntry.WholeReturn;
 import me.aleksilassila.litematica.printer.integration.containersync.ContainerSyncPlan;
 import me.aleksilassila.litematica.printer.integration.containersync.ContainerSyncTransfer;
 import net.minecraft.client.Minecraft;
@@ -21,13 +22,81 @@ final class OrderedStorageDrain {
     private ContainerSyncTransfer transfer;
     private boolean needsAttention;
     private boolean restored;
+    private ConfirmedMenuBatch pressureBatch;
+    private List<WholeReturn> batchReturns = List.of();
+    private List<OrderedStorageEntry> confirmedReturns;
 
     OrderedStorageDrain(BooleanSupplier returnsEnabled) { this.returnsEnabled = returnsEnabled; }
 
     boolean active() { return ownedMenu != null; }
+    boolean waitingForBatchReceipt() { return pressureBatch != null; }
     boolean restored() { return restored; }
 
-    void begin(Minecraft client, AbstractContainerMenu menu, int returnSlot, List<Integer> destinations) {
+    enum Start { READY, SOURCE_CHANGED, NO_SPACE }
+
+    /** Each complete move returns a borrowed stack to its own empty box slot and restores the staging hotbar. */
+    boolean startPressureBatch(Minecraft client, AbstractContainerMenu menu, List<OrderedStorageEntry> candidates) {
+        if (candidates.size() < 2 || client.getConnection() == null || client.getConnection().getConnection() == null) return false;
+        var inventory = client.player.getInventory();
+        int scratch = -1;
+        for (int index : me.aleksilassila.litematica.printer.mixin.printer.litematica.InventoryUtilsAccessor.getPICK_BLOCKABLE_SLOTS()) {
+            if (QuickShulkerSupport.isSafeHotbarTarget(index, candidates.getFirst().originalBoxSlot, inventory.getItem(index))
+                    && me.aleksilassila.litematica.printer.mixin.printer.litematica.InventoryUtilsAccessor.canPickToSlot(inventory, index)) {
+                scratch = menu.findSlot(inventory, index).orElse(-1);
+                if (scratch >= 0) break;
+            }
+        }
+        if (scratch < 0) return false;
+        return startPressureBatch(client, menu, candidates, scratch);
+    }
+
+    boolean startPressureBatch(Minecraft client, AbstractContainerMenu menu, List<OrderedStorageEntry> candidates, int scratch) {
+        var inventory = client.player.getInventory();
+        var batch = new ConfirmedMenuBatch(client, menu);
+        var moves = new ArrayList<WholeReturn>(candidates.size());
+        for (var entry : candidates) {
+            var move = entry.wholeReturn(inventory, menu);
+            if (move == null || moves.stream().anyMatch(move::overlaps)) return false;
+            int source = move.playerSlot();
+            int target = entry.sourceContainerSlot;
+            if (entry.playerInventorySlot < 9) {
+                if (!batch.swap(target, source)) return false;
+            } else if (!batch.stagePlayer(source, scratch) || !batch.swap(target, scratch) || !batch.swap(source, scratch)) {
+                return false;
+            }
+            moves.add(move);
+        }
+        if (!batch.send()) return false;
+        this.ownedMenu = menu;
+        this.connection = client.getConnection();
+        this.pressureBatch = batch;
+        this.batchReturns = moves;
+        this.restored = false;
+        return true;
+    }
+
+    List<OrderedStorageEntry> takeConfirmedReturns() {
+        var completed = this.confirmedReturns;
+        this.confirmedReturns = null;
+        return completed;
+    }
+
+    Start startReturn(Minecraft client, AbstractContainerMenu menu, int source,
+                      OrderedStorageEntry entry, OrderedStorageOrigin origin) {
+        if (source < 0) return Start.SOURCE_CHANGED;
+        var slot = menu.getSlot(source);
+        var stack = slot.getItem();
+        if (!entry.acceptsRemainder(stack)) return Start.SOURCE_CHANGED;
+        boolean exchange = origin != null && origin == entry.origin
+                && OrderedStorageStacks.canExchangeDisplaced(client.player, menu, slot, entry);
+        List<Integer> destinations = exchange ? List.of(entry.sourceContainerSlot)
+                : OrderedStorageStacks.buildRestoreDestinations(menu, entry, stack);
+        if (!exchange && !OrderedStorageStacks.canFit(menu, destinations, stack)) return Start.NO_SPACE;
+        begin(client, menu, source, destinations, exchange);
+        return Start.READY;
+    }
+
+    void begin(Minecraft client, AbstractContainerMenu menu, int returnSlot, List<Integer> destinations, boolean exchange) {
         this.ownedMenu = menu;
         this.connection = client.getConnection();
         this.requestedMenu = null;
@@ -50,15 +119,22 @@ final class OrderedStorageDrain {
         var source = menu.slots.get(returnSlot);
         int hotbar = source.getContainerSlot();
         boolean swap = slots.size() == 2 && client.player != null
-                && source.container == client.player.getInventory() && hotbar >= 0 && hotbar < 9
-                && source.mayPickup(client.player) && state.get(1).isEmpty()
+                && source.container == client.player.getInventory() && (hotbar >= 0 && hotbar < 9 || exchange && hotbar == 40)
+                && source.mayPickup(client.player) && (state.get(1).isEmpty() || exchange)
                 && menu.slots.get(slots.get(1)).mayPlace(cursor)
                 && menu.slots.get(slots.get(1)).getMaxStackSize(cursor) >= cursor.getCount();
         if (swap) {
             // The complete hotbar stack fits the first preferred empty slot. A single vanilla
             // number-key swap has the same final state and never puts the stack on the cursor.
+            state.set(0, state.get(1));
             state.set(1, cursor.copy());
             steps.add(new ContainerSyncPlan.Step(1, hotbar, 0, ContainerSyncPlan.copy(state), ItemStack.EMPTY));
+        } else if (exchange) {
+            steps.add(new ContainerSyncPlan.Step(0, 0, 0, ContainerSyncPlan.copy(state), cursor));
+            var displaced = state.set(1, cursor);
+            steps.add(new ContainerSyncPlan.Step(1, 0, 0, ContainerSyncPlan.copy(state), displaced));
+            state.set(0, displaced);
+            steps.add(new ContainerSyncPlan.Step(0, 0, 0, ContainerSyncPlan.copy(state), ItemStack.EMPTY));
         } else {
             steps.add(new ContainerSyncPlan.Step(0, 0, 0, ContainerSyncPlan.copy(state), cursor.copy()));
             for (int i = 1; i < slots.size(); i++) {
@@ -103,7 +179,10 @@ final class OrderedStorageDrain {
         tick(client);
     }
 
-    void cancel() { if (transfer != null) transfer.cancel(); }
+    void cancel() {
+        if (transfer != null) transfer.cancel();
+        if (pressureBatch != null) pressureBatch.cancelRemaining();
+    }
 
     private List<ItemStack> snapshot(AbstractContainerMenu menu) {
         return slots.stream().map(slot -> menu.slots.get(slot).getItem().copy()).toList();
@@ -111,8 +190,34 @@ final class OrderedStorageDrain {
 
     void tick(Minecraft client) {
         if (!active()) return;
-        if (client.player == null || client.getConnection() != connection) { discard(); return; }
+        if (client.player == null || client.getConnection() != connection) {
+            if (pressureBatch != null) confirmedReturns = List.of();
+            discard();
+            return;
+        }
         var current = client.player.containerMenu;
+        if (pressureBatch != null) {
+            var result = pressureBatch.result();
+            if (result == ConfirmedMenuBatch.Result.WAITING) return;
+            confirmedReturns = batchReturns.stream().filter(move ->
+                    pressureBatch.matchesConfirmed(move.playerSlot(), ItemStack.EMPTY)
+                            && pressureBatch.matchesConfirmed(move.entry().sourceContainerSlot, move.stack()))
+                    .map(WholeReturn::entry).toList();
+            restored = result == ConfirmedMenuBatch.Result.CONFIRMED;
+            boolean closeOwned = !restored && current == ownedMenu && current.getCarried().isEmpty();
+            if (closeOwned && !confirmedReturns.isEmpty()) {
+                var origin = confirmedReturns.getFirst().origin;
+                if (origin != null) origin.confirmPartialReturn(client.player, current, confirmedReturns);
+            }
+            discard();
+            if (closeOwned) {
+                client.player.closeContainer();
+                if (result == ConfirmedMenuBatch.Result.UNCONFIRMED && client.player.containerMenu == client.player.inventoryMenu) {
+                    QuickShulkerClicks.requestFullSync(client.player.inventoryMenu);
+                }
+            }
+            return;
+        }
         if (transfer != null && current == ownedMenu) {
             transfer.tick(System.nanoTime() / 1_000_000L, returnsEnabled.getAsBoolean());
             if (transfer.finished()) {
@@ -137,6 +242,11 @@ final class OrderedStorageDrain {
     }
 
     boolean observe(Minecraft client, int id, int receivedRevision, List<ItemStack> items, ItemStack cursor) {
+        if (pressureBatch != null && client.player != null && client.player.containerMenu == ownedMenu && id == ownedMenu.containerId) {
+            pressureBatch.observe(id, items, cursor);
+            tick(client);
+            return true;
+        }
         if (!active() || client.player == null || client.getConnection() != connection
                 || requestedMenu == null || requestedMenu != client.player.containerMenu
                 || id != requestedMenu.containerId || items.size() != requestedMenu.slots.size()
@@ -161,6 +271,8 @@ final class OrderedStorageDrain {
     }
 
     void discard() {
+        pressureBatch = null;
+        batchReturns = List.of();
         ownedMenu = null;
         requestedMenu = null;
         connection = null;

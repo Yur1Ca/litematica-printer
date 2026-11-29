@@ -91,10 +91,11 @@ class PickBlockInventoryExclusionTest {
         if (entry.equals("middle_click")) return QuickShulkerBridge.handlePickBlock(fixture.player, Items.STONE);
         if (entry.equals("schematic_pick")) return QuickShulkerBridge.handlePickBlock(fixture.player, new ItemStack(Items.STONE));
         var type = Class.forName("me.aleksilassila.litematica.printer.mixin.printer.litematica.MixinEasyPlaceUtils");
-        var method = type.getDeclaredMethod("litematicaPrinter$restock", CallbackInfoReturnable.class, ItemStack.class);
+        var method = type.getDeclaredMethod("litematicaPrinter$restock", CallbackInfoReturnable.class, ItemStack.class,
+                net.minecraft.core.BlockPos.class, net.minecraft.world.level.block.state.BlockState.class);
         method.setAccessible(true);
         var callback = new CallbackInfoReturnable<InteractionResult>("handleEasyPlace", true);
-        method.invoke(null, callback, new ItemStack(Items.STONE));
+        method.invoke(null, callback, new ItemStack(Items.STONE), net.minecraft.core.BlockPos.ZERO, net.minecraft.world.level.block.Blocks.STONE.defaultBlockState());
         if (callback.isCancelled()) assertSame(InteractionResult.FAIL, callback.getReturnValue());
         return callback.isCancelled();
     }

@@ -77,10 +77,9 @@ class ThirdReviewMovingBufferTest {
             assertEquals(BlockPos.ZERO, ready.iterator().next());
             targets.onResult(BlockPos.ZERO,
                     new PrintPlacementResult(true, false, PrintPlacementResult.TaskEvent.SUCCESS, -1), false);
-            // The runner asks availability again after its effective-action limit. This owns X=1
-            // in the scheduler, even though the sorted queue has already removed that offer.
+            // Reading availability leaves X=1 in the same queue until a target is actually selected.
             assertEquals(ScanAvailability.READY, ready.availability());
-            assertEquals(6, queue.pendingTargetCount());
+            assertEquals(7, queue.pendingTargetCount());
             assertEquals(7, targets.pendingTargetCount());
 
             fixture.tick(2);
@@ -106,7 +105,7 @@ class ThirdReviewMovingBufferTest {
             var ready = targets.readyOrdinaryTargets(1L);
             assertEquals(BlockPos.ZERO, ready.iterator().next());
             assertEquals(ScanAvailability.READY, ready.availability());
-            assertEquals(6, queue.pendingTargetCount());
+            assertEquals(7, queue.pendingTargetCount());
 
             fixture.tick(2);
             var movedScope = List.of(rawBox(2, 0, 0, 15, 0, 0));
@@ -135,7 +134,7 @@ class ThirdReviewMovingBufferTest {
             var ready = targets.readyOrdinaryTargets(1L);
             assertEquals(BlockPos.ZERO, ready.iterator().next());
             assertEquals(ScanAvailability.READY, ready.availability());
-            assertEquals(6, queue.pendingTargetCount());
+            assertEquals(7, queue.pendingTargetCount());
 
             switch (replacement) {
                 case "source" -> {

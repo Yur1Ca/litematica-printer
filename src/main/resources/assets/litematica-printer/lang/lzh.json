@@ -121,7 +121,7 @@
   "litematica-printer.config.printSortSides": "智能擇面",
   "litematica-printer.config.printSortSides.desc": "啟後優先取近玩家視向、較易點中之置石面。",
   "litematica-printer.config.printSortTargets": "預取摹形目標",
-  "litematica-printer.config.printSortTargets.desc": "先備近處目標，以減疾印之候；恆依定區逐層逐行。關則不預取，次序如故。",
+  "litematica-printer.config.printSortTargets.desc": "預備近處之位。同層常材，先連置手中所持；機關及殊步仍循舊序。關則逐層逐行如故。",
   "litematica-printer.config.printRepairRailShape": "自正鐵軌形",
   "litematica-printer.config.printRepairRailShape.desc": "啟則置鐵軌後察 RailShape，若為鄰石更新所誤，最多破而重置三回。此乃客端盡力而為，非保萬形皆正。",
   "litematica-printer.config.placeInterval": "置石間隔刻",

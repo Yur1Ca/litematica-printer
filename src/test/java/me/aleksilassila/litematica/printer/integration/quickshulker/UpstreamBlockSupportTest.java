@@ -1,10 +1,12 @@
 //#if MC == 260100 || MC == 260300
 package me.aleksilassila.litematica.printer.integration.quickshulker;
 
+import me.aleksilassila.litematica.printer.config.Configs;
 import me.aleksilassila.litematica.printer.guide.Guides;
 import me.aleksilassila.litematica.printer.printer.SchematicBlockContext;
 import me.aleksilassila.litematica.printer.printer.action.Action;
 import me.aleksilassila.litematica.printer.printer.action.ClickAction;
+import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Blocks;
@@ -20,6 +22,38 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class UpstreamBlockSupportTest {
     @BeforeAll static void bootstrap() { InventoryRegressionTest.bootstrap(); }
+
+    @Test void firstTurtleEggAtMinimumHeightUsesOrdinaryPlacementAndFurtherEggsClickTheNest() throws Exception {
+        boolean oldAir = Configs.Print.PLACE_IN_AIR.getBooleanValue();
+        try (var f = new Fixture(1f, false)) {
+            BlockState one = Blocks.TURTLE_EGG.defaultBlockState();
+            BlockState four = one.setValue(BlockStateProperties.EGGS, 4);
+            BlockPos pos = new BlockPos(0, f.level.getMinY(), 0);
+            f.level.states = new HashMap<>();
+            f.level.states.put(pos, Blocks.AIR.defaultBlockState());
+            for (Direction side : Direction.values()) {
+                f.level.states.put(pos.relative(side), Blocks.AIR.defaultBlockState());
+            }
+            f.level.states.put(pos.below(), Blocks.VOID_AIR.defaultBlockState());
+
+            var context = new SchematicBlockContext(f.client, f.level, alloc(DoublePlantUpperRecoveryTest.Schematic.class), pos);
+            set(context, SchematicBlockContext.class, "requiredState", four);
+            var guides = new Guides();
+            Configs.Print.PLACE_IN_AIR.setBooleanValue(true);
+            Action first = guides.buildAction(context).orElseThrow();
+            assertNotNull(first.getValidSide(f.level, pos));
+            Configs.Print.PLACE_IN_AIR.setBooleanValue(false);
+            assertNull(first.getValidSide(f.level, pos));
+            f.level.states.put(pos.west(), Blocks.STONE.defaultBlockState());
+            assertEquals(Direction.WEST, first.getValidSide(f.level, pos));
+            set(context, SchematicBlockContext.class, "currentState", one);
+            assertInstanceOf(ClickAction.class, guides.buildAction(context).orElseThrow());
+            set(context, SchematicBlockContext.class, "currentState", four);
+            assertTrue(guides.buildAction(context).isEmpty());
+        } finally {
+            Configs.Print.PLACE_IN_AIR.setBooleanValue(oldAir);
+        }
+    }
 
     @Test void aKelpStemUsesTheObtainableKelpItemInSourceWater() throws Exception {
         try (var f = new Fixture(1f, false)) {

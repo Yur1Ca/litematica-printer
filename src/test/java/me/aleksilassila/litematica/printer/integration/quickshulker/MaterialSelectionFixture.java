@@ -146,11 +146,13 @@ public final class MaterialSelectionFixture implements AutoCloseable {
 
     static final class GameMode extends MultiPlayerGameMode {
         List<String> traffic;
+        boolean predictSwap;
         GameMode() { super(null, null); }
         @Override public void handleContainerInput(int id, int slot, int button, ContainerInput input,
                                                    net.minecraft.world.entity.player.Player player) {
             if (input != ContainerInput.SWAP) throw new AssertionError("Unexpected input: " + input);
             traffic.add("swap:" + slot + ":" + button);
+            if (predictSwap) player.inventoryMenu.clicked(slot, button, input, player);
         }
         @Override public void handleCreativeModeItemAdd(ItemStack stack, int slot) {
             traffic.add("creative:" + slot);

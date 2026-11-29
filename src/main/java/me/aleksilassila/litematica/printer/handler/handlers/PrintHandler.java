@@ -1,10 +1,14 @@
 package me.aleksilassila.litematica.printer.handler.handlers;
 
 import fi.dy.masa.litematica.world.WorldSchematic;
+import fi.dy.masa.litematica.world.ChunkSchematicState;
+import it.unimi.dsi.fastutil.objects.Reference2IntOpenHashMap;
 import me.aleksilassila.litematica.printer.config.Configs;
+import me.aleksilassila.litematica.printer.enums.BlockMatchResult;
 import me.aleksilassila.litematica.printer.feature.print.PrintPlanner;
 import me.aleksilassila.litematica.printer.enums.PrintModeType;
 import me.aleksilassila.litematica.printer.interaction.MiningInteractionPort;
+import me.aleksilassila.litematica.printer.utils.InventorySwitchGuard;
 import me.aleksilassila.litematica.printer.guide.Guides;
 import me.aleksilassila.litematica.printer.guide.guides.RailGuide;
 import me.aleksilassila.litematica.printer.handler.HudStatsManager;
@@ -22,6 +26,7 @@ import me.aleksilassila.litematica.printer.handler.handlers.print.PrintTargetSch
 import me.aleksilassila.litematica.printer.handler.handlers.print.FallingPlacementTracker;
 import me.aleksilassila.litematica.printer.core.runtime.RuntimeEvent;
 import me.aleksilassila.litematica.printer.handler.handlers.print.SortedSchematicTargetQueue;
+import me.aleksilassila.litematica.printer.handler.handlers.print.MovingPrintWindow;
 import me.aleksilassila.litematica.printer.printer.*;
 import me.aleksilassila.litematica.printer.printer.action.Action;
 import me.aleksilassila.litematica.printer.runtime.PrinterRuntime;
@@ -29,11 +34,13 @@ import me.aleksilassila.litematica.printer.runtime.RuntimeAccess;
 import me.aleksilassila.litematica.printer.utils.*;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.item.Item;
+import net.minecraft.core.Direction;
 import net.minecraft.world.level.block.state.BlockState;
 
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Predicate;
 import org.jetbrains.annotations.Nullable;
@@ -43,6 +50,7 @@ public class PrintHandler extends FeatureModuleBase {
 
     private final Guides guides = new Guides();
     private Action action;
+    private boolean executingPlacement;
     @Nullable
     private PrintTaskAction printTaskAction;
 
@@ -51,7 +59,18 @@ public class PrintHandler extends FeatureModuleBase {
     private final PrintWorkflowScheduler printTasks;
     private final PrintTargetScheduler targets;
     private final PrintPlacementExecutor placementExecutor;
+    private final InventorySwitchGuard inventorySwitchGuard;
     private final FallingPlacementTracker fallingPlacements = new FallingPlacementTracker();
+    private long reserveCheckTick = Long.MIN_VALUE;
+    private Item checkedHand, reservedHand;
+    private int checkedCount, checkedLimit;
+    private final Reference2IntOpenHashMap<Item> looseCounts = new Reference2IntOpenHashMap<>();
+    private long looseTick = Long.MIN_VALUE;
+    private int looseReserve;
+    private LocalDemandCache localDemand;
+
+    private record LocalDemandCache(long tick, WorldSchematic schematic, MovingPrintWindow window, Item requested,
+                                    BlockPos origin, List<PrinterBox> boxes, MovingPrintWindow.Demand value) {}
 
     private List<String> printSkipListCache = List.of();
     private String[] printSkipFilters = new String[0];
@@ -59,14 +78,19 @@ public class PrintHandler extends FeatureModuleBase {
 
     public PrintHandler(PrinterRuntime runtime) {
         super(runtime, NAME, PrintModeType.PRINTER, Configs.Core.PRINT, Configs.Print.PRINT_SELECTION_TYPE, true);
+        this.inventorySwitchGuard = runtime.inventorySwitchGuard();
         this.printTasks = new PrintWorkflowScheduler(runtime::currentTick, runtime.strippableBlocks(),
                 pos -> this.scanEngine.reoffer(this.getPreviewScanOwner(), pos));
-        this.targets = new PrintTargetScheduler(new SortedSchematicTargetQueue(this.scanEngine), () -> {
+        this.targets = new PrintTargetScheduler(new SortedSchematicTargetQueue(this.scanEngine,
+                this::heldBatchMaterial, this::batchMaterial,
+                () -> Configs.Placement.PLACE_BLOCKS_PER_TICK.getIntegerValue() == 0, () -> this.reservedHand,
+                this::carriedBatchMaterials), () -> {
             this.scanEngine.resetOwner(NAME);
             this.scanEngine.resetOwner("print_sorted");
         });
         runtime.events().subscribe(event -> {
             if (event instanceof RuntimeEvent.BlockUpdated update) {
+                this.localDemand = null;
                 BlockPos pos = new BlockPos(update.x(), update.y(), update.z());
                 this.printTasks.wake(pos);
                 this.targets.wake(pos);
@@ -77,7 +101,7 @@ public class PrintHandler extends FeatureModuleBase {
         this.placementExecutor = new PrintPlacementExecutor(
                 this.actionBroker,
                 this.cooldownUtils,
-                runtime.inventorySwitchGuard(),
+                this.inventorySwitchGuard,
                 this.hudStats,
                 this.missingMaterials,
                 this.litematica,
@@ -87,6 +111,71 @@ public class PrintHandler extends FeatureModuleBase {
 
     public SchematicBlockContext getContext() {
         return ctx;
+    }
+
+    private @Nullable Item heldBatchMaterial() {
+        if (this.player == null) return null;
+        var hand = this.player.getMainHandItem();
+        int reserve = Configs.Print.PRINT_RESERVE_ITEMS.getBooleanValue() ? Configs.Print.PRINT_RESERVE_ITEM_COUNT.getIntegerValue() : -1;
+        if (hand.isEmpty() || hand.getCount() > reserve || this.level == null) {
+            this.reservedHand = null;
+            this.reserveCheckTick = Long.MIN_VALUE;
+            return hand.getItem();
+        }
+        long tick = this.level.getGameTime();
+        if (tick != this.reserveCheckTick || this.checkedHand != hand.getItem() || this.checkedCount != hand.getCount() || this.checkedLimit != reserve) {
+            this.checkedHand = hand.getItem();
+            this.checkedCount = hand.getCount();
+            this.checkedLimit = reserve;
+            this.reserveCheckTick = tick;
+            this.reservedHand = MaterialSelector.getConsumableSurplus(this.player, hand, null, reserve) > 0 ? null : hand.getItem();
+        }
+        return this.reservedHand == null ? hand.getItem() : null;
+    }
+
+    /** Queried at a group change when no reachable position matches the current hand. */
+    private Set<Item> carriedBatchMaterials() {
+        if (this.player == null || this.level == null || this.player.getAbilities().instabuild) return Set.of();
+        int reserve = Configs.Print.PRINT_RESERVE_ITEMS.getBooleanValue() ? Configs.Print.PRINT_RESERVE_ITEM_COUNT.getIntegerValue() : -1;
+        long tick = this.level.getGameTime();
+        if (this.looseTick != tick || this.looseReserve != reserve) {
+            this.looseCounts.clear();
+            int usableWithoutReserve = Math.max(1, reserve + 1);
+            for (var stack : InventoryUtils.getMainStacks(this.player.getInventory())) {
+                if (stack.isEmpty() || !VoidWarehouseTriggerItem.isUsableAsMaterial(stack)) continue;
+                this.looseCounts.addTo(stack.getItem(), stack.isDamageableItem() ? usableWithoutReserve : stack.getCount());
+            }
+            var offhand = this.player.getOffhandItem();
+            if (!offhand.isEmpty() && (reserve < 0 || offhand.isDamageableItem()) && VoidWarehouseTriggerItem.isUsableAsMaterial(offhand)) {
+                this.looseCounts.addTo(offhand.getItem(), usableWithoutReserve);
+            }
+            this.looseCounts.values().removeIf((int count) -> count <= reserve);
+            this.looseReserve = reserve;
+            this.looseTick = tick;
+        }
+        return this.looseCounts.keySet();
+    }
+
+    private void invalidateInventoryHints() {
+        this.reserveCheckTick = Long.MIN_VALUE;
+        this.looseTick = Long.MIN_VALUE;
+        this.localDemand = null;
+    }
+
+    /** Only independent, ordinary placements may change order within a prefetched layer. */
+    private @Nullable Item batchMaterial(BlockPos pos) {
+        WorldSchematic schematic = this.litematica.schematicWorld();
+        if (schematic == null || this.level == null) return null;
+        return this.batchMaterial(pos, this.level.getBlockState(pos), schematic.getBlockState(pos));
+    }
+
+    private @Nullable Item batchMaterial(BlockPos pos, BlockState current, BlockState state) {
+        boolean stableFloor = false;
+        if (current.isAir() && state.getBlock() instanceof net.minecraft.world.level.block.FallingBlock) {
+            BlockPos below = pos.below();
+            stableFloor = this.level.getBlockState(below).isFaceSturdy(this.level, below, Direction.UP);
+        }
+        return PrintPlanner.batchMaterial(current, state, stableFloor);
     }
 
     public boolean shouldKeepMiningOnIdleInput() {
@@ -155,12 +244,96 @@ public class PrintHandler extends FeatureModuleBase {
 
     @Override
     protected void onInventoryAvailabilityChanged() {
+        this.invalidateInventoryHints();
         // Warehouse stock notifications carry no item identity.
-        this.onInventoryAvailabilityChanged(items -> true);
+        this.targets.wakeMaterialWaits(items -> true);
+        this.printTasks.onInventoryAvailabilityChanged();
+    }
+
+    public boolean needsMaterial(Item item) {
+        return this.targets.needsMaterial(item)
+                || this.level != null && this.placementExecutor.recentlyUsed(item, this.level.getGameTime());
+    }
+
+    /** Optional extra supplies for an ordinary withdrawal, while its own box is already open. */
+    public List<Item> upcomingOrdinaryMaterials() {
+        if (this.player == null || this.mc.player != this.player || this.level == null || this.mc.level != this.level
+                || !Configs.Print.PRINT_SORT_TARGETS.getBooleanValue()) return List.of();
+        var window = this.updateMovement();
+        Item requested = this.targets.ordinarySupplyRequest();
+        if (requested != null) {
+            var local = this.localMovingDemand(requested, window);
+            if (local != null) {
+                var carried = this.carriedBatchMaterials();
+                return local.supplies().stream().filter(item -> !carried.contains(item)).limit(24).toList();
+            }
+        }
+        return this.targets.upcomingOrdinaryMaterials((pos, item) -> this.isInSelectionRange(pos)
+                && !this.hudStats.isPrintPlacementPending(pos) && this.batchMaterial(pos) == item
+                && !this.shouldSkipRequiredState(this.litematica.schematicWorld().getBlockState(pos)));
+    }
+
+    /** Synchronous provider admission, before the scheduler receives the withdrawal's result. */
+    public boolean isExecutingOrdinaryMaterial(Item item) {
+        return this.executingOrdinaryMaterial(item) && MovingPrintWindow.of(this.player) != null;
+    }
+
+    private boolean executingOrdinaryMaterial(Item item) {
+        return this.executingPlacement && item != null && this.printTaskAction == null && this.action != null
+                && this.action.getClass() == Action.class && this.ctx != null && this.ctx.currentState.isAir()
+                && Configs.Print.PRINT_SORT_TARGETS.getBooleanValue() && this.batchMaterial(this.ctx.blockPos) == item;
+    }
+
+    /** Null retains normal recent-use protection when the entire nearby demand cannot be established. */
+    public @Nullable Set<Item> movingReturnDemand(Item requested) {
+        var demand = this.localMovingDemand(requested, MovingPrintWindow.of(this.player));
+        return demand == null ? null : demand.protectedItems();
+    }
+
+    private @Nullable MovingPrintWindow.Demand localMovingDemand(Item requested, MovingPrintWindow window) {
+        if (window == null || requested == null || this.player == null || this.mc.player != this.player || this.level == null
+                || this.mc.level != this.level || !Configs.Print.PRINT_SORT_TARGETS.getBooleanValue()
+                || !Configs.Core.WORK_SWITCH.getBooleanValue() || !ConfigUtils.isPrintMode()) return null;
+        boolean executing = this.executingOrdinaryMaterial(requested);
+        var origin = executing ? this.ctx.blockPos : this.targets.ordinaryWithdrawalFor(requested);
+        if (origin == null || !executing && this.batchMaterial(origin) != requested
+                || !this.canReachIterationPosition(origin) || !this.isInSelectionRange(origin)) return null;
+        var schematic = this.litematica.schematicWorld();
+        PrinterBox bounds = window.protectionBounds();
+        if (bounds == null || !bounds.contains(origin) || schematic == null) return null;
+        var boxes = this.getScanSourceBoxes(bounds);
+        if (boxes.stream().noneMatch(box -> box.contains(origin))) return null;
+        long tick = this.level.getGameTime();
+        var cache = this.localDemand;
+        if (cache != null && cache.tick == tick && cache.schematic == schematic && cache.requested == requested
+                && cache.origin.equals(origin) && cache.window.equals(window) && cache.boxes.equals(boxes)) return cache.value;
+        var demand = window.localDemand(boxes, requested, origin.getY(), box -> {
+            for (int x = box.minX >> 4; x <= box.maxX >> 4; x++) {
+                for (int z = box.minZ >> 4; z <= box.maxZ >> 4; z++) {
+                    var chunk = schematic.getChunk(x, z);
+                    if (!this.level.hasChunk(x, z) || chunk == null || !chunk.getState().atLeast(ChunkSchematicState.FILLED)) return false;
+                }
+            }
+            return true;
+        }, pos -> {
+            var required = schematic.getBlockState(pos);
+            if (required.isAir() || this.shouldSkipRequiredState(required)) return net.minecraft.world.item.Items.AIR;
+            var current = this.level.getBlockState(pos);
+            return BlockMatchResult.matchesPlacement(required, current) ? net.minecraft.world.item.Items.AIR : this.batchMaterial(pos, current, required);
+        }, this.hudStats::isPrintPlacementPending);
+        this.localDemand = new LocalDemandCache(tick, schematic, window, requested, origin, boxes, demand);
+        return demand;
+    }
+
+    private MovingPrintWindow updateMovement() {
+        var window = MovingPrintWindow.of(this.player);
+        this.targets.updateMovement(window);
+        return window;
     }
 
     @Override
     protected void onInventoryAvailabilityChanged(Predicate<Item[]> gained) {
+        this.invalidateInventoryHints();
         this.targets.wakeMaterials(gained);
         this.printTasks.wakeMaterials(gained);
     }
@@ -172,6 +345,9 @@ public class PrintHandler extends FeatureModuleBase {
 
     @Override
     protected void preprocess() {
+        if (this.targets.hasPendingHandSwitch()) {
+            this.targets.resumeHandSwitch(this.level.getGameTime(), this.inventorySwitchGuard::matchesCurrentHand);
+        }
         this.printTasks.tick(this.level, this.litematica.schematicWorld());
         this.updatePrintSkipCache();
         if (this.targets.setSortedMode(Configs.Print.PRINT_SORT_TARGETS.getBooleanValue())) {
@@ -184,10 +360,12 @@ public class PrintHandler extends FeatureModuleBase {
             this.requestFullScan();
         }
         this.observedActionConfigHash = actionConfigHash;
+        if (Configs.Print.PRINT_SORT_TARGETS.getBooleanValue()) this.updateMovement();
     }
 
     @Override
     protected void onRuntimeReset() {
+        this.invalidateInventoryHints();
         this.scanEngine.resetOwner("print_sorted");
         RailGuide.clearRepairState();
         this.action = null;
@@ -196,12 +374,14 @@ public class PrintHandler extends FeatureModuleBase {
         this.iterationBox = null;
         this.printTasks.resetWorkflows();
         this.fallingPlacements.clear();
+        this.placementExecutor.clearMaterialHistory();
         this.targets.clear();
         this.observedActionConfigHash = Integer.MIN_VALUE;
     }
 
     @Override
     protected Iterable<BlockPos> getIterationPositions(PrinterBox playerInteractionBox) {
+        this.placementExecutor.beginIteration();
         this.iterationBox = playerInteractionBox;
         WorldSchematic schematic = this.litematica.schematicWorld();
         List<PrinterBox> sourceBoxes = this.getScanSourceBoxes(playerInteractionBox);
@@ -324,7 +504,7 @@ public class PrintHandler extends FeatureModuleBase {
                 pos -> ConfigUtils.isEnable() && ConfigUtils.isPrintMode()
                         && this.canReachIterationPosition(pos) && this.isInSelectionRange(pos) && this.isSchematicBlock(pos));
         if (action.isEmpty()) {
-            if (!this.ctx.currentState.equals(this.ctx.requiredState)) {
+            if (!BlockMatchResult.matchesPlacement(this.ctx.requiredState, this.ctx.currentState)) {
                 this.targets.deferUntil(blockPos, this.level.getGameTime() + 4L);
                 this.hudStats.recordDeferred(HudStatsManager.Mode.PRINT, HudStatus.NO_VALID_FACE);
             }
@@ -383,16 +563,34 @@ public class PrintHandler extends FeatureModuleBase {
     @Override
     protected void executeIteration(BlockPos blockPos, AtomicReference<Boolean> skipIteration) {
         PrintTaskAction taskAction = this.printTaskAction;
-        PrintPlacementResult result = this.placementExecutor.execute(this.ctx, this.action, taskAction);
+        PrintPlacementResult result;
+        this.executingPlacement = true;
+        try {
+            result = this.placementExecutor.execute(this.ctx, this.action, taskAction);
+        } finally {
+            this.executingPlacement = false;
+        }
+        if (result.taskEvent() == PrintPlacementResult.TaskEvent.SUCCESS
+                || result.taskEvent() == PrintPlacementResult.TaskEvent.HAND_SWITCHED) this.invalidateInventoryHints();
         if (result.taskEvent() == PrintPlacementResult.TaskEvent.FAILURE) {
             me.aleksilassila.litematica.printer.render.OperationHighlights.emit(blockPos,
                     me.aleksilassila.litematica.printer.enums.HighlightType.FAILED);
         }
         this.targets.onResult(blockPos, result, taskAction != null);
         if (taskAction == null) {
-            if (result.taskEvent() == PrintPlacementResult.TaskEvent.MATERIAL_UNAVAILABLE) {
-                this.targets.waitForMaterial(blockPos, this.level.getGameTime(), result.skipIteration(),
-                        this.action.getRequiredItems(this.ctx.requiredState.getBlock()));
+            if (result.taskEvent() == PrintPlacementResult.TaskEvent.HAND_SWITCHED) {
+                this.targets.waitForHandSwitch(blockPos, this.level.getGameTime(), this.inventorySwitchGuard.receipt());
+            } else if (result.taskEvent() == PrintPlacementResult.TaskEvent.MATERIAL_UNAVAILABLE) {
+                Item[] materials = this.action.getRequiredItems(this.ctx.requiredState.getBlock());
+                this.targets.waitForMaterial(blockPos, this.level.getGameTime(), result.skipIteration(), materials);
+                if (result.skipIteration()) {
+                    BlockPos origin = blockPos.immutable();
+                    this.placementExecutor.guardUnopenedPrint(materials, () -> {
+                        if (this.canReachIterationPosition(origin) && this.isInSelectionRange(origin)) return true;
+                        this.targets.releaseUnopenedWithdrawal(origin);
+                        return false;
+                    });
+                }
             } else if (result.taskEvent() == PrintPlacementResult.TaskEvent.WORLD_BLOCKED) {
                 this.targets.deferUntil(blockPos, this.level.getGameTime() + 4L);
             }
@@ -415,7 +613,7 @@ public class PrintHandler extends FeatureModuleBase {
         switch (result.taskEvent()) {
             case SUCCESS -> this.printTasks.onActionSuccess(taskAction, this.ctx, this.action);
             case QUEUED -> this.printTasks.onActionQueued(taskAction, this.ctx, this.action);
-            case DEFERRED -> this.printTasks.onActionDeferred(this.ctx);
+            case DEFERRED, HAND_SWITCHED -> this.printTasks.onActionDeferred(this.ctx);
             case CANCELLED -> this.printTasks.onActionCancelled(taskAction, this.ctx, this.action);
             case MATERIAL_UNAVAILABLE -> this.printTasks.onMaterialUnavailable(this.ctx, result.skipIteration(),
                     this.action.getRequiredItems(this.ctx.requiredState.getBlock()));

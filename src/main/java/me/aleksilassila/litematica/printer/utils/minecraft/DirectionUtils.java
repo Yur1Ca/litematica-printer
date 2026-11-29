@@ -8,8 +8,7 @@ import net.minecraft.util.Util;
 public class DirectionUtils {
     private static final float YAW_MIN = -180.0F;
     private static final float YAW_MAX = 180.0F;
-    private static final int ROTATION_MIN = 0;
-    private static final int ROTATION_MAX = 15;
+    private static final int ROTATION_STEPS = 16;
     private static final float ROTATION_TO_YAW_FACTOR = 22.5F;
 
     private static final float[] SIN = Util.make(new float[65536], fs -> {
@@ -92,7 +91,7 @@ public class DirectionUtils {
 
     public static float rotationToPlayerYaw(int rotation) {
         // 防范性处理：确保rotation在0-15范围内（即使传入非法值也能修正）
-        rotation = clampRotation(rotation);
+        rotation = Math.floorMod(rotation, ROTATION_STEPS);
         float blockFrontYaw = rotation * ROTATION_TO_YAW_FACTOR;
         float playerLookYaw = blockFrontYaw + 180.0F;
         // 强制归一化到[-180, 180]（核心防范逻辑）
@@ -101,20 +100,8 @@ public class DirectionUtils {
     }
 
     public static int getOppositeRotation(int rotation) {
-        // 先修正输入的Rotation范围
-        rotation = clampRotation(rotation);
-        float playerYaw = rotationToPlayerYaw(rotation);
-        float oppositeYaw = getOppositeYaw(playerYaw);
-        // 转换回Rotation前，先归一化Yaw，再计算
-        float normalizedYaw = oppositeYaw < 0.0F ? oppositeYaw + 360.0F : oppositeYaw;
-        float blockFrontYaw = normalizedYaw - 180.0F;
-        if (blockFrontYaw < 0.0F) {
-            blockFrontYaw += 360.0F;
-        }
-        int oppositeRotation = Math.round(blockFrontYaw / ROTATION_TO_YAW_FACTOR);
-        // 最后再修正Rotation范围，双重保障
-        oppositeRotation = clampRotation(oppositeRotation);
-        return oppositeRotation;
+        // 16 个朝向，转半圈即前进 8 格。
+        return Math.floorMod(rotation + ROTATION_STEPS / 2, ROTATION_STEPS);
     }
 
     public static float getOppositeYaw(float playerLookYaw) {
@@ -138,13 +125,4 @@ public class DirectionUtils {
         return yaw;
     }
 
-    private static int clampRotation(int rotation) {
-        // 取模16，将值约束到[-15, 15]
-        rotation = rotation % (ROTATION_MAX + 1);
-        // 处理负数，修正到0-15
-        if (rotation < ROTATION_MIN) {
-            rotation += (ROTATION_MAX + 1);
-        }
-        return rotation;
-    }
 }

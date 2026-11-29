@@ -24,6 +24,14 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 @Mixin(ClientPacketListener.class)
 public abstract class MixinClientPacketListener {
 
+    @Inject(at = @At("TAIL"), method = "handleSetTime")
+    private void printer$observeServerTime(net.minecraft.network.protocol.game.ClientboundSetTimePacket packet, CallbackInfo ci) {
+        if ((Object) this != Minecraft.getInstance().getConnection()) return;
+        var runtime = RuntimeAccess.currentOrNull();
+        if (runtime != null) runtime.toolSwitchService().observeServerTime(
+                ((ClientPacketListener) (Object) this).getConnection(), packet.gameTime());
+    }
+
     @Inject(at = @At(value = "INVOKE", target = "Lnet/minecraft/client/gui/screens/MenuScreens;create(Lnet/minecraft/world/inventory/MenuType;Lnet/minecraft/client/Minecraft;ILnet/minecraft/network/chat/Component;)V"), method = "handleOpenScreen")
     private void printer$trackQuickShulkerContainerOpen(ClientboundOpenScreenPacket packet, CallbackInfo ci) {
         if ((Object) this != Minecraft.getInstance().getConnection()) return;

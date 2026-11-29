@@ -1,0 +1,152 @@
+//#if MC == 260100
+package me.aleksilassila.litematica.printer.integration.quickshulker;
+
+import java.util.List;
+import java.util.function.Consumer;
+import me.aleksilassila.litematica.printer.config.Configs;
+import me.aleksilassila.litematica.printer.handler.handlers.print.PrintPlacementExecutor;
+import me.aleksilassila.litematica.printer.integration.inventory.*;
+import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.world.entity.player.Inventory;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+class PrintReserveRestockTest {
+    @BeforeAll static void bootstrap() { InventoryRegressionTest.bootstrap(); }
+
+    static class Source implements InventoryProvider {
+        MaterialRequest request;
+        int starts;
+        @Override public String id() { return "carried-test-source"; }
+        @Override public boolean isCarriedBoxProvider() { return true; }
+        @Override public MaterialReservation request(MaterialRequest request) {
+            starts++;
+            this.request = request;
+            return new MaterialReservation(request.token(), MaterialReservation.State.PENDING);
+        }
+        @Override public MaterialReservation status(MaterialRequest request) {
+            Item available = request.findAvailableItem(net.minecraft.client.Minecraft.getInstance().player);
+            return available == null ? new MaterialReservation(request.token(), MaterialReservation.State.PENDING)
+                    : MaterialReservation.available(request, available);
+        }
+    }
+
+    @Test @SuppressWarnings("unchecked")
+    void actualPrintShortageDoesNotFinishOnTheLastReservedStone() throws Exception {
+        boolean old = Configs.Print.PRINT_RESERVE_ITEMS.getBooleanValue();
+        try (var f = new MaterialSelectionFixture()) {
+            Configs.Print.PRINT_RESERVE_ITEMS.setBooleanValue(true);
+            Item[] stone = {Items.STONE};
+            f.player.inventory.setItem(0, new ItemStack(Items.STONE));
+            f.player.inventory.setItem(10, QuickShulkerQueryFixture.box(new ItemStack(Items.STONE, 64)));
+            var box = new Source();
+            var coordinator = new MaterialRequestCoordinator(List.of(new PlayerInventoryProvider(f.client), box));
+            var printer = new PrintPlacementExecutor(null, null, null, null, null, null, null, coordinator);
+            var field = PrintPlacementExecutor.class.getDeclaredField("onMissingItems");
+            field.setAccessible(true);
+            var callback = (Consumer<Item[]>) field.get(printer);
+            Class<?>[] signature = {LocalPlayer.class, Item[].class, int.class, MaterialRequest.Source.class, Consumer.class, boolean.class};
+            for (int pass = 0; pass < 3; pass++) {
+                printer.beginIteration();
+                assertEquals(false, f.invoke("switchToItems", signature, f.player, stone, 1, MaterialRequest.Source.PRINT, callback, true));
+                coordinator.tick();
+                assertEquals(1, box.starts);
+                assertTrue(coordinator.isBusy());
+            }
+            assertEquals(2, box.request.minimumCount());
+            f.player.inventory.setItem(0, new ItemStack(Items.STONE, 2));
+            coordinator.tick();
+            assertFalse(coordinator.isBusy());
+            assertEquals(true, f.invoke("switchToItems", signature, f.player, stone, 1, MaterialRequest.Source.PRINT, callback, true));
+        } finally {
+            Configs.Print.PRINT_RESERVE_ITEMS.setBooleanValue(old);
+        }
+    }
+
+    @Test void alternativeNeedsOnlyOneDeliveryOfItsOwnType() throws Exception {
+        try (var f = new MaterialSelectionFixture()) {
+            var box = new Source();
+            var requests = new MaterialRequestCoordinator(List.of(box));
+            var candidates = List.of(Items.STONE, Items.DIRT, Items.DIAMOND_PICKAXE);
+            f.player.inventory.setItem(0, new ItemStack(Items.STONE, 64));
+            f.player.inventory.setItem(9, new ItemStack(Items.DIRT, 2));
+            f.player.inventory.setItem(Inventory.SLOT_OFFHAND, new ItemStack(Items.DIRT, 64));
+            requests.requestMissingPrint(candidates, false, f.player);
+            assertEquals(65, box.request.minimumCount());
+            assertNull(box.request.findAvailableItem(f.player));
+            f.player.inventory.setItem(36, new ItemStack(Items.DIAMOND_PICKAXE));
+            assertNull(box.request.findAvailableItem(f.player), "Equipment slots cannot satisfy a print withdrawal");
+            f.player.inventory.setItem(9, new ItemStack(Items.DIRT, 3));
+            assertSame(Items.DIRT, box.request.findAvailableItem(f.player));
+            f.player.inventory.setItem(9, ItemStack.EMPTY);
+            f.player.inventory.setItem(Inventory.SLOT_OFFHAND, new ItemStack(Items.DIAMOND_PICKAXE));
+            assertSame(Items.DIAMOND_PICKAXE, box.request.findAvailableItem(f.player));
+        }
+    }
+
+    @Test void selectionWithoutAPrintExecutorKeepsReserveAndOtherRequestSourcesSeparate() throws Exception {
+        try (var f = new MaterialSelectionFixture()) {
+            Item[] stone = {Items.STONE};
+            f.player.inventory.setItem(0, new ItemStack(Items.STONE));
+            assertFalse(f.items(stone, 1));
+            assertTrue(f.requests.getFirst().isReservedPrint());
+            assertEquals(2, f.requests.getFirst().minimumCount());
+            f.installRequests(f.requests);
+            assertFalse(f.items(stone, 1, MaterialRequest.Source.FILL));
+            assertFalse(f.requests.getLast().isReservedPrint());
+            assertEquals(1, f.requests.getLast().minimumCount());
+            assertTrue(f.items(stone, -1));
+            assertEquals(2, f.requests.size());
+        }
+    }
+
+    @Test void noSupplierDoesNotReclassifyTheReservedStockAsAvailable() throws Exception {
+        try (var f = new MaterialSelectionFixture()) {
+            var requests = new MaterialRequestCoordinator(List.of(new PlayerInventoryProvider(f.client)));
+            f.player.inventory.setItem(0, new ItemStack(Items.STONE));
+            assertEquals(MaterialReservation.State.UNAVAILABLE,
+                    requests.requestMissingPrint(List.of(Items.STONE), false, f.player).state());
+            assertFalse(requests.isBusy());
+            assertEquals(1, f.player.getMainHandItem().getCount());
+        }
+    }
+
+    @Test void filledBoxesCannotConfirmAnEmptyBoxWithdrawal() throws Exception {
+        try (var f = new MaterialSelectionFixture()) {
+            var box = new Source();
+            var requests = new MaterialRequestCoordinator(List.of(box));
+            f.player.inventory.setItem(0, new ItemStack(Items.SHULKER_BOX));
+            requests.requestMissingPrint(List.of(Items.SHULKER_BOX), true, f.player);
+            f.player.inventory.setItem(10, QuickShulkerQueryFixture.box(new ItemStack(Items.STONE)));
+            assertNull(box.request.findAvailableItem(f.player));
+            f.player.inventory.setItem(11, new ItemStack(Items.SHULKER_BOX));
+            assertSame(Items.SHULKER_BOX, box.request.findAvailableItem(f.player));
+        }
+    }
+
+    @ParameterizedTest @ValueSource(booleans = {false, true})
+    void carriedBoxFallbackNeverExchangesTheReservedStackBackIntoTheBox(boolean allowParking) throws Exception {
+        try (var f = new QuickShulkerQueryFixture(false)) {
+            var source = new Source();
+            var requests = new MaterialRequestCoordinator(List.of(source));
+            f.configuredSlots("1");
+            for (int i = 0; i < 36; i++) f.inventory(i, new ItemStack(Items.DIAMOND_PICKAXE));
+            f.inventory(0, new ItemStack(Items.STONE, 64));
+            if (allowParking) f.inventory(9, ItemStack.EMPTY);
+            f.inventory(35, QuickShulkerQueryFixture.box(new ItemStack(Items.STONE, 64)));
+            requests.requestFromCarriedBox(Items.STONE, f.player);
+            assertEquals(65, source.request.minimumCount());
+            f.query(source.request);
+            f.extract();
+            assertEquals(allowParking ? List.of(27) : List.of(), f.clickedSource);
+        }
+    }
+}
+//#endif

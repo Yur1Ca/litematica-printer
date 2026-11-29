@@ -187,6 +187,16 @@ public final class ScanCache {
         return this.budget.openSlice(metricsOwner, this.sessions.metrics(metricsOwner));
     }
 
+    Predicate<BlockPos> budgetClassification(String ownerKey, Predicate<BlockPos> classify) {
+        String owner = normalizeMetricsOwnerKey(ownerKey);
+        var metrics = this.sessions.metrics(owner);
+        return pos -> {
+            long start = this.budget.start();
+            try { return classify.test(pos); }
+            finally { this.budget.record(owner, metrics, start); }
+        };
+    }
+
     public Iterable<BlockPos> rawIterable(
             String ownerKey,
             PrinterBox sourceBox,

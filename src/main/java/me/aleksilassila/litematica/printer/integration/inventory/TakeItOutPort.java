@@ -5,6 +5,8 @@ import net.minecraft.world.item.ItemStack;
 
 /** Compatibility boundary for Take It Out's asynchronous requests and mod-owned wait marker. */
 public interface TakeItOutPort {
+    default boolean autoTakeoutEnabled() { return true; }
+
     ItemStack awaitingStack();
 
     default boolean isAwaitingItem(Item item) {
@@ -12,7 +14,7 @@ public interface TakeItOutPort {
         return item != null && !stack.isEmpty() && stack.is(item);
     }
 
-    boolean tryRequestItem(Item item, boolean emptyShulkerOnly);
+    boolean tryRequestItem(Item item, MaterialRequest request);
 
     void resetPending();
 }

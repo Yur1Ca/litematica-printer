@@ -16,6 +16,31 @@ class EasyPlaceMixinContractTest {
     private static final String MIXIN = "printer.litematica.MixinEasyPlaceUtils";
 
     @Test
+    void onlyFreshUseInputCanArmAnAutomaticPlacement() throws Exception {
+        var minecraft = read("net/minecraft/client/Minecraft");
+        var keys = minecraft.methods.stream().filter(m -> m.name.equals("handleKeybinds")).findFirst().orElseThrow();
+        var gates = new ArrayList<String>();
+        String lastUseCheck = null;
+        boolean useKey = false;
+        for (var insn : keys.instructions) {
+            if (insn instanceof FieldInsnNode field && field.owner.equals("net/minecraft/client/Options")) {
+                useKey = field.name.equals("keyUse");
+            }
+            if (insn instanceof MethodInsnNode call) {
+                if (useKey && call.owner.equals("net/minecraft/client/KeyMapping")) lastUseCheck = call.name;
+                if (call.owner.equals(minecraft.name) && call.name.equals("startUseItem")) gates.add(lastUseCheck);
+            }
+        }
+        assertEquals(List.of("consumeClick", "isDown"), gates);
+        var mixin = read("me/aleksilassila/litematica/printer/mixin/MixinMinecraftManualUse");
+        var callback = mixin.methods.stream().filter(m -> m.name.equals("litematicaPrinter$manualUse")).findFirst().orElseThrow();
+        var wrap = annotations(callback.visibleAnnotations, callback.invisibleAnnotations).stream()
+                .filter(a -> a.desc.endsWith("/WrapOperation;")).findFirst().orElseThrow();
+        var at = (AnnotationNode) ((List<?>) value(wrap, "at")).get(0);
+        assertEquals(0, value(at, "ordinal"));
+    }
+
+    @Test
     void rewrittenEntryIsRegisteredOnlyWhereLitematicaProvidesIt() throws Exception {
         try (var in = getClass().getClassLoader().getResourceAsStream("litematica-printer.litematica.mixins.json")) {
             assertNotNull(in);
@@ -51,6 +76,14 @@ class EasyPlaceMixinContractTest {
         }
         assertEquals(1, matching.size(), "Injection selector must match exactly one actual native picker");
         int injectionIndex = method.instructions.indexOf(matching.get(0));
+        var positions = method.localVariables.stream().filter(local ->
+                local.desc.equals("Lnet/minecraft/core/BlockPos;")
+                        && method.instructions.indexOf(local.start) <= injectionIndex
+                        && injectionIndex < method.instructions.indexOf(local.end)).toList();
+        assertEquals(1, positions.size(), "A deferred click must capture the position selected by Litematica");
+        assertEquals(0, value(annotations(handler.visibleParameterAnnotations == null ? null : handler.visibleParameterAnnotations[2],
+                        handler.invisibleParameterAnnotations == null ? null : handler.invisibleParameterAnnotations[2]).stream()
+                .filter(a -> a.desc.endsWith("/Local;")).findFirst().orElseThrow(), "ordinal"));
         var stacks = method.localVariables.stream().filter(local ->
                 local.desc.equals("Lnet/minecraft/world/item/ItemStack;")
                         && method.instructions.indexOf(local.start) <= injectionIndex

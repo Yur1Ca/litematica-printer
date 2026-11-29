@@ -38,6 +38,7 @@ public record PrintPlacementResult(
         SUCCESS,
         QUEUED,
         DEFERRED,
+        HAND_SWITCHED,
         CANCELLED,
         MATERIAL_UNAVAILABLE,
         WORLD_BLOCKED,

@@ -2,18 +2,11 @@ package me.aleksilassila.litematica.printer.handler.handlers.bedrock;
 
 import me.aleksilassila.litematica.printer.runtime.RuntimeAccess;
 import me.aleksilassila.litematica.printer.utils.InventoryUtils;
-import me.aleksilassila.litematica.printer.utils.minecraft.NetworkUtils;
+import me.aleksilassila.litematica.printer.utils.minecraft.ToolSelectionMarker;
 import net.minecraft.client.Minecraft;
-import net.minecraft.core.component.DataComponents;
-import net.minecraft.core.registries.BuiltInRegistries;
-import net.minecraft.network.protocol.game.ServerboundSetCarriedItemPacket;
-import net.minecraft.network.protocol.game.ServerboundUseItemPacket;
-import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.item.Items;
 
-import java.util.List;
 import java.util.Objects;
 
 /** Waits for a native server player-tick boundary after a modern main-hand tool selection. */
@@ -77,45 +70,9 @@ final class BedrockToolSync {
         if (this.observed == null || this.connection == null) return false;
         if (same(this.confirmed, this.observed)) return true;
         if (this.pendingSequence >= 0) return false;
-        if (!NetworkUtils.canSendPacketBatch()) return false;
-        var hand = this.markerHand();
-        if (hand == null) return false;
-        var look = NetworkUtils.getScopedLookOverride();
-        var runtime = RuntimeAccess.currentOrNull();
-        if (look == null && runtime != null && runtime.actionBroker() != null) look = runtime.actionBroker().getLook();
-        float yaw = look == null ? this.client.player.getYRot() : look.yaw;
-        float pitch = look == null ? this.client.player.getXRot() : look.pitch;
-        // Air-use acknowledges the same native player-tick boundary without reading or changing
-        // the server's hidden destroyPos. Never use an item that could consume, equip or activate.
-        var packet = NetworkUtils.createPacket(sequence -> new ServerboundUseItemPacket(hand, sequence, yaw, pitch));
-        if (!(packet instanceof ServerboundUseItemPacket marker)) return false;
-        var selected = new ServerboundSetCarriedItemPacket(this.observed.slot());
-        if (!NetworkUtils.sendPacketBatch(List.of(selected, marker))) return false;
-        this.pending = this.observed;
-        //#if MC >= 260300
-        //$$ this.pendingSequence = marker.sequence();
-        //#else
-        this.pendingSequence = marker.getSequence();
-        //#endif
+        this.pendingSequence = ToolSelectionMarker.send(this.client, this.observed.slot());
+        if (this.pendingSequence >= 0) this.pending = this.observed;
         return false;
-    }
-
-    private InteractionHand markerHand() {
-        var offhand = InventoryUtils.getOffhandStack(this.client.player);
-        if (offhand.isEmpty() || offhand.is(Items.PISTON) && hasPassiveUse(offhand)) return InteractionHand.OFF_HAND;
-        var tool = this.client.player.getMainHandItem();
-        var id = BuiltInRegistries.ITEM.getKey(tool.getItem());
-        String path = id.getPath();
-        boolean vanillaTool = id.getNamespace().equals("minecraft") && (path.endsWith("_pickaxe")
-                || path.endsWith("_axe") || path.endsWith("_shovel") || path.endsWith("_hoe") || tool.is(Items.SHEARS));
-        return vanillaTool && hasPassiveUse(tool) ? InteractionHand.MAIN_HAND : null;
-    }
-
-    private static boolean hasPassiveUse(ItemStack stack) {
-        return !stack.has(DataComponents.CONSUMABLE) && !stack.has(DataComponents.EQUIPPABLE)
-                && !stack.has(DataComponents.BLOCKS_ATTACKS)
-                && !stack.has(DataComponents.KINETIC_WEAPON)
-                ;
     }
 
     boolean isPending() {

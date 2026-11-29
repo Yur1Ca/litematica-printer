@@ -9,20 +9,16 @@ import static org.junit.jupiter.api.Assertions.*;
 class ShulkerCursorRecoveryTest {
     @BeforeAll static void bootstrap() { InventoryRegressionTest.bootstrap(); }
 
-    @Test void latePickupAfterOpenTimeoutIsReturnedOnlyOnceAndWaitsForServer() {
+    @Test void latePickupAfterOpenTimeoutIsReturnedOnlyOnce() {
         var recovery = new ShulkerCursorRecovery();
         var box = new ItemStack(Items.SHULKER_BOX);
         recovery.begin(12, box);
         recovery.fail();
-        assertFalse(recovery.confirmed());
         assertFalse(recovery.shouldReturn(ItemStack.EMPTY, box));
         assertTrue(recovery.shouldReturn(box, ItemStack.EMPTY));
         recovery.markReturnSent();
         assertFalse(recovery.shouldReturn(box, ItemStack.EMPTY));
-        recovery.observe(0, 12, box);
-        assertFalse(recovery.confirmed());
-        recovery.observe(-1, -1, ItemStack.EMPTY);
-        assertTrue(recovery.confirmed());
+        assertTrue(recovery.active());
     }
 
     @Test void resetPreventsReturningItemsFromAnOldWorldOrManualCursor() {
@@ -33,17 +29,6 @@ class ShulkerCursorRecoveryTest {
         assertFalse(recovery.shouldReturn(new ItemStack(Items.DIRT), ItemStack.EMPTY));
         recovery.reset();
         assertFalse(recovery.shouldReturn(box, ItemStack.EMPTY));
-    }
-
-    @Test void inventoryRepliesFromBeforeThePickupCannotConfirmAReturn() {
-        var recovery = new ShulkerCursorRecovery();
-        var box = new ItemStack(Items.SHULKER_BOX);
-        recovery.begin(12, box);
-        recovery.observe(0, 12, box);
-        recovery.observe(-1, -1, ItemStack.EMPTY);
-        recovery.fail();
-        assertFalse(recovery.confirmed());
-        assertTrue(recovery.shouldReturn(box, ItemStack.EMPTY));
     }
 
     @Test void workSwitchResetRetainsCursorOwnershipButChangingServerDiscardsIt() throws Exception {

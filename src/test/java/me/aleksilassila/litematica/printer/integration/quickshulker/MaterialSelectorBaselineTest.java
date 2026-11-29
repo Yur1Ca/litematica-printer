@@ -55,17 +55,31 @@ class MaterialSelectorBaselineTest {
             f.player.inventory.setItem(10, new ItemStack(Items.STONE, 3));
             f.player.inventory.setItem(11, new ItemStack(Items.STONE, 64));
             assertFalse(f.items(new Item[]{Items.STONE}, -1));
-            // The existing inventory executor re-finds matching stacks from the end of the menu.
-            assertEquals(List.of("select:2", "swap:11:2"), f.traffic);
+            assertEquals(List.of("select:2", "swap:10:2"), f.traffic);
             assertTrue(f.guard.isWaiting());
-            f.player.inventory.setItem(2, new ItemStack(Items.STONE, 64));
+            f.player.inventory.setItem(2, f.player.inventory.removeItemNoUpdate(10));
             assertFalse(f.items(new Item[]{Items.STONE}, -1));
             assertFalse(f.matching(stack -> stack.is(Items.STONE), new ItemStack(Items.STONE), -1));
             assertTrue(f.requests.isEmpty());
-            assertEquals(List.of("select:2", "swap:11:2"), f.traffic);
+            assertEquals(List.of("select:2", "swap:10:2"), f.traffic);
             f.tick++;
             assertTrue(f.items(new Item[]{Items.STONE}, -1));
-            assertEquals(List.of("select:2", "swap:11:2"), f.traffic);
+            assertEquals(List.of("select:2", "swap:10:2"), f.traffic);
+        }
+    }
+
+    @ParameterizedTest @ValueSource(booleans = {false, true})
+    void ordinaryPrintUsesTheBackpackStackImmediatelyOnlyWhenVanillaSwappedBothSlots(boolean predicted) throws Exception {
+        try (var f = new MaterialSelectionFixture()) {
+            ((MaterialSelectionFixture.GameMode) f.client.gameMode).predictSwap = predicted;
+            f.player.inventory.setItem(10, new ItemStack(Items.STONE, 3));
+            assertEquals(predicted, f.invoke("switchToItems",
+                    new Class<?>[]{LocalPlayer.class, Item[].class, int.class, MaterialRequest.Source.class,
+                            java.util.function.Consumer.class, boolean.class},
+                    f.player, new Item[]{Items.STONE}, 1, MaterialRequest.Source.PRINT, null, true));
+            assertEquals(!predicted, f.guard.isWaiting());
+            assertEquals(List.of("select:2", "swap:10:2"), f.traffic);
+            assertEquals(predicted ? 3 : 0, f.player.getMainHandItem().getCount());
         }
     }
 

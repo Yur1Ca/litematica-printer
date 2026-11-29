@@ -82,6 +82,132 @@ class PrintReadyResidualFastPathTest {
     @BeforeAll static void bootstrap() { BedrockPlacementRegressionTest.bootstrap(); }
 
     @ParameterizedTest
+    @CsvSource({"true,0,3", "true,1,0", "false,0,0"})
+    void aReservedLastBlockYieldsToLooseMaterialUnlessTheMainInventoryHasSurplus(
+            boolean reserve, int extraStone, int expectedX) throws Exception {
+        int oldCount = Configs.Print.PRINT_RESERVE_ITEM_COUNT.getIntegerValue();
+        try (var f = new FastPathFixture(7, new PrinterBox(0, 0, 0, 6, 0, 0))) {
+            Configs.Print.PRINT_RESERVE_ITEMS.setBooleanValue(reserve);
+            Configs.Print.PRINT_RESERVE_ITEM_COUNT.setIntegerValue(1);
+            var inventory = f.client.player.getInventory();
+            inventory.setItem(0, new ItemStack(Items.STONE, 1));
+            inventory.setItem(9, new ItemStack(Items.GLASS, 2));
+            if (extraStone > 0) inventory.setItem(10, new ItemStack(Items.STONE, extraStone));
+            @SuppressWarnings("unchecked")
+            var chunks = (Map<Long, ChunkSchematic>) field(f.scanFixture, f.scanFixture.getClass(), "chunks");
+            var section = chunks.get(0L).getSections()[4];
+            section.setBlockState(0, 0, 0, Blocks.STONE.defaultBlockState());
+            section.setBlockState(3, 0, 0, Blocks.GLASS.defaultBlockState());
+            f.handler.prepareIteration();
+            f.targets.invalidateCandidates();
+            var queue = (me.aleksilassila.litematica.printer.handler.handlers.print.SortedSchematicTargetQueue)
+                    get(f.targets, PrintTargetScheduler.class, "sortedTargets");
+            queue.requeue(BlockPos.ZERO);
+            queue.requeue(new BlockPos(3, 0, 0));
+            var ready = f.targets.readyOrdinaryTargets(1).iterator();
+            BlockPos expected = new BlockPos(expectedX, 0, 0);
+            assertEquals(expected, f.targets.peekReadyTarget(1));
+            assertEquals(expected, ready.next());
+        } finally {
+            Configs.Print.PRINT_RESERVE_ITEM_COUNT.setIntegerValue(oldCount);
+        }
+    }
+
+    @Test void synchronousMissingMaterialKnowsItsExactMovingOrdinaryConsumerOnlyDuringDispatch() throws Exception {
+        try (var f = new FastPathFixture(1, new PrinterBox(BlockPos.ZERO, BlockPos.ZERO))) {
+            f.client.player.tickCount = 20;
+            f.client.player.xo = f.client.player.getX() - .2;
+            f.client.player.zo = f.client.player.getZ();
+            f.client.player.getInventory().setItem(0, new ItemStack(Items.FEATHER));
+            @SuppressWarnings("unchecked")
+            var chunks = (Map<Long, ChunkSchematic>) field(f.scanFixture, f.scanFixture.getClass(), "chunks");
+            chunks.get(0L).getSections()[4].setBlockState(0, 0, 0, Blocks.GLASS.defaultBlockState());
+            f.onRequest = () -> {
+                assertTrue(f.handler.isExecutingOrdinaryMaterial(Items.GLASS));
+                assertFalse(f.handler.isExecutingOrdinaryMaterial(Items.STONE));
+            };
+            f.scanTick.invoke(f.scanFixture, 10L);
+            f.tick(10L);
+            f.handler.prepareIteration();
+            assertFalse(f.handler.isExecutingOrdinaryMaterial(Items.GLASS));
+            f.handler.runIteration(f.scope);
+            assertEquals(1, f.missingRequests);
+            assertFalse(f.handler.isExecutingOrdinaryMaterial(Items.GLASS), "A remembered action cannot authorize another provider");
+        }
+    }
+
+    @Test void openOrdinaryWithdrawalFindsUnbufferedSuppliesAtTheNativeReachEdge() throws Exception {
+        boolean work = Configs.Core.WORK_SWITCH.getBooleanValue();
+        var mode = Configs.Core.WORK_MODE_TYPE.getOptionListValue();
+        try (var f = new FastPathFixture(0, new PrinterBox(0, 0, 0, 15, 2, 15))) {
+            Configs.Core.WORK_SWITCH.setBooleanValue(true);
+            Configs.Core.WORK_MODE_TYPE.setOptionListValue(me.aleksilassila.litematica.printer.enums.PrintModeType.PRINTER);
+            Configs.Core.CHECK_PLAYER_INTERACTION_RANGE.setBooleanValue(true);
+            f.installWaterPlayer();
+            var player = f.client.player;
+            var origin = new BlockPos(8, 0, 8);
+            set(player, Entity.class, "position", new Vec3(8.5, 0, 8.5));
+            set(player, Entity.class, "blockPosition", origin);
+            player.tickCount = 20;
+            player.xo = 8.3;
+            player.zo = 8.5;
+            @SuppressWarnings("unchecked")
+            var chunks = (Map<Long, ChunkSchematic>) field(f.scanFixture, f.scanFixture.getClass(), "chunks");
+            var section = chunks.get(0L).getSections()[4];
+            section.setBlockState(8, 0, 8, Blocks.STONE.defaultBlockState());
+            section.setBlockState(13, 0, 8, Blocks.GLASS.defaultBlockState());
+            section.setBlockState(8, 1, 8, Blocks.DIRT.defaultBlockState());
+            f.scanTick.invoke(f.scanFixture, 10L);
+            f.tick(10L);
+            f.handler.prepareIteration();
+            f.targets.invalidateCandidates();
+            var queue = (me.aleksilassila.litematica.printer.handler.handlers.print.SortedSchematicTargetQueue)
+                    get(f.targets, PrintTargetScheduler.class, "sortedTargets");
+            queue.requeue(origin);
+            assertEquals(origin, f.targets.readyOrdinaryTargets(10).iterator().next());
+            f.targets.waitForMaterial(origin, 10, true, new net.minecraft.world.item.Item[]{Items.STONE});
+            assertEquals(0, queue.pendingTargetCount());
+            assertEquals(List.of(Items.GLASS), f.handler.upcomingOrdinaryMaterials());
+            assertEquals(Set.of(Items.STONE, Items.GLASS, Items.DIRT), f.handler.movingReturnDemand(Items.STONE));
+            assertEquals(0, queue.pendingTargetCount(), "Shopping must not insert predicted targets into the execution queue");
+        } finally {
+            Configs.Core.WORK_MODE_TYPE.setOptionListValue(mode);
+            Configs.Core.WORK_SWITCH.setBooleanValue(work);
+        }
+    }
+
+    @ParameterizedTest @CsvSource({"2,3", "1,0"})
+    void aFreshGroupUsesCarriedSurplusBeforeOpeningABox(int looseCount, int expectedX) throws Exception {
+        int oldCount = Configs.Print.PRINT_RESERVE_ITEM_COUNT.getIntegerValue();
+        int oldThroughput = Configs.Placement.PLACE_BLOCKS_PER_TICK.getIntegerValue();
+        try (var f = new FastPathFixture(0, new PrinterBox(0, 0, 0, 6, 0, 0))) {
+            Configs.Placement.PLACE_BLOCKS_PER_TICK.setIntegerValue(0);
+            Configs.Print.PRINT_RESERVE_ITEMS.setBooleanValue(true);
+            Configs.Print.PRINT_RESERVE_ITEM_COUNT.setIntegerValue(1);
+            var inventory = f.client.player.getInventory();
+            inventory.setItem(0, new ItemStack(Items.FEATHER));
+            inventory.setItem(10, new ItemStack(Items.GLASS, looseCount));
+            @SuppressWarnings("unchecked")
+            var chunks = (Map<Long, ChunkSchematic>) field(f.scanFixture, f.scanFixture.getClass(), "chunks");
+            var section = chunks.get(0L).getSections()[4];
+            section.setBlockState(0, 0, 0, Blocks.STONE.defaultBlockState());
+            section.setBlockState(3, 0, 0, Blocks.GLASS.defaultBlockState());
+            f.handler.prepareIteration();
+            f.targets.invalidateCandidates();
+            var queue = (me.aleksilassila.litematica.printer.handler.handlers.print.SortedSchematicTargetQueue)
+                    get(f.targets, PrintTargetScheduler.class, "sortedTargets");
+            queue.requeue(BlockPos.ZERO);
+            queue.requeue(new BlockPos(3, 0, 0));
+            var ready = f.targets.readyOrdinaryTargets(1).iterator();
+            assertEquals(expectedX, f.targets.peekReadyTarget(1).getX());
+            assertEquals(expectedX, ready.next().getX());
+        } finally {
+            Configs.Print.PRINT_RESERVE_ITEM_COUNT.setIntegerValue(oldCount);
+            Configs.Placement.PLACE_BLOCKS_PER_TICK.setIntegerValue(oldThroughput);
+        }
+    }
+
+    @ParameterizedTest
     @CsvSource({"false,false", "false,true", "true,false", "true,true"})
     void operationHistoryAndNextPreviewCanBeUsedIndependently(boolean historyOn, boolean previewOn) throws Exception {
         boolean oldHighlights = Configs.Highlight.ENABLED.getBooleanValue();
@@ -462,6 +588,66 @@ class PrintReadyResidualFastPathTest {
         }
     }
 
+    @ParameterizedTest @ValueSource(strings = {"pig", "sheep", "player", "drop", "aboveSlab"})
+    void ordinaryConstructionSkipsOnlyEntitiesInsideItsPlacementShape(String occupant) throws Exception {
+        BlockPos first = BlockPos.ZERO, next = first.east(3);
+        try (var f = new FastPathFixture(0, new PrinterBox(first, next))) {
+            f.installWaterPlayer();
+            boolean blocked = !occupant.equals("drop") && !occupant.equals("aboveSlab");
+            var goal = occupant.equals("pig") ? Blocks.QUARTZ_BLOCK : Blocks.QUARTZ_SLAB;
+            @SuppressWarnings("unchecked")
+            var chunks = (Map<Long, ChunkSchematic>) field(f.scanFixture, f.scanFixture.getClass(), "chunks");
+            var section = chunks.get(0L).getSections()[4];
+            section.setBlockState(0, 0, 0, goal.defaultBlockState());
+            section.setBlockState(3, 0, 0, Blocks.COBBLESTONE.defaultBlockState());
+            Entity entity = switch (occupant) {
+                case "pig" -> f.allocate(net.minecraft.world.entity.animal.pig.Pig.class);
+                case "player" -> f.client.player;
+                case "drop" -> f.allocate(net.minecraft.world.entity.item.ItemEntity.class);
+                default -> f.allocate(net.minecraft.world.entity.animal.sheep.Sheep.class);
+            };
+            if (entity == f.client.player) {
+                set(f.client.player.connection, net.minecraft.client.multiplayer.ClientPacketListener.class, "playerInfoMap", new java.util.HashMap<>());
+            }
+            entity.blocksBuilding = !occupant.equals("drop");
+            entity.setBoundingBox(new net.minecraft.world.phys.AABB(.2, occupant.equals("aboveSlab") ? .6 : .1, .2, .8, .95, .8));
+            set(f.client.level, f.client.level.getClass(), "occupant", entity);
+            f.client.player.getInventory().setItem(0, new ItemStack(blocked ? Items.COBBLESTONE : goal.asItem(), 16));
+            f.targets.invalidateCandidates();
+            f.targets.deferUntil(first, 0);
+            if (blocked) f.targets.deferUntil(next, 0);
+            f.scanTick.invoke(f.scanFixture, 10L);
+            f.tick(10);
+            f.handler.prepareIteration();
+            f.handler.runIteration(f.scope);
+            if (blocked) {
+                assertEquals(0, f.missingRequests, "The blocked position must not request its box");
+                assertEquals(List.of(next), f.dispatch.hits.stream().map(hit -> hit.getBlockPos().atY(0)).toList());
+                assertFalse(f.runtime.hudStats().isPrintPlacementPending(first));
+                long lastOccupiedTick = 13L;
+                f.scanTick.invoke(f.scanFixture, lastOccupiedTick);
+                f.tick(lastOccupiedTick);
+                f.handler.prepareIteration();
+                f.handler.runIteration(f.scope);
+                assertEquals(0, f.missingRequests);
+                assertEquals(1, f.dispatch.hits.size(), "An occupied cell must not consume placement or initiate a retrieval");
+                assertTrue(f.targets.retainedTargets().contains(first), "The occupied cell must remain queued for retry");
+                entity.setBoundingBox(new net.minecraft.world.phys.AABB(8, 0, 0, 9, 1, 1));
+                f.client.player.getInventory().setItem(0, new ItemStack(goal.asItem(), 16));
+                // The held cobblestone can take the first action. Allow four ticks from the observed obstruction.
+                for (long now = lastOccupiedTick + 1; now <= lastOccupiedTick + 4
+                        && !f.runtime.hudStats().isPrintPlacementPending(first); now++) {
+                    f.scanTick.invoke(f.scanFixture, now);
+                    f.tick(now);
+                    f.handler.prepareIteration();
+                    f.handler.runIteration(f.scope);
+                }
+            }
+            assertTrue(f.runtime.hudStats().isPrintPlacementPending(first), "Vacated cells and non-blocking entities allow normal placement");
+            assertEquals(first, f.dispatch.hits.getLast().getBlockPos().atY(0));
+        }
+    }
+
     private static final class CachedPrintHandler extends PrintHandler {
         CachedPrintHandler(PrinterRuntime runtime) { super(runtime); }
         void prepareIteration() { this.updateVariables(TickContext.capture()); this.preprocess(); }
@@ -490,6 +676,8 @@ class PrintReadyResidualFastPathTest {
     }
 
     private static final class FastPathFixture extends Fixture {
+        int missingRequests;
+        Runnable onRequest = () -> {};
         final boolean oldSorted = Configs.Print.PRINT_SORT_TARGETS.getBooleanValue();
         final boolean oldAir = Configs.Print.PLACE_IN_AIR.getBooleanValue();
         final boolean oldReserve = Configs.Print.PRINT_RESERVE_ITEMS.getBooleanValue();
@@ -582,6 +770,8 @@ class PrintReadyResidualFastPathTest {
             InventoryProvider unavailable = new InventoryProvider() {
                 @Override public String id() { return "residual-fast-path"; }
                 @Override public MaterialReservation request(MaterialRequest request) {
+                    missingRequests++;
+                    onRequest.run();
                     return new MaterialReservation(request.token(), MaterialReservation.State.UNAVAILABLE);
                 }
             };

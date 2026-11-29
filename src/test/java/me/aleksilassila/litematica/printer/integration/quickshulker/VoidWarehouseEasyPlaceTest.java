@@ -92,10 +92,11 @@ class VoidWarehouseEasyPlaceTest {
 
         boolean easyPlace(Item item) throws Exception {
             var type = loader.loadClass("me.aleksilassila.litematica.printer.mixin.printer.litematica.MixinEasyPlaceUtils");
-            var method = type.getDeclaredMethod("litematicaPrinter$restock", CallbackInfoReturnable.class, ItemStack.class);
+            var method = type.getDeclaredMethod("litematicaPrinter$restock", CallbackInfoReturnable.class, ItemStack.class,
+                    net.minecraft.core.BlockPos.class, net.minecraft.world.level.block.state.BlockState.class);
             method.setAccessible(true);
             var result = new CallbackInfoReturnable<InteractionResult>("handleEasyPlace", true);
-            method.invoke(null, result, new ItemStack(item));
+            method.invoke(null, result, new ItemStack(item), net.minecraft.core.BlockPos.ZERO, net.minecraft.world.level.block.Blocks.STONE.defaultBlockState());
             if (result.isCancelled()) assertSame(InteractionResult.FAIL, result.getReturnValue());
             return result.isCancelled();
         }
@@ -124,7 +125,7 @@ class VoidWarehouseEasyPlaceTest {
         @Override protected Class<?> loadClass(String name, boolean resolve) throws ClassNotFoundException {
             boolean warehouse = name.startsWith("me.aleksilassila.litematica.printer.integration.voidwarehouse.")
                     && !name.equals(VoidWarehouseRestockPort.class.getName());
-            if (!warehouse && !List.of("QuickShulkerBridge", "MixinEasyPlaceUtils")
+            if (!warehouse && !name.contains(".inventory.ManualEasyPlace") && !List.of("QuickShulkerBridge", "MixinEasyPlaceUtils")
                     .contains(name.substring(name.lastIndexOf('.') + 1))) return super.loadClass(name, resolve);
             synchronized (getClassLoadingLock(name)) {
                 Class<?> type = findLoadedClass(name);

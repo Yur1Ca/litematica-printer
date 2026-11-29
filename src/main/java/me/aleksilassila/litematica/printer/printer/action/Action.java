@@ -61,7 +61,7 @@ public class Action {
     protected ItemStack requiredCreativeStack;
 
     public Action() {
-        this.sides = createDefaultSides();
+        this.sides = zeroOffsets(DEFAULT_SIDE_ORDER);
         this.customSides = false;
     }
 
@@ -98,7 +98,7 @@ public class Action {
 
     public @NotNull Map<Direction, Vec3> getSides() {
         if (this.sides == null) {
-            this.sides = createDefaultSides();
+            this.sides = zeroOffsets(DEFAULT_SIDE_ORDER);
         }
         return this.sides;
     }
@@ -112,7 +112,7 @@ public class Action {
         for (Direction.Axis a : axis) {
             for (Direction d : DEFAULT_SIDE_ORDER) {
                 if (d.getAxis() == a) {
-                    sides.put(d, new Vec3(0, 0, 0));
+                    sides.put(d, Vec3.ZERO);
                 }
             }
         }
@@ -135,11 +135,7 @@ public class Action {
     }
 
     public Action setSides(Direction... directions) {
-        Map<Direction, Vec3> sides = new LinkedHashMap<>();
-        for (Direction d : directions) {
-            sides.put(d, new Vec3(0, 0, 0));
-        }
-        this.sides = sides;
+        this.sides = zeroOffsets(directions);
         this.customSides = true;
         return this;
     }
@@ -265,32 +261,15 @@ public class Action {
             @NotNull LocalPlayer player,
             @Nullable Item[] expectedItems
     ) {
-        if (Configs.Print.PLACE_IN_AIR.getBooleanValue() && !this.requiresSupport) {
-            return actionBroker.queueClick(
-                    blockPos,
-                    side.getOpposite(),
-                    getSides().get(side),
-                    useShift,
-                    1,
-                    expectedItems,
-                    ActionPort.ActionSource.PRINT
-            );
-        } else {
-            return actionBroker.queueClick(
-                    blockPos.relative(side),
-                    side.getOpposite(),
-                    getSides().get(side),
-                    useShift,
-                    1,
-                    expectedItems,
-                    ActionPort.ActionSource.PRINT
-            );
-        }
+        BlockPos target = Configs.Print.PLACE_IN_AIR.getBooleanValue() && !this.requiresSupport
+                ? blockPos : blockPos.relative(side);
+        return actionBroker.queueClick(target, side.getOpposite(), getSides().get(side),
+                useShift, 1, expectedItems, ActionPort.ActionSource.PRINT);
     }
 
-    private static @NotNull Map<Direction, Vec3> createDefaultSides() {
+    private static @NotNull Map<Direction, Vec3> zeroOffsets(Direction[] directions) {
         Map<Direction, Vec3> sides = new LinkedHashMap<>();
-        for (Direction direction : DEFAULT_SIDE_ORDER) {
+        for (Direction direction : directions) {
             sides.put(direction, Vec3.ZERO);
         }
         return sides;

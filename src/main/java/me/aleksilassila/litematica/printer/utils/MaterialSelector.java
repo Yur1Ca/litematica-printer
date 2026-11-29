@@ -11,6 +11,7 @@ import net.minecraft.world.item.Items;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.function.Predicate;
+import java.util.function.Consumer;
 
 /** Selects, reserves and requests material stacks without owning inventory transport state. */
 public final class MaterialSelector {
@@ -20,11 +21,20 @@ public final class MaterialSelector {
     private MaterialSelector() {
     }
 
+    public static boolean isMaterialSlot(int slot) {
+        return slot >= 0 && (slot < Inventory.INVENTORY_SIZE || slot == Inventory.SLOT_OFFHAND);
+    }
+
     public static boolean switchToItems(LocalPlayer player, Item[] items, int reserveCount) {
         return switchToItems(player, items, reserveCount, MaterialRequest.Source.PRINT);
     }
 
     public static boolean switchToItems(LocalPlayer player, Item[] items, int reserveCount, MaterialRequest.Source source) {
+        return switchToItems(player, items, reserveCount, source, null, false);
+    }
+
+    public static boolean switchToItems(LocalPlayer player, Item[] items, int reserveCount, MaterialRequest.Source source,
+                                        @Nullable Consumer<Item[]> onMissing, boolean useSwappedHand) {
         if (player == null || execution.isWaitingForSwitch()) {
             return false;
         }
@@ -54,6 +64,7 @@ public final class MaterialSelector {
             if (preferFireCharge && item == Items.FLINT_AND_STEEL && mainHandStack.is(item)) return true;
             int surplus = -1;
             for (int slot = 0; slot < inventory.getContainerSize(); slot++) {
+                if (!isMaterialSlot(slot)) continue;
                 ItemStack itemStack = inventory.getItem(slot);
                 if (VoidWarehouseTriggerItem.isTrigger(itemStack)) {
                     // 改名成「虚空仓库」的工作台：留在背包里，不当作可放置的材料
@@ -65,7 +76,11 @@ public final class MaterialSelector {
                         if (surplus <= 0) continue;
                     }
                     boolean needsInventoryConfirmation = !Inventory.isHotbarSlot(slot);
-                    if (execution.setPickedItemToHand(slot, itemStack, client)) {
+                    if (useSwappedHand && needsInventoryConfirmation && slot < MAIN_INVENTORY_SLOT_COUNT) {
+                        // Vanilla sends the inventory click before the following placement on the same connection.
+                        return execution.setPickedItemToHand(slot, itemStack, client, true);
+                    }
+                    if (execution.setPickedItemToHand(slot, itemStack, client, false)) {
                         return !needsInventoryConfirmation
                                 || !execution.markSwitchIfNeeded(item);
                     }
@@ -73,7 +88,8 @@ public final class MaterialSelector {
                 }
             }
         }
-        execution.requestItems(items, source);
+        if (onMissing != null) onMissing.accept(items);
+        else execution.requestItems(items, source, source == MaterialRequest.Source.PRINT && reserveCount >= 0 ? player : null);
         return false;
     }
 
@@ -103,6 +119,7 @@ public final class MaterialSelector {
         Minecraft client = Minecraft.getInstance();
         Inventory inventory = player.getInventory();
         for (int slot = 0; slot < inventory.getContainerSize(); slot++) {
+            if (!isMaterialSlot(slot)) continue;
             ItemStack stack = inventory.getItem(slot);
             if (stack.isEmpty() || !usable.test(stack)) {
                 continue;
@@ -112,7 +129,7 @@ public final class MaterialSelector {
                 if (surplus <= 0) continue;
             }
             boolean needsInventoryConfirmation = !Inventory.isHotbarSlot(slot);
-            if (execution.setPickedItemToHand(slot, stack, client)) {
+            if (execution.setPickedItemToHand(slot, stack, client, false)) {
                 return !needsInventoryConfirmation
                         || !execution.markSwitchIfNeeded(stack.getItem());
             }
@@ -122,7 +139,7 @@ public final class MaterialSelector {
         if (!PlayerUtils.getAbilities(player).instabuild
                 && MaterialRequest.isEmptyShulker(creativeFallback)
                 && usable.test(creativeFallback)) {
-            execution.requestEmptyShulker(creativeFallback.getItem());
+            execution.requestEmptyShulker(creativeFallback.getItem(), reserveCount >= 0 ? player : null);
         }
         return PlayerUtils.getAbilities(player).instabuild
                 && creativeFallback != null

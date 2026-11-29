@@ -11,6 +11,7 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -34,6 +35,22 @@ class MaterialRequestCoordinatorTest {
         assertEquals(first.token(), competing.token());
         assertEquals(1, provider.requestCount);
         assertSame(Items.STONE, coordinator.activeItem());
+    }
+
+    @Test
+    void expiredTargetDoesNotStartAnotherProviderForTheSameMaterial() {
+        FakeProvider delayed = new FakeProvider("quick_shulker", MaterialReservation.State.PENDING) {
+            @Override public MaterialReservation status(MaterialRequest request) {
+                return new MaterialReservation(request.token(), MaterialReservation.State.CANCELLED);
+            }
+        };
+        FakeProvider fallback = new FakeProvider("fallback", MaterialReservation.State.AVAILABLE);
+        var coordinator = new MaterialRequestCoordinator(List.of(delayed, fallback));
+        long token = coordinator.request(Items.STONE, MaterialRequest.Source.PRINT).token();
+        coordinator.tick();
+        assertFalse(coordinator.isBusy());
+        assertEquals(0, fallback.requestCount);
+        assertNotEquals(token, coordinator.request(Items.STONE, MaterialRequest.Source.PRINT).token());
     }
 
     @Test
@@ -156,6 +173,7 @@ class MaterialRequestCoordinatorTest {
         coordinator.cancelOwner("mine");
         for (int tick = 0; tick < 300; tick++) coordinator.tick();
         assertEquals(0, fallback.requestCount);
+        assertEquals(0, fallback.resetCount, "Cancelling one source must leave unused providers alone");
         assertEquals(1, active.resetCount);
         assertFalse(coordinator.isBusy());
     }
@@ -194,7 +212,30 @@ class MaterialRequestCoordinatorTest {
         assertEquals(0, provider.requestCount);
     }
 
-    private static final class FakeProvider implements InventoryProvider {
+    @Test void carriedBoxTimeoutCannotEscalateToRemoteStorageOrChangeAnActiveNormalRequest() {
+        var ordinary = new FakeProvider("ordinary", MaterialReservation.State.PENDING, 2L, true);
+        var box = new FakeProvider("box", MaterialReservation.State.PENDING, 2L, true) {
+            @Override public boolean isCarriedBoxProvider() { return true; }
+        };
+        var last = new FakeProvider("remote", MaterialReservation.State.AVAILABLE);
+        var coordinator = new MaterialRequestCoordinator(List.of(ordinary, box, last));
+
+        long boxed = coordinator.requestFromCarriedBox(Items.STONE).token();
+        assertEquals(boxed, coordinator.request(Items.STONE, MaterialRequest.Source.PRINT).token());
+        assertEquals(0, ordinary.requestCount);
+        for (int i = 0; i < 4; i++) coordinator.tick();
+        assertFalse(coordinator.isBusy());
+        assertEquals(0, last.requestCount);
+
+        long regular = coordinator.request(Items.STONE, MaterialRequest.Source.PRINT).token();
+        assertNotEquals(boxed, regular);
+        assertEquals(regular, coordinator.requestFromCarriedBox(Items.STONE).token());
+        assertEquals(1, ordinary.requestCount);
+        for (int i = 0; i < 8; i++) coordinator.tick();
+        assertEquals(1, last.requestCount, "the ordinary request keeps its original provider chain");
+    }
+
+    private static class FakeProvider implements InventoryProvider {
         private final String id;
         private final MaterialReservation.State state;
         private int requestCount;

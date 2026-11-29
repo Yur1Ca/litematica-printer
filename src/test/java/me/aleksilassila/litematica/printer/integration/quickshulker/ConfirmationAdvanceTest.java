@@ -87,7 +87,26 @@ public class ConfirmationAdvanceTest {
         }
     }
 
-    @Test void fullSnapshotIsEntirelyObservedBeforeTheNextClickAndCannotConfirmThatClick() throws Exception {
+    @Test void temporarilyRemovedCarriedBoxKeepsItsReturnOriginAfterExtraction() throws Exception {
+        try (var f = new Fixture(true)) {
+            Configs.Placement.STORE_ORDERLY.setBooleanValue(true);
+            f.player.inventory.setItem(35, ItemStack.EMPTY);
+
+            f.slot(27, new ItemStack(Items.DIRT, 32));
+            f.slot(56, ItemStack.EMPTY);
+            f.slot(0, ItemStack.EMPTY);
+            f.slot(56, new ItemStack(Items.STONE, 64));
+            assertTrue(f.player.closed);
+            f.player.inventory.setItem(35, QuickShulkerQueryFixture.box());
+            var storage = get(f.adapter, f.adapter.getClass(), "orderedStorage");
+            var entry = ((List<?>) get(storage, storage.getClass(), "trackedItems")).getFirst();
+            var origin = get(entry, entry.getClass(), "origin");
+            assertNotNull(origin, "Closing the plugin menu must keep the confirmed source box for orderly return");
+            assertEquals(true, declared(origin, "matchesCarriedBox", new Class<?>[]{LocalPlayer.class}, f.player));
+        }
+    }
+
+    @Test void fullSnapshotConfirmsBothSwapSlotsBeforeTheNextClickAndCannotConfirmThatClick() throws Exception {
         try (var f = new Fixture(true)) {
             var contents = f.contents();
             contents.set(27, new ItemStack(Items.DIRT, 32));
@@ -99,9 +118,12 @@ public class ConfirmationAdvanceTest {
                 @Override public ItemStack get(int index) { read[index] = true; return contents.get(index); }
             };
             f.connection.beforeSend = packet -> {
-                for (int i = 0; i < read.length; i++) assertTrue(read[i], "Snapshot slot " + i + " must precede the next operation");
+                assertTrue(read[27] && read[56], "Both ends of the pending swap must precede the next click");
             };
             f.content(audited, ItemStack.EMPTY);
+            if (!QuickShulkerDiagnostics.enabled()) {
+                for (int i = 0; i < read.length; i++) assertEquals(i == 27 || i == 56, read[i], "Snapshot slot " + i);
+            }
             assertEquals(2, f.clicks().size());
             assertEquals(0, f.clicks().getLast().slotNum());
             assertFalse(f.player.closed);
@@ -124,6 +146,19 @@ public class ConfirmationAdvanceTest {
             assertTrue(f.player.closed);
             assertFalse(f.leased.get());
             assertEquals(1, f.clicks().size());
+        }
+    }
+
+    @Test void truncatedSnapshotCannotConfirmExtractionEvenIfItContainsBothSwapSlots() throws Exception {
+        try (var f = new Fixture(false)) {
+            var contents = f.contents();
+            contents.set(0, ItemStack.EMPTY);
+            contents.set(56, new ItemStack(Items.STONE, 64));
+            f.menu.initializeContents(1, contents, ItemStack.EMPTY);
+            f.content(contents.subList(0, 57), ItemStack.EMPTY);
+            assertFalse(f.player.closed);
+            f.content(contents, ItemStack.EMPTY);
+            assertTrue(f.player.closed);
         }
     }
 
@@ -288,12 +323,6 @@ public class ConfirmationAdvanceTest {
         }
     }
 
-    public static final class PickAccess {
-        public static boolean canPickToSlot(Inventory inventory, int slot) {
-            return QuickShulkerQueryFixture.canPickToSlot(inventory, slot);
-        }
-    }
-
     static final class CapturedConnection extends Connection {
         java.util.function.Consumer<Packet<?>> beforeSend;
         @Override public void send(Packet<?> packet) { beforeSend.accept(packet); super.send(packet); }
@@ -359,7 +388,9 @@ public class ConfirmationAdvanceTest {
             set(requests, requests.getClass(), "shulkerInventoryMenuSlot",
                     sourceInventorySlot < 9 ? 36 + sourceInventorySlot : sourceInventorySlot);
             Object session = get(requests, requests.getClass(), "containerSession");
-            set(session, session.getClass(), "ownedId", 7);
+            declared(session, "begin", new Class<?>[]{ItemStack.class, boolean.class}, player.inventory.getItem(sourceInventorySlot), false);
+            declared(session, "opened", new Class<?>[]{int.class, MenuType.class}, 7, MenuType.SHULKER_BOX);
+            assertEquals(true, declared(session, "confirm", new Class<?>[]{int.class, List.class, ItemStack.class}, 7, contents(), ItemStack.EMPTY));
             declared(session, "bindOwnedMenu", new Class<?>[]{Minecraft.class}, client);
             var acquire = adapterType.getDeclaredMethod("acquireResources"); acquire.setAccessible(true); acquire.invoke(adapter);
             if (restoring) {
@@ -455,8 +486,8 @@ public class ConfirmationAdvanceTest {
                         var node = new ClassNode(); new ClassReader(input).accept(node, 0);
                         for (var method : node.methods) for (var instruction : method.instructions) {
                             if (instruction instanceof MethodInsnNode call && call.owner.endsWith("/InventoryUtilsAccessor")
-                                    && call.name.equals("canPickToSlot")) {
-                                call.owner = Type.getInternalName(PickAccess.class); call.itf = false;
+                                    && (call.name.equals("canPickToSlot") || call.name.equals("getPICK_BLOCKABLE_SLOTS"))) {
+                                call.owner = Type.getInternalName(QuickShulkerQueryFixture.class); call.itf = false;
                             }
                         }
                         var writer = new ClassWriter(0); node.accept(writer);

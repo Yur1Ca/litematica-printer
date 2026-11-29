@@ -1,8 +1,10 @@
 package me.aleksilassila.litematica.printer.handler.scan;
 
 import net.minecraft.SharedConstants;
+import net.minecraft.core.Direction;
 import net.minecraft.server.Bootstrap;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
@@ -34,6 +36,22 @@ class ScanClassifierTest {
                         false,
                         false
                 ));
+    }
+
+    @Test
+    void wallTorchScanRequiresTheRightFacingButIgnoresPowerInEitherDirection() {
+        var torch = Blocks.REDSTONE_WALL_TORCH.defaultBlockState();
+        for (var facing : Direction.Plane.HORIZONTAL) {
+            for (boolean lit : List.of(true, false)) {
+                var required = torch.setValue(BlockStateProperties.HORIZONTAL_FACING, facing)
+                        .setValue(BlockStateProperties.LIT, lit);
+                var actual = required.setValue(BlockStateProperties.LIT, !lit);
+                assertEquals(0, ScanClassifier.flags(ScanIntent.PRINT, actual, required, false, false));
+                assertEquals(ScanFlags.SCHEMATIC_SAMPLED | ScanFlags.SCHEMATIC_NON_AIR, ScanClassifier.flags(
+                        ScanIntent.PRINT, actual.setValue(BlockStateProperties.HORIZONTAL_FACING, facing.getOpposite()),
+                        required, false, false));
+            }
+        }
     }
 
     @Test

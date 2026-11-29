@@ -1,20 +1,24 @@
 package me.aleksilassila.litematica.printer.mixin.printer.litematica;
 
+import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
+import com.llamalad7.mixinextras.sugar.Local;
 import fi.dy.masa.litematica.materials.MaterialCache;
 import fi.dy.masa.litematica.util.RayTraceUtils;
 import fi.dy.masa.litematica.util.WorldUtils;
 import fi.dy.masa.litematica.world.SchematicWorldHandler;
 import fi.dy.masa.litematica.world.WorldSchematic;
+import me.aleksilassila.litematica.printer.integration.inventory.ManualEasyPlace;
 import me.aleksilassila.litematica.printer.integration.inventory.PickBlockRequestScope;
+import me.aleksilassila.litematica.printer.utils.mods.LitematicaUtils;
 import me.aleksilassila.litematica.printer.utils.mods.QuickCraftUtils;
 import me.aleksilassila.litematica.printer.utils.mods.QuickShulkerBridge;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.BlockPos;
+import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.state.BlockState;
-import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
@@ -32,7 +36,7 @@ public class MixinInventoryUtils {
             Minecraft mc,
             CallbackInfoReturnable<InteractionResult> cir
     ) {
-        if (mc == null || mc.level == null || mc.player == null
+        if (!ManualEasyPlace.requiresLegacyHead() || mc == null || mc.level == null || mc.player == null
                 || mc.player.getAbilities().instabuild || mc.player.isSpectator()) {
             return;
         }
@@ -81,9 +85,24 @@ public class MixinInventoryUtils {
             // Finish with the native result: falling through would let Take It Out restart this
             // rejected right-click through doSchematicWorldPickBlock and bypass these checks.
             cir.setReturnValue(InteractionResult.FAIL);
-        } else if (QuickShulkerBridge.handleEasyPlacePickBlock(mc.player, stack)) {
+        } else if (ManualEasyPlace.intercept(mc, pos, expected, stack, false)) {
             cir.setReturnValue(InteractionResult.FAIL);
         }
+    }
+
+    @Inject(method = "doEasyPlaceAction", at = @At(value = "INVOKE",
+            target = "Lfi/dy/masa/litematica/util/InventoryUtils;schematicWorldPickBlock"), cancellable = true, remap = false)
+    private static void litematicaPrinter$nativeTarget(Minecraft client, CallbackInfoReturnable<InteractionResult> cir,
+            @Local(ordinal = 0) BlockPos pos, @Local(ordinal = 0) BlockState expected, @Local(ordinal = 0) ItemStack stack) {
+        if (!ManualEasyPlace.requiresLegacyHead() && ManualEasyPlace.intercept(client, pos, expected, stack, false)) {
+            cir.setReturnValue(InteractionResult.FAIL);
+        }
+    }
+
+    @ModifyExpressionValue(method = "doEasyPlaceAction", at = @At(value = "INVOKE",
+            target = "Lfi/dy/masa/litematica/util/EntityUtils;getUsedHandForItem"), remap = false)
+    private static InteractionHand litematicaPrinter$matchingHand(InteractionHand hand, @Local(ordinal = 0) ItemStack stack) {
+        return ManualEasyPlace.verifiedHand(hand, stack);
     }
 
     @Unique
@@ -121,7 +140,7 @@ public class MixinInventoryUtils {
             return;
         }
         if (!userPick && mc.level == null) return;
-        ItemStack stack = requiredStack(mc);
+        ItemStack stack = LitematicaUtils.schematicPickStack(mc);
         if (!stack.isEmpty() && (userPick
                 ? QuickShulkerBridge.handleEasyPlacePickBlock(mc.player, stack)
                 : QuickShulkerBridge.handleTakeItOutPickBlock(mc.player, stack))) {
@@ -129,23 +148,4 @@ public class MixinInventoryUtils {
         }
     }
 
-    private static ItemStack requiredStack(Minecraft mc) {
-        if (mc == null || mc.player == null || mc.player.getAbilities().instabuild || mc.player.isSpectator()) {
-            return ItemStack.EMPTY;
-        }
-        BlockHitResult hitResult = RayTraceUtils.traceToSchematicWorld(mc.player, 6.0D, true, true);
-        if (hitResult == null || hitResult.getType() != HitResult.Type.BLOCK) {
-            return ItemStack.EMPTY;
-        }
-        BlockPos pos = hitResult.getBlockPos();
-        WorldSchematic schematicWorld = SchematicWorldHandler.getSchematicWorld();
-        if (schematicWorld == null) {
-            return ItemStack.EMPTY;
-        }
-        return MaterialCache.getInstance().getRequiredBuildItemForState(
-                schematicWorld.getBlockState(pos),
-                schematicWorld,
-                pos
-        );
-    }
 }

@@ -1,7 +1,11 @@
 package me.aleksilassila.litematica.printer.handler.handlers.print;
 
 import me.aleksilassila.litematica.printer.printer.PrinterBox;
+import net.minecraft.SharedConstants;
 import net.minecraft.core.BlockPos;
+import net.minecraft.server.Bootstrap;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.Items;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -14,6 +18,111 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class PrintTargetSchedulerTest {
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void anExpiredUnopenedWithdrawalCanBeDiscoveredAgainWithoutAnInventoryGain(boolean sorted) {
+        SharedConstants.tryDetectVersion();
+        Bootstrap.bootStrap();
+        var targets = ordinaryTargets();
+        targets.setSortedMode(sorted);
+        BlockPos pos = new BlockPos(3, 1, 4);
+        targets.waitForMaterial(pos, 10L, true, new Item[]{Items.QUARTZ_SLAB});
+        assertFalse(targets.acceptScanCandidate(pos));
+        targets.releaseUnopenedWithdrawal(pos);
+        assertTrue(targets.acceptScanCandidate(pos));
+        assertFalse(targets.needsMaterial(Items.QUARTZ_SLAB));
+    }
+
+    private static PrintTargetScheduler ordinaryTargets() {
+        var engine = new me.aleksilassila.litematica.printer.handler.scan.ScanEngine(
+                () -> null, () -> null, new me.aleksilassila.litematica.printer.handler.scan.ScanCache());
+        return new PrintTargetScheduler(new SortedSchematicTargetQueue(engine), () -> {});
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void confirmedLocalHandSwapResumesItsConsumerWithoutAnInventoryGain(boolean sorted) {
+        var targets = ordinaryTargets();
+        targets.setSortedMode(sorted);
+        BlockPos stone = BlockPos.ZERO, bricks = stone.east();
+        targets.deferUntil(stone, 10);
+        targets.deferUntil(bricks, 10);
+        assertEquals(stone, targets.readyOrdinaryTargets(10).iterator().next());
+        targets.removeRetry(stone);
+        targets.waitForHandSwitch(stone, 10, 31);
+
+        targets.resumeHandSwitch(10, receipt -> {
+            throw new AssertionError("A same-tick hand prediction cannot approve a placement");
+        });
+        assertEquals(bricks, targets.peekReadyTarget(10));
+        // The two stacks only exchanged slots. There is no inventory gain or provider callback.
+        targets.resumeHandSwitch(11, receipt -> receipt == 31);
+        assertEquals(stone, targets.peekReadyTarget(11));
+        var resumed = targets.readyOrdinaryTargets(11).iterator();
+        assertEquals(stone, resumed.next());
+        targets.removeRetry(stone);
+        assertEquals(bricks, resumed.next());
+    }
+
+    @Test
+    void rejectedHandSwitchCannotBlockAnotherMaterialOrReclaimItsOldPosition() {
+        var targets = ordinaryTargets();
+        BlockPos stone = BlockPos.ZERO, bricks = stone.east();
+        targets.deferUntil(stone, 3);
+        targets.deferUntil(bricks, 3);
+        assertEquals(stone, targets.readyOrdinaryTargets(3).iterator().next());
+        targets.removeRetry(stone);
+        targets.waitForHandSwitch(stone, 3, 17);
+        targets.resumeHandSwitch(4, receipt -> false);
+        assertEquals(bricks, targets.peekReadyTarget(4));
+        targets.resumeHandSwitch(9, receipt -> {
+            throw new AssertionError("A rejected swap cannot regain priority after its confirmation window");
+        });
+        assertEquals(bricks, targets.readyOrdinaryTargets(9).iterator().next());
+        targets.removeRetry(bricks);
+        assertEquals(stone, targets.readyOrdinaryTargets(10).iterator().next(),
+                "The old target remains available for an ordinary retry");
+
+        targets.removeRetry(stone);
+        targets.waitForHandSwitch(stone, 10, 18);
+        targets.retainWithin(List.of(new PrinterBox(bricks)), pos -> true);
+        targets.resumeHandSwitch(11, receipt -> true);
+        assertFalse(targets.readyOrdinaryTargets(11).iterator().hasNext(),
+                "A late confirmation cannot revive a target outside the current selection");
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void deliveredMaterialResumesItsTargetBeforeTheRestOfAnOpenRound(boolean sorted) {
+        SharedConstants.tryDetectVersion();
+        Bootstrap.bootStrap();
+        var targets = ordinaryTargets();
+        targets.setSortedMode(sorted);
+        BlockPos first = BlockPos.ZERO, second = first.above();
+        targets.deferUntil(first, 10L);
+        targets.deferUntil(second, 10L);
+        var round = targets.readyOrdinaryTargets(10L).iterator();
+        assertEquals(first, round.next());
+        targets.removeRetry(first);
+        var requirement = new Item[]{Items.STONE};
+        targets.waitForMaterial(first, 10L, true, requirement);
+        assertTrue(targets.needsMaterial(Items.STONE));
+        assertFalse(targets.needsMaterial(Items.BRICKS));
+
+        targets.wakeMaterials(items -> false);
+        targets.wakeMaterialWaits(items -> true);
+        assertEquals(second, targets.peekReadyTarget(10L));
+        targets.wakeMaterials(items -> items == requirement);
+        assertEquals(first, targets.peekReadyTarget(11L));
+        var resumed = targets.readyOrdinaryTargets(11L).iterator();
+        assertEquals(first, resumed.next());
+        assertFalse(targets.needsMaterial(Items.STONE));
+        targets.removeRetry(first);
+        assertEquals(second, resumed.next());
+        targets.removeRetry(second);
+        assertFalse(resumed.hasNext());
+    }
+
     @Test
     void previewFindsColdRefillWithoutOpeningOrConsumingAnotherRound() {
         var engine = new me.aleksilassila.litematica.printer.handler.scan.ScanEngine(

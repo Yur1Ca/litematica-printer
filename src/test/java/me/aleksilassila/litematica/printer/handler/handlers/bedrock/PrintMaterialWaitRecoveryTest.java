@@ -108,6 +108,51 @@ class PrintMaterialWaitRecoveryTest {
         }
     }
 
+    @Test void onlyAnActualCarriedBoxStockGainWakesTheMatchingMaterial() throws Exception {
+        boolean oldQuick = Configs.Placement.QUICK_SHULKER.getBooleanValue();
+        try (var f = new MaterialFixture()) {
+            Configs.Placement.QUICK_SHULKER.setBooleanValue(true);
+            var inv = f.client.player.getInventory();
+            var first = new ItemStack(Items.BLUE_SHULKER_BOX);
+            var second = new ItemStack(Items.BLUE_SHULKER_BOX);
+            first.set(DataComponents.CONTAINER, ItemContainerContents.fromItems(List.of(new ItemStack(Items.ICE, 8))));
+            second.set(DataComponents.CONTAINER, ItemContainerContents.fromItems(List.of(new ItemStack(Items.STONE, 4))));
+            inv.setItem(9, first);
+            inv.setItem(10, second);
+            f.availability.tick(f.client.player);
+            long before = f.availability.gainRevision();
+            for (int tick = 0; tick < 30; tick++) f.availability.tick(f.client.player);
+            inv.setItem(9, second);
+            inv.setItem(10, first);
+            f.availability.tick(f.client.player);
+            first.set(DataComponents.CONTAINER, ItemContainerContents.fromItems(List.of(new ItemStack(Items.ICE, 2))));
+            f.availability.tick(f.client.player);
+            assertEquals(before, f.availability.gainRevision(), "Idle ticks, moving same-colour boxes and consuming ice are not gains");
+
+            Configs.Placement.QUICK_SHULKER.setBooleanValue(false);
+            f.availability.tick(f.client.player);
+            first.set(DataComponents.CONTAINER, ItemContainerContents.fromItems(List.of(new ItemStack(Items.ICE, 32))));
+            f.availability.tick(f.client.player);
+            assertEquals(before, f.availability.gainRevision(), "A disabled source must not wake print targets");
+            Configs.Placement.QUICK_SHULKER.setBooleanValue(true);
+            f.availability.tick(f.client.player);
+            assertTrue(f.availability.gainedSince(new Item[]{Items.ICE}, before));
+            assertFalse(f.availability.gainedSince(new Item[]{Items.COBBLESTONE}, before));
+
+            long enabled = f.availability.gainRevision();
+            inv.setItem(11, new ItemStack(Items.ICE, 4));
+            f.availability.tick(f.client.player);
+            assertTrue(f.availability.gainedSince(new Item[]{Items.ICE}, enabled));
+            long beforeReturn = f.availability.gainRevision();
+            inv.setItem(11, ItemStack.EMPTY);
+            first.set(DataComponents.CONTAINER, ItemContainerContents.fromItems(List.of(new ItemStack(Items.ICE, 36))));
+            f.availability.tick(f.client.player);
+            assertEquals(beforeReturn, f.availability.gainRevision(), "Returning loose leftovers must not wake the same wait");
+        } finally {
+            Configs.Placement.QUICK_SHULKER.setBooleanValue(oldQuick);
+        }
+    }
+
     @Test void providerStockWakesMaterialWaitsWithoutDiscardingBufferedOrWorldBlockedWork() throws Exception {
         try (var f = new MaterialFixture()) {
             Configs.Print.PRINT_SORT_TARGETS.setBooleanValue(true);

@@ -4,6 +4,7 @@ import me.aleksilassila.litematica.printer.integration.inventory.MaterialRequest
 import me.aleksilassila.litematica.printer.integration.inventory.MaterialReservation;
 import me.aleksilassila.litematica.printer.integration.inventory.PickBlockRequestPolicy;
 import me.aleksilassila.litematica.printer.integration.quickshulker.QuickShulkerInvocationPolicy;
+import me.aleksilassila.litematica.printer.integration.quickshulker.QuickShulkerDiagnostics;
 import me.aleksilassila.litematica.printer.config.Configs;
 import me.aleksilassila.litematica.printer.core.action.ResourceLease;
 import me.aleksilassila.litematica.printer.runtime.RuntimeAccess;
@@ -46,14 +47,11 @@ public final class QuickShulkerBridge {
 
     /** Submits one ordered provider request for vanilla or Litematica pick-block. */
     public static boolean handlePickBlock(LocalPlayer player, Item item) {
-        return handleMissingPickBlock(player, item);
+        return handleMissingPickBlock(player, item, MaterialRequest.Source.PICK_BLOCK, null);
     }
 
-    private static boolean handleMissingPickBlock(LocalPlayer player, Item item) {
-        return handleMissingPickBlock(player, item, MaterialRequest.Source.PICK_BLOCK);
-    }
-
-    private static boolean handleMissingPickBlock(LocalPlayer player, Item item, MaterialRequest.Source source) {
+    private static boolean handleMissingPickBlock(LocalPlayer player, Item item, MaterialRequest.Source source,
+                                                  ItemStack exactStack) {
         Minecraft client = Minecraft.getInstance();
         if (player == null || item == null || item == Items.AIR
                 || client.gameMode == null
@@ -66,18 +64,37 @@ public final class QuickShulkerBridge {
         if (player.containerMenu != player.inventoryMenu) {
             return source == MaterialRequest.Source.TAKE_IT_OUT_PICK || inventoryOperationPending();
         }
-        if (InventoryUtils.playerHasItemInInventory(player, item)) {
+        if (exactStack != null ? player.getInventory().findSlotMatchingItem(exactStack) >= 0
+                : InventoryUtils.playerHasItemInInventory(player, item)) {
             // Native selection can change the hotbar even without requesting missing material.
             return inventoryOperationPending();
         }
 
+        return requestMissingPick(item, source, exactStack);
+    }
+
+    public static boolean handleRealPickBlock(Minecraft client, ItemStack picked) {
+        if (picked.isEmpty()) return false;
+        if (inventoryOperationPending()) return true;
+        var player = client.player;
+        if (player.containerMenu != player.inventoryMenu || !player.inventoryMenu.getCarried().isEmpty()) return true;
+        if (InventoryUtils.pickBlockToHand(client, picked)) return true;
+        return requestMissingPick(picked.getItem(), MaterialRequest.Source.PICK_BLOCK, picked);
+    }
+
+    private static boolean requestMissingPick(Item item, MaterialRequest.Source source, ItemStack stack) {
+        var runtime = RuntimeAccess.get();
+        var requests = runtime.materialRequests();
+        boolean alreadyPending = requests.isBusy();
         if (source == MaterialRequest.Source.PICK_BLOCK && Configs.Placement.QUICK_SHULKER.getBooleanValue()) {
-            RuntimeAccess.get().quickShulkerAdapter().allowExternalRequest();
+            runtime.quickShulkerAdapter().allowExternalRequest();
         }
 
-        MaterialReservation reservation = requestItem(item, source);
+        MaterialReservation reservation = stack != null
+                ? requests.requestMissingPick(stack) : requests.requestMissingPick(item, source);
         // Do not retry an unavailable TIO-only request through TIO's unguarded native hook.
         return source == MaterialRequest.Source.TAKE_IT_OUT_PICK
+                || alreadyPending
                 || PickBlockRequestPolicy.shouldConsume(reservation.state())
                 || inventoryOperationPending();
     }
@@ -87,7 +104,10 @@ public final class QuickShulkerBridge {
         // A foreign input must not poll or replace another source's pending request, even
         // during a lease-free wait. Runtime ticks remain responsible for its progress.
         if (RuntimeAccess.get().materialRequests().isBusy()) return true;
-        return handleMissingPickBlock(player, stack.getItem(), MaterialRequest.Source.TAKE_IT_OUT_PICK);
+        if (!stack.getComponentsPatch().isEmpty()) {
+            return inventoryOperationPending() || player.getInventory().findSlotMatchingItem(stack) < 0;
+        }
+        return handleMissingPickBlock(player, stack.getItem(), MaterialRequest.Source.TAKE_IT_OUT_PICK, null);
     }
 
     /** Guards native selection without turning a foreign input into a material request. */
@@ -99,19 +119,19 @@ public final class QuickShulkerBridge {
     }
 
     public static boolean handlePickBlock(LocalPlayer player, ItemStack stack) {
-        if (player == null || stack == null || stack.isEmpty()
-                || ItemStack.isSameItemSameComponents(player.getMainHandItem(), stack)) {
-            return false;
-        }
-        return handleMissingPickBlock(player, stack.getItem());
-    }
-
-    public static boolean handleEasyPlacePickBlock(LocalPlayer player, ItemStack stack) {
         if (player == null || stack == null || stack.isEmpty()) {
             return false;
         }
-        // Easy Place also consumes the held stack, so matching the hand cannot bypass its owner.
-        return handleMissingPickBlock(player, stack.getItem());
+        return handleMissingPickBlock(player, stack.getItem(), MaterialRequest.Source.PICK_BLOCK,
+                stack.getComponentsPatch().isEmpty() ? null : stack);
+    }
+
+    public static boolean handleEasyPlacePickBlock(LocalPlayer player, ItemStack stack) {
+        if (player != null && stack != null && !stack.isEmpty() && !stack.getComponentsPatch().isEmpty()
+                && ItemStack.isSameItemSameComponents(player.getOffhandItem(), stack)) {
+            return inventoryOperationPending();
+        }
+        return handlePickBlock(player, stack);
     }
 
     public static boolean switchItem() {
@@ -156,33 +176,23 @@ public final class QuickShulkerBridge {
     }
 
     public static void onSlotUpdate(int containerId, int slot, ItemStack stack) {
-        observeServerSlot(containerId, slot, stack);
+        if (QuickShulkerDiagnostics.enabled()) logServerSlot(containerId, slot, stack);
         RuntimeAccess.get().quickShulkerAdapter().onSlotUpdate(containerId, slot, stack);
     }
 
-    private static void observeServerSlot(int containerId, int slot, ItemStack stack) {
-        ShulkerUtils.onSlotUpdate(containerId, slot, stack);
-        if (me.aleksilassila.litematica.printer.integration.quickshulker.QuickShulkerDiagnostics.enabled()) {
-            me.aleksilassila.litematica.printer.integration.quickshulker.QuickShulkerDiagnostics.log(
-                    "server-slot menu=" + containerId + " slot=" + slot + " stack="
-                    + me.aleksilassila.litematica.printer.integration.quickshulker.QuickShulkerDiagnostics.stack(stack));
-        }
+    private static void logServerSlot(int containerId, int slot, ItemStack stack) {
+        QuickShulkerDiagnostics.log("server-slot menu=" + containerId + " slot=" + slot
+                + " stack=" + QuickShulkerDiagnostics.stack(stack));
     }
 
     public static void onInventoryContent(int containerId, java.util.List<ItemStack> items, ItemStack carried) {
-        var adapter = RuntimeAccess.get().quickShulkerAdapter();
-        // A snapshot belongs to the preceding click in its entirety. Never advance midway
-        // and let its remaining slots acknowledge a click sent while reading the same packet.
-        for (int slot = 0; slot < items.size(); slot++) {
-            ItemStack stack = items.get(slot);
-            observeServerSlot(containerId, slot, stack);
-            adapter.observeSlotUpdate(containerId, slot, stack);
-        }
         var player = Minecraft.getInstance().player;
         if (player != null && containerId == player.containerMenu.containerId) {
-            observeServerSlot(-1, -1, carried);
-            adapter.observeSlotUpdate(-1, -1, carried);
-            adapter.onInventoryContent(containerId, items, carried);
+            if (QuickShulkerDiagnostics.enabled()) {
+                for (int i = 0; i < items.size(); i++) logServerSlot(containerId, i, items.get(i));
+                logServerSlot(-1, -1, carried);
+            }
+            RuntimeAccess.get().quickShulkerAdapter().onInventoryContent(containerId, items, carried);
         }
     }
 

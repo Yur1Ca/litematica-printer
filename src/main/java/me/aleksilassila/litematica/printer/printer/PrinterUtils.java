@@ -17,6 +17,7 @@ import org.jetbrains.annotations.NotNull;
 
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Arrays;
 
 public class PrinterUtils {
     @NotNull
@@ -42,21 +43,27 @@ public class PrinterUtils {
     }
 
     public static Map<Direction, Vec3> getSlabSides(Level world, BlockPos pos, SlabType requiredHalf) {
+        return getSlabSides(world, pos, requiredHalf, true);
+    }
+
+    public static Map<Direction, Vec3> getSlabSides(Level world, BlockPos pos, SlabType requiredHalf, boolean includeMergeFace) {
         if (requiredHalf == SlabType.DOUBLE) requiredHalf = SlabType.BOTTOM;
         Direction requiredDir = requiredHalf == SlabType.TOP ? Direction.UP : Direction.DOWN;
         Map<Direction, Vec3> sides = new HashMap<>();
-        sides.put(requiredDir, new Vec3(0, 0, 0));
-        if (world.getBlockState(pos).hasProperty(SlabBlock.TYPE)) {
-            sides.put(requiredDir.getOpposite(), Vec3.atLowerCornerOf(DirectionUtils.getVector(requiredDir)).scale(0.5));
+        sides.put(requiredDir, Vec3.ZERO);
+        Vec3 normal = Vec3.atLowerCornerOf(DirectionUtils.getVector(requiredDir));
+        if (includeMergeFace && world.getBlockState(pos).hasProperty(SlabBlock.TYPE)) {
+            sides.put(requiredDir.getOpposite(), normal.scale(0.5));
         }
-        for (Direction side : horizontalDirections) {
+        Vec3 sideOffset = normal.scale(0.25);
+        Iterable<Direction> horizontal = includeMergeFace ? Arrays.asList(horizontalDirections) : Direction.Plane.HORIZONTAL;
+        for (Direction side : horizontal) {
             BlockState neighborCurrentState = world.getBlockState(pos.relative(side));
-            if (neighborCurrentState.hasProperty(SlabBlock.TYPE) && neighborCurrentState.getValue(SlabBlock.TYPE) != SlabType.DOUBLE) {
-                if (neighborCurrentState.getValue(SlabBlock.TYPE) != requiredHalf) {
-                    continue;
-                }
+            if (neighborCurrentState.hasProperty(SlabBlock.TYPE)) {
+                SlabType neighborHalf = neighborCurrentState.getValue(SlabBlock.TYPE);
+                if (neighborHalf != SlabType.DOUBLE && neighborHalf != requiredHalf) continue;
             }
-            sides.put(side, Vec3.atLowerCornerOf(DirectionUtils.getVector(requiredDir)).scale(0.25));
+            sides.put(side, sideOffset);
         }
         return sides;
     }

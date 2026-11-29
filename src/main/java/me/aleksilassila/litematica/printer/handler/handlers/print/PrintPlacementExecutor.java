@@ -7,6 +7,11 @@ import me.aleksilassila.litematica.printer.handler.HudStatsManager;
 import me.aleksilassila.litematica.printer.handler.HudStatus;
 import me.aleksilassila.litematica.printer.handler.handlers.PrintHandler;
 import me.aleksilassila.litematica.printer.integration.inventory.MaterialRequestCoordinator;
+import me.aleksilassila.litematica.printer.integration.inventory.MaterialRequest;
+import me.aleksilassila.litematica.printer.integration.inventory.MaterialReservation;
+import me.aleksilassila.litematica.printer.integration.inventory.WorkMaterialDemand;
+import me.aleksilassila.litematica.printer.integration.quickshulker.CarriedShulkerStock;
+import it.unimi.dsi.fastutil.objects.Reference2LongLinkedOpenHashMap;
 import me.aleksilassila.litematica.printer.interfaces.Implementation;
 import me.aleksilassila.litematica.printer.printer.action.ActionPort;
 import me.aleksilassila.litematica.printer.printer.MissingMaterialTracker;
@@ -17,6 +22,7 @@ import me.aleksilassila.litematica.printer.printer.action.ClickAction;
 import me.aleksilassila.litematica.printer.utils.ConfigUtils;
 import me.aleksilassila.litematica.printer.utils.CooldownUtils;
 import me.aleksilassila.litematica.printer.utils.InventoryUtils;
+import me.aleksilassila.litematica.printer.utils.MaterialSelector;
 import me.aleksilassila.litematica.printer.utils.InventorySwitchGuard;
 import me.aleksilassila.litematica.printer.utils.VoidWarehouseTriggerItem;
 import me.aleksilassila.litematica.printer.utils.minecraft.DirectionUtils;
@@ -24,6 +30,7 @@ import me.aleksilassila.litematica.printer.utils.minecraft.MessageUtils;
 import me.aleksilassila.litematica.printer.integration.litematica.LitematicaAdapter;
 import me.aleksilassila.litematica.printer.integration.voidwarehouse.VoidWarehousePlacementNetwork;
 import me.aleksilassila.litematica.printer.integration.voidwarehouse.VoidWarehousePlacementPolicy;
+import me.aleksilassila.litematica.printer.feature.print.PrintPlanner;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -32,11 +39,17 @@ import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.FallingBlock;
 import net.minecraft.world.level.block.SignBlock;
 import net.minecraft.world.phys.Vec3;
+import net.minecraft.world.phys.shapes.CollisionContext;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.BooleanSupplier;
 import java.util.function.Predicate;
+import java.util.function.Consumer;
+import java.util.Arrays;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
 import net.minecraft.world.item.ItemStack;
 
 public final class PrintPlacementExecutor {
@@ -48,6 +61,11 @@ public final class PrintPlacementExecutor {
     private final LitematicaAdapter litematica;
     private final FallingPlacementTracker fallingPlacements;
     private final MaterialRequestCoordinator materialRequests;
+    private final CarriedShulkerStock carriedBoxes = new CarriedShulkerStock();
+    private final Set<List<Item>> unavailableThisPass = new HashSet<>();
+    private final Consumer<Item[]> onMissingItems = this::requestMissingItems;
+    private final Reference2LongLinkedOpenHashMap<Item> protectedUntil = new Reference2LongLinkedOpenHashMap<>();
+    private static final int PLAYER_STORAGE_SLOTS = 36;
     private static final Item[] EMPTY_HAND_ITEMS = {Items.AIR};
     private static final long RESERVE_NOTICE_COOLDOWN_TICKS = 100L;
     private long lastReserveNoticeTick = Long.MIN_VALUE;
@@ -70,6 +88,10 @@ public final class PrintPlacementExecutor {
         this.litematica = litematica;
         this.fallingPlacements = fallingPlacements;
         this.materialRequests = materialRequests;
+    }
+
+    public void guardUnopenedPrint(Item[] materials, BooleanSupplier stillReachable) {
+        this.materialRequests.guardUnopenedPrint(materials, stillReachable);
     }
 
     public PrintPlacementResult execute(SchematicBlockContext context, Action action, @Nullable PrintTaskAction taskAction) {
@@ -118,6 +140,7 @@ public final class PrintPlacementExecutor {
                 warehouseSupported && VoidWarehousePlacementNetwork.isMaterialAvailable(requiredItems),
                 warehouseTargetAvailable,
                 warehouseSupported && VoidWarehousePlacementNetwork.canRequest(requiredItems, blockPos, rejectedIceNonce));
+        Item boxedFallback = null;
         if (warehouseRoute == VoidWarehousePlacementPolicy.Route.MATERIAL_UNAVAILABLE) {
             if (!VoidWarehousePlacementNetwork.canUseInventoryFallback(blockPos)) {
                 warehouseRoute = VoidWarehousePlacementPolicy.Route.WAIT;
@@ -125,6 +148,11 @@ public final class PrintPlacementExecutor {
                 // An EMPTY reply only rules out warehouse stock. Existing player materials
                 // still use the ordinary inventory path, with its switch and reserve guards.
                 warehouseRoute = VoidWarehousePlacementPolicy.Route.INVENTORY;
+            } else {
+                int reserve = Configs.Print.PRINT_RESERVE_ITEMS.getBooleanValue()
+                        ? Configs.Print.PRINT_RESERVE_ITEM_COUNT.getIntegerValue() : 0;
+                boxedFallback = this.carriedBoxes.find(context.client.player, requiredItems, reserve);
+                if (boxedFallback != null) warehouseRoute = VoidWarehousePlacementPolicy.Route.INVENTORY;
             }
         }
         if (warehouseRoute == VoidWarehousePlacementPolicy.Route.MATERIAL_UNAVAILABLE) {
@@ -140,6 +168,14 @@ public final class PrintPlacementExecutor {
             return PrintPlacementResult.deferred(false);
         }
         boolean warehousePlace = warehouseRoute == VoidWarehousePlacementPolicy.Route.DIRECT;
+        if (!warehousePlace && taskAction == null && action.getClass() == Action.class && context.currentState.isAir()
+                && requiredItems.length == 1 && requiredItems[0] == PrintPlanner.batchMaterial(context.requiredState, true)
+                && !context.level.isUnobstructed(context.requiredState, blockPos,
+                        CollisionContext.placementContext(context.client.player))) {
+            // Entity movement need not send a block update. Keep the ordinary target's bounded local retry.
+            this.hudStats.recordDeferred(HudStatsManager.Mode.PRINT, HudStatus.PLACEMENT_NOT_SENT);
+            return PrintPlacementResult.worldBlocked();
+        }
         BooleanSupplier collisionFree = WaterPrintTask.collisionCheck(
                 taskAction, context, action, side, requiredItems, hitModifier, warehousePlace);
         if (collisionFree != null && !collisionFree.getAsBoolean()) {
@@ -156,15 +192,32 @@ public final class PrintPlacementExecutor {
             // parking it until an unrelated inventory gain or manual item change.
             return PrintPlacementResult.deferred(false);
         }
+        if (boxedFallback != null) {
+            if (this.inventorySwitchGuard.isWaiting()) {
+                this.hudStats.recordDeferred(HudStatsManager.Mode.PRINT, HudStatus.WAITING_ITEM_SYNC);
+                return PrintPlacementResult.deferred(this.materialRequests.blocksPrinterWhilePending());
+            }
+            var reservation = this.materialRequests.requestFromCarriedBox(boxedFallback,
+                    Configs.Print.PRINT_RESERVE_ITEMS.getBooleanValue() ? context.client.player : null);
+            boolean pending = reservation.state() == MaterialReservation.State.PENDING;
+            this.hudStats.recordDeferred(HudStatsManager.Mode.PRINT,
+                    pending ? HudStatus.WAITING_RETRIEVAL : HudStatus.MISSING_MATERIAL);
+            this.missingMaterials.recordMissing(requiredItems, requiredStackPredicate,
+                    action.getRequiredCreativeStack(), context.level.getGameTime());
+            return PrintPlacementResult.materialUnavailable(pending && this.materialRequests.blocksPrinterWhilePending());
+        }
         boolean reserveItems = Configs.Print.PRINT_RESERVE_ITEMS.getBooleanValue();
         int reserveCount = Configs.Print.PRINT_RESERVE_ITEM_COUNT.getIntegerValue();
+        long previousSwitch = warehousePlace ? -1L : this.inventorySwitchGuard.receipt();
         boolean itemReady;
         if (warehousePlace) {
             itemReady = true;
         } else if (requiredStackPredicate == null) {
-            itemReady = reserveItems
-                    ? InventoryUtils.switchToItemsWithReserve(context.client.player, requiredItems, reserveCount)
-                    : InventoryUtils.switchToItems(context.client.player, requiredItems);
+            itemReady = MaterialSelector.switchToItems(context.client.player, requiredItems, reserveItems ? reserveCount : -1,
+                    MaterialRequest.Source.PRINT, this.onMissingItems,
+                    taskAction == null && action.getClass() == Action.class && context.currentState.isAir()
+                            && requiredItems.length == 1 && requiredItems[0] == PrintPlanner.batchMaterial(context.requiredState, true)
+                            && Configs.Placement.PLACE_BLOCKS_PER_TICK.getIntegerValue() == 0);
         } else {
             itemReady = reserveItems
                     ? InventoryUtils.switchToMatchingStackWithReserve(
@@ -180,9 +233,16 @@ public final class PrintPlacementExecutor {
                     );
         }
         if (!itemReady) {
-            boolean retrievalPending =
-                    this.inventorySwitchGuard.isWaiting()
-                            || this.actionBroker.isResourceHeld(ResourceLease.INVENTORY);
+            if (this.inventorySwitchGuard.isWaiting()) {
+                this.hudStats.recordDeferred(HudStatsManager.Mode.PRINT, HudStatus.WAITING_ITEM_SYNC);
+                // A local switch fences other swaps. An active inventory provider can also own the whole printer.
+                boolean stop = shouldStopAfterTaskAction(taskAction) || this.materialRequests.blocksPrinterWhilePending();
+                if (this.inventorySwitchGuard.receipt() != previousSwitch) {
+                    return new PrintPlacementResult(false, stop, PrintPlacementResult.TaskEvent.HAND_SWITCHED, -1);
+                }
+                return PrintPlacementResult.deferred(stop);
+            }
+            boolean retrievalPending = this.actionBroker.isResourceHeld(ResourceLease.INVENTORY);
             ItemStack reserveBlockedStack = reserveItems
                     ? InventoryUtils.findReserveBlockedStack(
                             context.client.player,
@@ -286,6 +346,7 @@ public final class PrintPlacementExecutor {
                 ? action.getCooldownTicksOverride()
                 : ConfigUtils.getPlaceCooldown();
         AtomicBoolean deferred = new AtomicBoolean(false);
+        Item inventoryMaterial = warehousePlace ? null : context.client.player.getMainHandItem().getItem();
         boolean signPlacement = context.requiredState.getBlock() instanceof SignBlock;
         if (signPlacement) {
             this.actionBroker.armPrintSignEdit(blockPos);
@@ -295,7 +356,7 @@ public final class PrintPlacementExecutor {
                 return;
             }
             if (sendResult.isSent()) {
-                this.recordPlacementSent(context, action, taskAction, warehousePlace);
+                this.recordPlacementSent(context, action, taskAction, inventoryMaterial);
                 if (cooldownTicks > 0) {
                     this.cooldownUtils.setCooldown(
                             context.level,
@@ -346,7 +407,7 @@ public final class PrintPlacementExecutor {
             return PrintPlacementResult.cancelled(true);
         }
 
-        this.recordPlacementSent(context, action, taskAction, warehousePlace);
+        this.recordPlacementSent(context, action, taskAction, inventoryMaterial);
 
         return new PrintPlacementResult(
                 consumedEffectiveExecution,
@@ -365,6 +426,7 @@ public final class PrintPlacementExecutor {
                 ? Configs.Print.PRINT_RESERVE_ITEM_COUNT.getIntegerValue() : -1;
         var inventory = player.getInventory();
         for (int slot = 0; slot < inventory.getContainerSize(); slot++) {
+            if (!InventoryUtils.isMaterialSlot(slot)) continue;
             ItemStack stack = inventory.getItem(slot);
             if (!VoidWarehouseTriggerItem.isUsableAsMaterial(stack)) continue;
             boolean accepted = requiredStackPredicate != null && requiredStackPredicate.test(stack);
@@ -380,12 +442,42 @@ public final class PrintPlacementExecutor {
         return false;
     }
 
+    public void beginIteration() {
+        this.unavailableThisPass.clear();
+    }
+
+    private void requestMissingItems(Item[] items) {
+        // This callback runs only after checking the current hand, loose stock and reserve.
+        // Another position in this synchronous scan sees the same external stock until the next pass.
+        var requirement = Arrays.asList(items);
+        if (this.unavailableThisPass.contains(requirement)) return;
+        var reservePlayer = Configs.Print.PRINT_RESERVE_ITEMS.getBooleanValue() ? net.minecraft.client.Minecraft.getInstance().player : null;
+        if (this.materialRequests.requestMissingPrint(requirement, false, reservePlayer).state() == MaterialReservation.State.UNAVAILABLE) {
+            this.unavailableThisPass.add(List.copyOf(requirement));
+        }
+    }
+
+    public boolean recentlyUsed(Item item, long now) {
+        return this.protectedUntil.getOrDefault(item, Long.MIN_VALUE) > now;
+    }
+
+    public void clearMaterialHistory() {
+        this.protectedUntil.clear();
+    }
+
     private void recordPlacementSent(
             SchematicBlockContext context,
             Action action,
             @Nullable PrintTaskAction taskAction,
-            boolean warehousePlace
+            @Nullable Item inventoryMaterial
     ) {
+        boolean warehousePlace = inventoryMaterial == null;
+        if (!warehousePlace && inventoryMaterial != Items.AIR && Configs.Placement.QUICK_SHULKER.getBooleanValue()) {
+            // A loose stack just used by the printer is also working stock, even if it was never borrowed.
+            this.protectedUntil.putAndMoveToLast(inventoryMaterial,
+                    context.level.getGameTime() + WorkMaterialDemand.RECENT_USE_PROTECTION_TICKS);
+            if (this.protectedUntil.size() > PLAYER_STORAGE_SLOTS) this.protectedUntil.removeFirstLong();
+        }
         me.aleksilassila.litematica.printer.render.OperationHighlights.emit(context.blockPos,
                 action instanceof me.aleksilassila.litematica.printer.printer.action.ClickAction
                         ? me.aleksilassila.litematica.printer.enums.HighlightType.ADJUST

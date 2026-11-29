@@ -32,6 +32,7 @@ class OrderedStorageWorkYieldTest {
             assertTrue(f.session().isPressureRecoveryActive(), "Yielding must preserve the space recovery target");
 
             f.level.tick = 102;
+            assertTrue(f.storage.tryRestoreForInventoryPressure());
             f.adapter.tick();
             assertTrue(f.storage.isWaitingForRestoreContainer(), "Pressure maintenance must resume afterwards");
             assertEquals(sent + 1, f.connection.packets.size());
@@ -56,6 +57,7 @@ class OrderedStorageWorkYieldTest {
             assertEquals(tracked, f.tracked().size());
 
             f.level.tick = 102;
+            assertTrue(f.storage.tryRestoreForInventoryPressure());
             f.adapter.tick();
             assertTrue(f.storage.isWaitingForRestoreContainer());
             assertEquals(1, f.connection.packets.size());
@@ -75,6 +77,7 @@ class OrderedStorageWorkYieldTest {
 
             f.level.tick = 102;
             f.storage.newItem(new ItemStack(Items.PISTON, 32), box, 0, 10, 11);
+            assertTrue(f.storage.tryRestoreForInventoryPressure());
             f.adapter.tick();
             assertTrue(f.storage.isWaitingForRestoreContainer(), "Repeated deliveries cannot starve an older eligible return");
             assertEquals(1, f.connection.packets.size());

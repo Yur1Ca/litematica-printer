@@ -8,8 +8,6 @@ public final class ShulkerCursorRecovery {
     private ItemStack stack = ItemStack.EMPTY;
     private boolean failed;
     private boolean returnSent;
-    private boolean slotConfirmed;
-    private boolean cursorConfirmed;
 
     public void begin(int slot, ItemStack stack) {
         reset();
@@ -27,24 +25,12 @@ public final class ShulkerCursorRecovery {
 
     public void markReturnSent() {
         returnSent = true;
-        slotConfirmed = false;
-        cursorConfirmed = false;
     }
-
-    public void observe(int containerId, int slot, ItemStack received) {
-        if (this.slot < 0) return;
-        if (containerId == 0 && slot == this.slot) slotConfirmed = ItemStack.matches(stack, received);
-        if (containerId == -1 && slot == -1) cursorConfirmed = received.isEmpty();
-    }
-
-    public boolean confirmed() { return failed && returnSent && slotConfirmed && cursorConfirmed; }
 
     public void reset() {
         slot = -1;
         stack = ItemStack.EMPTY;
         failed = false;
         returnSent = false;
-        slotConfirmed = false;
-        cursorConfirmed = false;
     }
 }

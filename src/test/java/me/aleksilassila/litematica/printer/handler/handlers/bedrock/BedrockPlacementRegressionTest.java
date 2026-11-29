@@ -435,6 +435,7 @@ class BedrockPlacementRegressionTest {
         List<Boolean> predictions;
         boolean rejectMutations;
         TestGameMode() { super(null, null); }
+        @Override public void litematica_printer$recordSentHotbarSlot(int slot) { }
         @Override public net.minecraft.world.level.GameType getPlayerMode() { return net.minecraft.world.level.GameType.SURVIVAL; }
         @Override public InteractionResult litematica_printer$useItemOn(boolean prediction, InteractionHand hand, BlockHitResult hit) {
             if (rejectMutations) throw new AssertionError("An observing attempt attempted to place a block");

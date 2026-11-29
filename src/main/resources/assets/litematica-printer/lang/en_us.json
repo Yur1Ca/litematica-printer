@@ -184,7 +184,7 @@
   "litematica-printer.config.printSortSides": "Smart Side Sorting",
   "litematica-printer.config.printSortSides.desc": "When enabled, prioritize placement faces that are closer to the player's view and usually easier to click.",
   "litematica-printer.config.printSortTargets": "Print Target Prefetch",
-  "litematica-printer.config.printSortTargets.desc": "When enabled, prepare nearby print targets ahead of time to reduce waiting during fast printing. Targets always follow a fixed tile, layer, and row order.\nWhen disabled, the same order is used without prefetching.",
+  "litematica-printer.config.printSortTargets.desc": "Prefetch nearby targets. On the same layer, place ordinary blocks matching the held item together. Devices and special steps keep their construction order. When disabled, print layer by layer in row order.",
   "litematica-printer.config.printRepairRailShape": "Auto Repair Rail Shape",
   "litematica-printer.config.printRepairRailShape.desc": "When enabled, the printer checks RailShape after placing rails and will break and retry up to 3 times if neighbor updates bend them incorrectly. This is a client-side best-effort repair and cannot fix every vanilla-unstable shape.",
   "litematica-printer.config.placeInterval": "Placement Interval Time",

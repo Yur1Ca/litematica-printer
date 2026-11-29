@@ -4,12 +4,18 @@ package me.aleksilassila.litematica.printer.integration.inventory;
 public interface InventoryProvider {
     String id();
 
+    /** Can withdraw from carried boxes without requesting items from remote storage. */
+    default boolean isCarriedBoxProvider() { return false; }
+
     /** A third-party automatic pick may use only its own transport, never other sources. */
     default boolean supports(MaterialRequest request) {
-        return request.source() != MaterialRequest.Source.TAKE_IT_OUT_PICK;
+        return request.source() != MaterialRequest.Source.TAKE_IT_OUT_PICK && !request.hasCustomComponents();
     }
 
     MaterialReservation request(MaterialRequest request);
+
+    /** An initial pick may already have checked the player's loose stacks in this call. */
+    default MaterialReservation request(MaterialRequest request, boolean inventoryChecked) { return request(request); }
 
     /** Polls a request previously accepted by this provider without issuing it again. */
     default MaterialReservation status(MaterialRequest request) {
@@ -25,6 +31,12 @@ public interface InventoryProvider {
     default boolean isWaitingToStart() {
         return false;
     }
+
+    /** An accepted external pick may still deliver after its local wait marker expires. */
+    default boolean ownsPickDelivery(long token) { return false; }
+
+    /** Binds the ordinary print target only while this provider is waiting to send its first request. */
+    default void guardUnopenedPrint(MaterialRequest request, java.util.function.BooleanSupplier stillReachable) { }
 
     /** Whether a pending request must pause the whole printer while it owns resources. */
     default boolean blocksPrinterWhilePending() {

@@ -34,12 +34,17 @@ public final class ToolInventorySelector {
             ClientLevel level,
             BlockPos pos
     ) {
+        return equipBestTool(client, player, blockState, level, pos) >= 0;
+    }
+
+    /** Returns the selected tool's original slot, distinguishing hotbar selection from a menu swap. */
+    public static int equipBestTool(Minecraft client, LocalPlayer player, BlockState blockState, ClientLevel level, BlockPos pos) {
         if (client == null || player == null || blockState == null || blockState.isAir()) {
-            return false;
+            return -1;
         }
         if (RuntimeAccess.get().inventorySwitchGuard().isWaiting()
                 || PlayerUtils.getAbilities(player).instabuild) {
-            return false;
+            return -1;
         }
 
         ItemStack currentStack = player.getMainHandItem();
@@ -66,14 +71,17 @@ public final class ToolInventorySelector {
             }
         }
 
-        if (bestSlot == -1 || bestStack.isEmpty()
-                || !InventoryUtils.setPickedItemToHand(bestSlot, bestStack, client)) {
-            return false;
-        }
-        if (!Inventory.isHotbarSlot(bestSlot)) {
+        if (bestSlot < 0 || bestStack.isEmpty()) return -1;
+        boolean hotbar = Inventory.isHotbarSlot(bestSlot);
+        ItemStack expected = hotbar ? bestStack.copy() : bestStack;
+        if (!InventoryUtils.setPickedItemToHand(bestSlot, bestStack, client)) return -1;
+        if (hotbar) {
+            if (client.player != player || InventoryUtils.getSelectedSlot(player.getInventory()) != bestSlot
+                    || !ItemStack.matches(expected, player.getMainHandItem())) return -1;
+        } else {
             RuntimeAccess.get().inventorySwitchGuard().markSwitchIfNeeded(bestStack);
         }
-        return true;
+        return bestSlot;
     }
 
     /** Finds an exact inventory slot; the caller supplies the centralized safety policy. */

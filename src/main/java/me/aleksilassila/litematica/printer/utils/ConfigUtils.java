@@ -102,66 +102,57 @@ public class ConfigUtils {
         return true;
     }
 
-    /**
-     * Captures the player/range values once for a scan pass. The regular
-     * canInteracted() path is still used immediately before an action so a
-     * queued target is always validated against the latest player position.
-     */
-    public static Predicate<BlockPos> createCanInteractPredicate() {
-        LocalPlayer player = client.player;
-        if (player == null) {
-            return pos -> false;
+    /** Captures the same range rules for a scan pass or a short forecast of player movement. */
+    public record InteractionRange(RadiusShapeType shape, double work, double physical) {
+        private static InteractionRange cached;
+
+        public static InteractionRange current(LocalPlayer player) {
+            RadiusShapeType shape = Configs.Core.ITERATOR_SHAPE.getOptionListValue() instanceof RadiusShapeType value ? value : null;
+            double physical = Configs.Core.CHECK_PLAYER_INTERACTION_RANGE.getBooleanValue()
+                    ? player.blockInteractionRange() + 1.0D : Double.POSITIVE_INFINITY;
+            double work = getWorkRange();
+            var current = cached;
+            if (current != null && current.shape == shape && current.work == work && current.physical == physical) return current;
+            return cached = new InteractionRange(shape, work, physical);
         }
 
-        double workRange = getWorkRange();
-        double workRangeSqr = workRange * workRange;
-        Vec3 eye = player.getEyePosition();
-        double eyeX = eye.x;
-        double eyeY = eye.y;
-        double eyeZ = eye.z;
-        double interactionEyeY = eyeY;
-        BlockPos playerBlockPos = player.blockPosition();
-        int playerBlockX = playerBlockPos.getX();
-        int playerBlockY = playerBlockPos.getY();
-        int playerBlockZ = playerBlockPos.getZ();
-        boolean checkInteractionRange = Configs.Core.CHECK_PLAYER_INTERACTION_RANGE.getBooleanValue();
-        double interactionRange = PlayerUtils.getPlayerBlockInteractionRange(5) + 1.0D;
-        double interactionRangeSqr = interactionRange * interactionRange;
-        RadiusShapeType shape = Configs.Core.ITERATOR_SHAPE.getOptionListValue() instanceof RadiusShapeType value
-                ? value
-                : null;
+        public boolean blockCentered() {
+            return this.shape == RadiusShapeType.CUBE || this.shape == RadiusShapeType.OCTAHEDRON;
+        }
 
-        return pos -> {
-            int x = pos.getX();
-            int y = pos.getY();
-            int z = pos.getZ();
-            if (checkInteractionRange) {
+        public boolean contains(BlockPos pos, double eyeX, double eyeY, double eyeZ, int feetY) {
+            int x = pos.getX(), y = pos.getY(), z = pos.getZ();
+            if (Double.isFinite(this.physical)) {
                 double dx = Math.max(Math.max(x - eyeX, eyeX - (x + 1.0D)), 0.0D);
                 double dy = Math.max(Math.max(y - eyeY, eyeY - (y + 1.0D)), 0.0D);
                 double dz = Math.max(Math.max(z - eyeZ, eyeZ - (z + 1.0D)), 0.0D);
-                if (dx * dx + dy * dy + dz * dz >= interactionRangeSqr) {
-                    return false;
-                }
+                if (dx * dx + dy * dy + dz * dz >= this.physical * this.physical) return false;
             }
-
-            if (shape == null) {
-                return true;
-            }
-            return switch (shape) {
+            if (this.shape == null) return true;
+            return switch (this.shape) {
                 case SPHERE -> {
-                    double dx = eyeX - (x + 0.5D);
-                    double dy = eyeY - (y + 0.5D);
-                    double dz = eyeZ - (z + 0.5D);
-                    yield dx * dx + dy * dy + dz * dz <= workRangeSqr;
+                    double dx = eyeX - (x + 0.5D), dy = eyeY - (y + 0.5D), dz = eyeZ - (z + 0.5D);
+                    yield dx * dx + dy * dy + dz * dz <= this.work * this.work;
                 }
-                case OCTAHEDRON -> Math.abs(x - playerBlockX)
-                        + Math.abs(y - playerBlockY)
-                        + Math.abs(z - playerBlockZ) <= workRange;
-                case CUBE -> Math.abs(x - playerBlockX) <= workRange
-                        && Math.abs(y - playerBlockY) <= workRange
-                        && Math.abs(z - playerBlockZ) <= workRange;
+                case OCTAHEDRON -> Math.abs(x - (int) Math.floor(eyeX)) + Math.abs(y - feetY)
+                        + Math.abs(z - (int) Math.floor(eyeZ)) <= this.work;
+                case CUBE -> Math.abs(x - (int) Math.floor(eyeX)) <= this.work && Math.abs(y - feetY) <= this.work
+                        && Math.abs(z - (int) Math.floor(eyeZ)) <= this.work;
             };
-        };
+        }
+    }
+
+    public static Predicate<BlockPos> createCanInteractPredicate() {
+        LocalPlayer player = client.player;
+        if (player == null) return pos -> false;
+        var range = InteractionRange.current(player);
+        if (!range.blockCentered() && range.shape() == null && !Double.isFinite(range.physical())) return pos -> true;
+        BlockPos feet = range.blockCentered() ? player.blockPosition() : BlockPos.ZERO;
+        if (range.blockCentered() && !Double.isFinite(range.physical())) {
+            return pos -> range.contains(pos, feet.getX(), 0, feet.getZ(), feet.getY());
+        }
+        Vec3 eye = player.getEyePosition();
+        return pos -> range.contains(pos, eye.x, eye.y, eye.z, feet.getY());
     }
 
     public static boolean isPositionInSelectionRange(Player player, @NotNull BlockPos pos, ConfigOptionList selectionTypeConfig) {

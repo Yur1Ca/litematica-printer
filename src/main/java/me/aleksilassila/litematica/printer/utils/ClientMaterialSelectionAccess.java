@@ -4,6 +4,7 @@ import me.aleksilassila.litematica.printer.integration.inventory.MaterialRequest
 import me.aleksilassila.litematica.printer.runtime.RuntimeAccess;
 import me.aleksilassila.litematica.printer.utils.mods.QuickShulkerBridge;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 
@@ -15,8 +16,8 @@ final class ClientMaterialSelectionAccess implements MaterialSelectionAccess {
     }
 
     @Override
-    public boolean setPickedItemToHand(int slot, ItemStack stack, Minecraft client) {
-        return InventoryUtils.setPickedItemToHand(slot, stack, client);
+    public boolean setPickedItemToHand(int slot, ItemStack stack, Minecraft client, boolean useSwappedHand) {
+        return InventoryUtils.setPickedItemToHand(slot, stack, client, useSwappedHand);
     }
 
     @Override
@@ -30,12 +31,15 @@ final class ClientMaterialSelectionAccess implements MaterialSelectionAccess {
     }
 
     @Override
-    public void requestItems(Item[] items, MaterialRequest.Source source) {
-        QuickShulkerBridge.requestItems(items, source);
+    public void requestItems(Item[] items, MaterialRequest.Source source, LocalPlayer reservePlayer) {
+        if (reservePlayer == null) QuickShulkerBridge.requestItems(items, source);
+        else RuntimeAccess.get().materialRequests().requestMissingPrint(java.util.Arrays.asList(items), false, reservePlayer);
     }
 
     @Override
-    public void requestEmptyShulker(Item item) {
-        RuntimeAccess.get().materialRequests().requestEmptyShulker(item);
+    public void requestEmptyShulker(Item item, LocalPlayer reservePlayer) {
+        var requests = RuntimeAccess.get().materialRequests();
+        if (reservePlayer == null) requests.requestEmptyShulker(item);
+        else requests.requestMissingPrint(java.util.List.of(item), true, reservePlayer);
     }
 }

@@ -2,10 +2,13 @@ package me.aleksilassila.litematica.printer.integration.inventory;
 
 import me.aleksilassila.litematica.printer.core.runtime.RuntimeComponent;
 import me.aleksilassila.litematica.printer.core.runtime.RuntimeEvent;
+import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
 
 import java.util.Arrays;
 import java.util.List;
+import java.util.Objects;
 
 /**
  * Serializes external material acquisition through one tokenized provider chain.
@@ -16,7 +19,9 @@ import java.util.List;
  */
 public final class MaterialRequestCoordinator implements RuntimeComponent {
     private final List<InventoryProvider> providers;
+    private final List<InventoryProvider> carriedBoxProviders;
     private long nextToken = 1L;
+    private long deliveredPickToken;
     private long tick;
     private ActiveRequest active;
 
@@ -25,6 +30,7 @@ public final class MaterialRequestCoordinator implements RuntimeComponent {
             throw new IllegalArgumentException("providers must not be empty");
         }
         this.providers = List.copyOf(providers);
+        this.carriedBoxProviders = this.providers.stream().filter(InventoryProvider::isCarriedBoxProvider).toList();
     }
 
     public MaterialReservation request(Item item, MaterialRequest.Source source) {
@@ -57,40 +63,61 @@ public final class MaterialRequestCoordinator implements RuntimeComponent {
         return request(List.of(item), item, 1, MaterialRequest.Source.PRINT, true);
     }
 
+    public MaterialReservation requestMissingPrint(List<Item> items, boolean emptyShulkerOnly, LocalPlayer reservePlayer) {
+        var request = new MaterialRequest(this.nextToken, items, items.getFirst(), 1, MaterialRequest.Source.PRINT, emptyShulkerOnly);
+        return request(request, this.providers, true, reservePlayer);
+    }
+
+    public MaterialReservation requestMissingPick(ItemStack stack) {
+        return request(MaterialRequest.pick(this.nextToken, stack), this.providers, true);
+    }
+
+    public MaterialReservation requestMissingPick(Item item, MaterialRequest.Source source) {
+        return request(MaterialRequest.single(this.nextToken, item, 1, source), this.providers, true);
+    }
+
+    /** An authoritative EMPTY permits local supply, including a known stack in a carried box. */
+    public MaterialReservation requestFromCarriedBox(Item item) {
+        return requestFromCarriedBox(item, null);
+    }
+
+    public MaterialReservation requestFromCarriedBox(Item item, LocalPlayer reservePlayer) {
+        var request = MaterialRequest.single(this.nextToken, item, 1, MaterialRequest.Source.PRINT);
+        return request(request, this.carriedBoxProviders, false, reservePlayer);
+    }
+
     private MaterialReservation request(List<Item> acceptedItems, Item preferredItem, int minimumCount,
                                         MaterialRequest.Source source, boolean emptyShulkerOnly) {
-        MaterialRequest requested = new MaterialRequest(
-                this.nextToken,
-                acceptedItems,
-                preferredItem,
-                minimumCount,
-                source,
-                emptyShulkerOnly
-        );
-        if (this.active != null && !sameRequirement(this.active.request, requested)) {
-            MaterialReservation current = this.advance();
+        return request(new MaterialRequest(this.nextToken, acceptedItems, preferredItem, minimumCount,
+                source, emptyShulkerOnly), this.providers, false);
+    }
+
+    private MaterialReservation request(MaterialRequest requested, List<InventoryProvider> providers, boolean inventoryChecked) {
+        return request(requested, providers, inventoryChecked, null);
+    }
+
+    private MaterialReservation request(MaterialRequest requested, List<InventoryProvider> providers, boolean inventoryChecked,
+                                        LocalPlayer reservePlayer) {
+        // Only a fresh, synchronous dispatch may reuse the caller's inventory lookup.
+        inventoryChecked &= this.active == null;
+        if (this.active != null && (this.active.providers != providers || !sameRequirement(this.active.request, requested, reservePlayer != null))) {
+            MaterialReservation current = this.advance(false);
             if (current.state() == MaterialReservation.State.PENDING) {
                 return current;
             }
         }
         if (this.active == null) {
-            MaterialRequest request = new MaterialRequest(
-                    this.nextToken++,
-                    acceptedItems,
-                    preferredItem,
-                    minimumCount,
-                    source,
-                    emptyShulkerOnly
-            );
-            this.active = new ActiveRequest(request, 0, false, this.tick);
+            if (reservePlayer != null) requested = requested.forReservedPrint(reservePlayer);
+            this.nextToken++;
+            this.active = new ActiveRequest(requested, providers, 0, false, this.tick);
         }
-        return this.advance();
+        return this.advance(inventoryChecked);
     }
 
     public void tick() {
         this.tick++;
         if (this.active != null) {
-            this.advance();
+            this.advance(false);
         }
     }
 
@@ -102,6 +129,23 @@ public final class MaterialRequestCoordinator implements RuntimeComponent {
         return this.active == null ? 0L : this.active.request.token();
     }
 
+    public void guardUnopenedPrint(Item[] items, java.util.function.BooleanSupplier stillReachable) {
+        if (this.active == null || this.active.request.source() != MaterialRequest.Source.PRINT
+                || !this.active.request.acceptedItems().equals(Arrays.asList(items))) return;
+        this.active.providers.get(this.active.providerIndex).guardUnopenedPrint(this.active.request, stillReachable);
+    }
+
+    public long activePickToken(ItemStack stack) {
+        return this.active != null && this.active.request.source() == MaterialRequest.Source.PICK_BLOCK
+                && this.active.request.acceptsStack(stack)
+                && (this.active.request.requiredComponents() != null || stack.getComponentsPatch().isEmpty())
+                ? this.active.request.token() : 0L;
+    }
+
+    public boolean wasPickDelivered(long token) {
+        return token != 0 && this.deliveredPickToken == token;
+    }
+
     public Item activeItem() {
         return this.active == null ? null : this.active.request.preferredItem();
     }
@@ -111,10 +155,10 @@ public final class MaterialRequestCoordinator implements RuntimeComponent {
     }
 
     public boolean blocksPrinterWhilePending() {
-        if (this.active == null || this.active.providerIndex >= this.providers.size()) {
+        if (this.active == null || this.active.providerIndex >= this.active.providers.size()) {
             return false;
         }
-        return this.providers.get(this.active.providerIndex).blocksPrinterWhilePending();
+        return this.active.providers.get(this.active.providerIndex).blocksPrinterWhilePending();
     }
 
     @Override
@@ -125,7 +169,8 @@ public final class MaterialRequestCoordinator implements RuntimeComponent {
     /** Cancel production only; providers retain their existing in-flight recovery leases. */
     public void cancelOwner(String owner) {
         if (this.active == null || !this.active.request.source().name().equalsIgnoreCase(owner)) return;
-        this.reset();
+        if (this.active.started) this.active.providers.get(this.active.providerIndex).reset();
+        this.active = null;
     }
 
     public void reset() {
@@ -133,25 +178,35 @@ public final class MaterialRequestCoordinator implements RuntimeComponent {
             provider.reset();
         }
         this.active = null;
+        this.deliveredPickToken = 0;
         this.tick = 0L;
     }
 
-    private MaterialReservation advance() {
-        while (this.active != null && this.active.providerIndex < this.providers.size()) {
-            InventoryProvider provider = this.providers.get(this.active.providerIndex);
+    private MaterialReservation advance(boolean inventoryChecked) {
+        while (this.active != null && this.active.providerIndex < this.active.providers.size()) {
+            InventoryProvider provider = this.active.providers.get(this.active.providerIndex);
             if (!provider.supports(this.active.request)) {
                 this.active = this.active.nextProvider(this.tick);
                 continue;
             }
             MaterialReservation result;
+            boolean committedPick = this.active.request.source() == MaterialRequest.Source.PICK_BLOCK
+                    && provider.ownsPickDelivery(this.active.request.token());
             if (this.active.started) {
                 result = provider.status(this.active.request);
             } else {
-                result = provider.request(this.active.request);
+                result = provider.request(this.active.request, inventoryChecked);
                 this.active = this.active.startedAt(this.tick);
             }
 
+            if (result.state() == MaterialReservation.State.CANCELLED) {
+                this.active = null;
+                return result;
+            }
             if (result.state() == MaterialReservation.State.AVAILABLE) {
+                if (this.active.request.source() == MaterialRequest.Source.PICK_BLOCK) {
+                    this.deliveredPickToken = this.active.request.token();
+                }
                 this.active = null;
                 return result;
             }
@@ -173,6 +228,12 @@ public final class MaterialRequestCoordinator implements RuntimeComponent {
                 // block printing even though the coordinator itself is no longer busy.
                 provider.reset();
             }
+            if (committedPick) {
+                // TIO has no cancellation receipt. A second withdrawal could arrive as well.
+                long token = this.active.request.token();
+                this.active = null;
+                return new MaterialReservation(token, MaterialReservation.State.UNAVAILABLE);
+            }
             this.active = this.active.nextProvider(this.tick);
         }
 
@@ -181,30 +242,32 @@ public final class MaterialRequestCoordinator implements RuntimeComponent {
         return new MaterialReservation(token, MaterialReservation.State.UNAVAILABLE);
     }
 
-    private static boolean sameRequirement(MaterialRequest left, MaterialRequest right) {
+    private static boolean sameRequirement(MaterialRequest left, MaterialRequest right, boolean reservedPrint) {
         return left.source() == right.source()
                 && left.emptyShulkerOnly() == right.emptyShulkerOnly()
-                && left.minimumCount() == right.minimumCount()
+                && left.isReservedPrint() == reservedPrint && (reservedPrint || left.minimumCount() == right.minimumCount())
+                && Objects.equals(left.requiredComponents(), right.requiredComponents())
                 && left.preferredItem() == right.preferredItem()
                 && left.acceptedItems().equals(right.acceptedItems());
     }
 
     private record ActiveRequest(
             MaterialRequest request,
+            List<InventoryProvider> providers,
             int providerIndex,
             boolean started,
             long providerStartedTick
     ) {
         ActiveRequest startedAt(long tick) {
-            return new ActiveRequest(this.request, this.providerIndex, true, tick);
+            return new ActiveRequest(this.request, this.providers, this.providerIndex, true, tick);
         }
 
         ActiveRequest waitingToStart() {
-            return new ActiveRequest(this.request, this.providerIndex, true, -1L);
+            return new ActiveRequest(this.request, this.providers, this.providerIndex, true, -1L);
         }
 
         ActiveRequest nextProvider(long tick) {
-            return new ActiveRequest(this.request, this.providerIndex + 1, false, tick);
+            return new ActiveRequest(this.request, this.providers, this.providerIndex + 1, false, tick);
         }
     }
 }

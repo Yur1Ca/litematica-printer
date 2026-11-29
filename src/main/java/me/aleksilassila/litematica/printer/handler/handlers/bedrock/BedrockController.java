@@ -41,6 +41,8 @@ public final class BedrockController {
         return engine().prepareMaterials(RuntimeAccess.get().materialRequests());
     }
 
+    public static boolean awaitingSupplies() { return engine().awaitingSupplies(); }
+
     public static boolean hasActiveWork() {
         return engine().hasActiveWork();
     }

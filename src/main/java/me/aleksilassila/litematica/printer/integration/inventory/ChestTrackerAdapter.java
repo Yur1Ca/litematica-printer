@@ -103,17 +103,19 @@ public final class ChestTrackerAdapter implements InventoryProvider, RuntimeComp
 
     @Override
     public MaterialReservation request(MaterialRequest request) {
+        return request(request, false);
+    }
+
+    @Override
+    public MaterialReservation request(MaterialRequest request, boolean inventoryChecked) {
         if (!enabled()) return unavailable(request);
         if (this.activeRequest != null) {
             return this.activeRequest.token() == request.token() ? this.status(request) : pending(request);
         }
         LocalPlayer player = this.client.player;
         if (player == null || this.client.level == null) return unavailable(request);
-        for (Item item : request.acceptedItems()) {
-            if (InventoryUtils.playerHasItemInInventory(player, item, request::acceptsStack, request.minimumCount())) {
-                return MaterialReservation.available(request, item);
-            }
-        }
+        Item available = inventoryChecked ? null : request.findAvailableItem(player);
+        if (available != null) return MaterialReservation.available(request, available);
         Item item = request.preferredItem();
         if (failedRecently(item)) return unavailable(request);
         // Candidate failures are scoped to one material request. Keeping them
@@ -148,17 +150,15 @@ public final class ChestTrackerAdapter implements InventoryProvider, RuntimeComp
         }
         if (this.transfer != null || this.openingMenu != null || this.phase == Phase.WAITING_CONTENT
                 || waitForRestoreContent(this.phase) || this.cancelling) return pending(request);
-        for (Item item : request.acceptedItems()) {
-            if (InventoryUtils.playerHasItemInInventory(this.client.player, item,
-                    request::acceptsStack, request.minimumCount())) {
-                if (this.nestedReturn.hasSource() && !this.nestedReturn.isRestoring()) {
-                    beginNestedRestore();
-                    if (this.activeRequest != null) return pending(request);
-                }
-                if (this.activeRequest == null) return MaterialReservation.available(request, item);
-                finishAvailable();
-                return MaterialReservation.available(request, item);
+        Item item = deliveredItem(request);
+        if (item != null) {
+            if (this.nestedReturn.hasSource() && !this.nestedReturn.isRestoring()) {
+                beginNestedRestore();
+                if (this.activeRequest != null) return pending(request);
             }
+            if (this.activeRequest == null) return MaterialReservation.available(request, item);
+            finishAvailable();
+            return MaterialReservation.available(request, item);
         }
         if (gameTick() >= this.requestDeadline) {
             failAndContinue();
@@ -519,13 +519,8 @@ public final class ChestTrackerAdapter implements InventoryProvider, RuntimeComp
 
     private void finishAvailable(boolean closeOwnedMenu) {
         if (this.activeRequest != null) {
-            for (Item item : this.activeRequest.acceptedItems()) {
-                if (InventoryUtils.playerHasItemInInventory(this.client.player, item,
-                        this.activeRequest::acceptsStack, this.activeRequest.minimumCount())) {
-                    this.completedReservation = MaterialReservation.available(this.activeRequest, item);
-                    break;
-                }
-            }
+            Item item = deliveredItem(this.activeRequest);
+            if (item != null) this.completedReservation = MaterialReservation.available(this.activeRequest, item);
         }
         if (closeOwnedMenu) closeContainer();
         else releaseResources();
@@ -673,8 +668,19 @@ public final class ChestTrackerAdapter implements InventoryProvider, RuntimeComp
                 : this.requestedItems.contains(stack.getItem());
     }
 
+    private Item deliveredItem(MaterialRequest request) {
+        if (request.isReservedPrint()) return request.findAvailableItem(this.client.player);
+        for (Item item : request.acceptedItems()) {
+            if (InventoryUtils.playerHasItemInInventory(this.client.player, item, request::acceptsStack, request.minimumCount())) return item;
+        }
+        return null;
+    }
+
     private boolean hasRequestedItem() {
         if (this.client.player == null || this.requestedItem == null) return false;
+        if (this.activeRequest != null && this.activeRequest.isReservedPrint()) {
+            return this.activeRequest.findAvailableItem(this.client.player) != null;
+        }
         if (this.activeRequest != null && (this.activeRequest.minimumCount() > 1
                 || this.activeRequest.source() == MaterialRequest.Source.BEDROCK)) {
             for (Item item : this.activeRequest.acceptedItems()) {

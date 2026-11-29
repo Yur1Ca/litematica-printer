@@ -63,10 +63,6 @@ public class ShulkerUtils {
 
     public static boolean isRecovering() { return recovery.active(); }
 
-    public static void onSlotUpdate(int containerId, int slot, ItemStack stack) {
-        recovery.observe(containerId, slot, stack);
-    }
-
     /** Keep the attempt alive after timeout: a delayed server pickup still needs returning. */
     public static void recoverFailedOpen() {
         if (recovery.active()) return;

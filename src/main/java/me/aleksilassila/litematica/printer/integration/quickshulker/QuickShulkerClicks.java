@@ -39,6 +39,17 @@ public final class QuickShulkerClicks {
                 (short) slot, (byte) button, ContainerInput.PICKUP, changed, HashedStack.create(cursorAfter, hashes)));
     }
 
+    static void sendPlannedSwap(AbstractContainerMenu menu, int slot, int handSlot, int button,
+                                ItemStack slotAfter, ItemStack handAfter) {
+        var connection = Minecraft.getInstance().getConnection();
+        var hashes = connection.decoratedHashOpsGenenerator();
+        var changed = new Int2ObjectOpenHashMap<HashedStack>(2);
+        changed.put(slot, HashedStack.create(slotAfter, hashes));
+        changed.put(handSlot, HashedStack.create(handAfter, hashes));
+        connection.send(new ServerboundContainerClickPacket(menu.containerId, menu.getStateId(),
+                (short) slot, (byte) button, ContainerInput.SWAP, changed, HashedStack.create(ItemStack.EMPTY, hashes)));
+    }
+
     private static void send(AbstractContainerMenu menu, int stateId, int slot, int button, ContainerInput type) {
         var connection = Minecraft.getInstance().getConnection();
         if (connection == null) return;

@@ -1,6 +1,7 @@
 package me.aleksilassila.litematica.printer.utils.mods;
 
 import fi.dy.masa.litematica.data.DataManager;
+import fi.dy.masa.litematica.materials.MaterialCache;
 import fi.dy.masa.litematica.schematic.placement.SchematicPlacement;
 import fi.dy.masa.litematica.schematic.placement.SchematicPlacementManager;
 import fi.dy.masa.litematica.schematic.placement.SubRegionPlacement;
@@ -9,11 +10,16 @@ import fi.dy.masa.litematica.selection.Box;
 import fi.dy.masa.litematica.selection.SelectionMode;
 import fi.dy.masa.litematica.util.EasyPlaceProtocol;
 import fi.dy.masa.litematica.util.PlacementHandler;
+import fi.dy.masa.litematica.util.RayTraceUtils;
+import fi.dy.masa.litematica.world.SchematicWorldHandler;
 import me.aleksilassila.litematica.printer.config.Configs;
 import me.aleksilassila.litematica.printer.printer.PrinterBox;
+import net.minecraft.client.Minecraft;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 
 import java.util.ArrayList;
@@ -24,6 +30,16 @@ import java.util.function.Predicate;
 
 @SuppressWarnings("BooleanMethodIsAlwaysInverted")
 public class LitematicaUtils {
+    /** Litematica's explicit schematic pick uses the player's six-block ray even in free camera. */
+    public static ItemStack schematicPickStack(Minecraft client) {
+        var hit = RayTraceUtils.traceToSchematicWorld(client.player, 6.0D, true, true);
+        if (hit == null || hit.getType() != HitResult.Type.BLOCK) return ItemStack.EMPTY;
+        var schematic = SchematicWorldHandler.getSchematicWorld();
+        if (schematic == null) return ItemStack.EMPTY;
+        BlockPos pos = hit.getBlockPos();
+        return MaterialCache.getInstance().getRequiredBuildItemForState(schematic.getBlockState(pos), schematic, pos);
+    }
+
     public static boolean isPositionWithinRange(BlockPos pos) {
         return DataManager.getRenderLayerRange().isPositionWithinRange(pos);
     }

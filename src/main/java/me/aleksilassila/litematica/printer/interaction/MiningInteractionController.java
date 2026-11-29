@@ -36,8 +36,10 @@ public final class MiningInteractionController {
     private ItemStack activeReservedTool = ItemStack.EMPTY;
     private int projectedDurabilityCost;
     private boolean suppressFastBreak;
+    private long selectedHotbarTick = Long.MIN_VALUE;
     private BlockPos lastLoggedProgressPos;
     private long lastLoggedProgressTick = Long.MIN_VALUE;
+    private String lastLoggedStage;
 
     public MiningInteractionController(MiningInteractionPort port, ToolSwitchService toolSwitchService) {
         this.port = port;
@@ -63,8 +65,10 @@ public final class MiningInteractionController {
         this.activeReservedTool = ItemStack.EMPTY;
         this.projectedDurabilityCost = 0;
         this.suppressFastBreak = false;
+        this.selectedHotbarTick = Long.MIN_VALUE;
         this.lastLoggedProgressPos = null;
         this.lastLoggedProgressTick = Long.MIN_VALUE;
+        this.lastLoggedStage = null;
         this.feedback.reset();
     }
 
@@ -151,7 +155,13 @@ public final class MiningInteractionController {
             return BlockBreakResult.IN_PROGRESS;
         }
         this.heldToolProgress.observeHand(player);
-        BlockBreakResult preparation = this.prepareTool(pos, state, allowToolSwitch);
+        BlockBreakResult preparation = this.prepareTool(pos, state, allowToolSwitch, true);
+        if (preparation == BlockBreakResult.IN_PROGRESS) this.heldToolProgress.observeHand(player);
+        if ((preparation == null || preparation == BlockBreakResult.IN_PROGRESS)
+                && this.heldToolProgress.waitForEquipmentTick(state, player, level, pos, this.toolSwitchService)) {
+            this.logProgress(pos, "waiting_equipment");
+            return BlockBreakResult.IN_PROGRESS;
+        }
         if (preparation != null) return preparation;
         if (this.port.isDestroying() && pos.equals(this.activeDestroyPos) && pos.equals(this.port.destroyPos())) {
             return this.continueDestroy(true, pos, direction, false, allowToolSwitch, true);
@@ -245,11 +255,11 @@ public final class MiningInteractionController {
         if (state.isAir() || state.getBlock() instanceof LiquidBlock) {
             this.feedback.removePending(pos);
             this.feedback.resetHitSound();
-            MineDebugLog.write("mine break completed pos=" + MineDebugLog.pos(pos) + " path=air_or_liquid");
+            if (MineDebugLog.ENABLED) MineDebugLog.write("mine break completed pos=" + MineDebugLog.pos(pos) + " path=air_or_liquid");
             return BlockBreakResult.COMPLETED;
         }
         if (!level.getWorldBorder().isWithinBounds(pos)) {
-            MineDebugLog.write("mine break failed pos=" + MineDebugLog.pos(pos) + " reason=out_of_world_border");
+            if (MineDebugLog.ENABLED) MineDebugLog.write("mine break failed pos=" + MineDebugLog.pos(pos) + " reason=out_of_world_border");
             return BlockBreakResult.FAILED;
         }
         if (player.getAbilities().instabuild) {
@@ -261,8 +271,11 @@ public final class MiningInteractionController {
             this.feedback.resetHitSound();
             return BlockBreakResult.COMPLETED;
         }
-        BlockBreakResult preparation = this.prepareTool(pos, state, allowToolSwitch);
-        if (preparation != null) return preparation;
+        // continueForMine already prepared this target, including any just-sent hotbar selection.
+        if (!miningFeedback) {
+            BlockBreakResult preparation = this.prepareTool(pos, state, allowToolSwitch, false);
+            if (preparation != null) return preparation;
+        }
         this.port.ensureCarriedItemSent();
         if (this.feedback.hasPending(pos) && !this.pendingDelayedDestroys.containsKey(pos)) {
             return BlockBreakResult.COMPLETED_WAIT;
@@ -299,7 +312,7 @@ public final class MiningInteractionController {
                 this.feedback.resetHitSound();
                 return BlockBreakResult.COMPLETED;
             }
-            this.logProgress(pos);
+            this.logProgress(pos, "in_progress");
             return BlockBreakResult.IN_PROGRESS;
         }
         if (this.port.isDestroying()) this.abortPrevious(player, pos, direction);
@@ -386,6 +399,8 @@ public final class MiningInteractionController {
     }
 
     private float stopProgress(float delta, BlockState state, LocalPlayer player, ClientLevel level, BlockPos pos, boolean mineTarget) {
+        // A selection and START share the ordered connection. STOP still crosses an equipment tick.
+        if (mineTarget && this.selectedHotbarTick == this.clientTick()) return 0.0F;
         return mineTarget ? this.heldToolProgress.stopProgress(delta, state, player, level, pos,
                 this.toolSwitchService.lastAcknowledgedMiningAction()) : delta;
     }
@@ -401,7 +416,7 @@ public final class MiningInteractionController {
     private void abortPrevious(LocalPlayer player, BlockPos next, Direction direction) {
         BlockPos previous = this.port.destroyPos();
         NetworkUtils.sendPacket(this.port.actionPacket(Action.ABORT_DESTROY_BLOCK, previous, direction, 0));
-        MineDebugLog.write("mine break abort previous=" + MineDebugLog.pos(previous) + " next=" + MineDebugLog.pos(next));
+        if (MineDebugLog.ENABLED) MineDebugLog.write("mine break abort previous=" + MineDebugLog.pos(previous) + " next=" + MineDebugLog.pos(next));
         this.resetDestroyState(player, previous);
         this.feedback.resetHitSound();
     }
@@ -421,7 +436,7 @@ public final class MiningInteractionController {
     }
 
     /** null means ready; an existing paid hold keeps its credit until the target/tool changes. */
-    private BlockBreakResult prepareTool(BlockPos pos, BlockState state, boolean allowToolSwitch) {
+    private BlockBreakResult prepareTool(BlockPos pos, BlockState state, boolean allowToolSwitch, boolean mineTarget) {
         var player = this.port.client().player;
         if (this.nativeProtectionEnabled() && this.port.isDestroying()) {
             boolean same = pos.equals(this.activeDestroyPos)
@@ -435,9 +450,30 @@ public final class MiningInteractionController {
             if (same && this.toolSwitchService.canContinueReservedBreak(pos, state)) return null;
             this.abortPrevious(player, pos, Direction.DOWN);
         }
-        var prepared = this.toolSwitchService.prepareForBreak(pos, state, allowToolSwitch);
+        boolean trace = MineDebugLog.ENABLED && mineTarget;
+        int beforeSlot = trace ? InventoryUtils.getSelectedSlot(player.getInventory()) : -1;
+        ItemStack before = trace ? player.getMainHandItem() : null;
+        var prepared = this.toolSwitchService.prepareForBreak(pos, state, allowToolSwitch, mineTarget);
+        if (trace && prepared != ToolPreparationResult.READY) {
+            int slot = InventoryUtils.getSelectedSlot(player.getInventory());
+            ItemStack held = player.getMainHandItem();
+            if (slot != beforeSlot || !ItemStack.matches(before, held)) {
+                MineDebugLog.write("tool switch pos=" + MineDebugLog.pos(pos) + " tick=" + this.clientTick()
+                        + " fromSlot=" + beforeSlot + " from=" + before.getItem() + " toSlot=" + slot
+                        + " held=" + held.getItem() + " damage=" + held.getDamageValue() + " result=" + prepared);
+            } else {
+                this.logProgress(pos, prepared.name());
+            }
+        }
         return switch (prepared) {
             case READY -> null;
+            case HOTBAR_SELECTED -> {
+                if (!this.heldToolProgress.canStartAfterSelection(state, player, this.port.client().level, pos)) {
+                    yield BlockBreakResult.IN_PROGRESS;
+                }
+                this.selectedHotbarTick = this.clientTick();
+                yield null;
+            }
             case BLOCKED_BY_DURABILITY -> BlockBreakResult.BLOCKED;
             default -> BlockBreakResult.IN_PROGRESS;
         };
@@ -461,17 +497,25 @@ public final class MiningInteractionController {
         if (this.port.client().getConnection() == null) return;
         NetworkUtils.sendPacket(sequence -> {
             if (mineTarget) this.heldToolProgress.started(sequence);
+            if (MineDebugLog.ENABLED && mineTarget) {
+                var player = this.port.client().player;
+                MineDebugLog.write("mine start pos=" + MineDebugLog.pos(pos) + " tick=" + this.clientTick()
+                        + " sequence=" + sequence + " slot=" + InventoryUtils.getSelectedSlot(player.getInventory())
+                        + " held=" + player.getMainHandItem().getItem());
+            }
             return this.port.actionPacket(Action.START_DESTROY_BLOCK, pos, direction, sequence);
         });
     }
 
-    private void logProgress(BlockPos pos) {
+    private void logProgress(BlockPos pos, String stage) {
+        if (!MineDebugLog.ENABLED) return;
         long tick = this.clientTick();
-        if (!pos.equals(this.lastLoggedProgressPos) || tick - this.lastLoggedProgressTick >= 10) {
-            MineDebugLog.write("mine break in_progress pos=" + MineDebugLog.pos(pos)
-                    + " progress=" + this.port.destroyProgress());
-            this.lastLoggedProgressPos = pos;
+        if (!stage.equals(this.lastLoggedStage) || !pos.equals(this.lastLoggedProgressPos) || tick - this.lastLoggedProgressTick >= 10) {
+            MineDebugLog.write("mine break " + stage + " pos=" + MineDebugLog.pos(pos)
+                    + " tick=" + tick + " progress=" + this.port.destroyProgress());
+            this.lastLoggedProgressPos = pos.immutable();
             this.lastLoggedProgressTick = tick;
+            this.lastLoggedStage = stage;
         }
     }
 

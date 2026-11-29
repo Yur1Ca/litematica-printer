@@ -161,6 +161,7 @@ class MiningInteractionRegressionTest {
     }
     static class GameMode extends MultiPlayerGameMode implements MiningInteractionPort, MultiPlayerGameModeExtension {
         GameMode() { super(null, null); }
+        @Override public void litematica_printer$recordSentHotbarSlot(int slot) { }
         Port port;
         MiningInteractionController controller;
         @Override public Minecraft client() { return port.client(); }

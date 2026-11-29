@@ -125,14 +125,6 @@ class ShulkerOpenRecoveryLifecycleTest {
         void snapshot(ItemStack carried) throws Exception {
             List<ItemStack> items = player.inventoryMenu.slots.stream().map(slot -> slot.getItem().copy()).toList();
             player.inventoryMenu.initializeContents(player.inventoryMenu.getStateId() + 1, items, carried);
-            // Mirror the bridge's observe-entire-packet-before-advance contract, including
-            // the slot/cursor acknowledgements which the previous fixture omitted.
-            for (int i = 0; i < items.size(); i++) {
-                utility.getMethod("onSlotUpdate", int.class, int.class, ItemStack.class).invoke(null, 0, i, items.get(i));
-                adapter.getClass().getMethod("observeSlotUpdate", int.class, int.class, ItemStack.class).invoke(adapter, 0, i, items.get(i));
-            }
-            utility.getMethod("onSlotUpdate", int.class, int.class, ItemStack.class).invoke(null, -1, -1, carried);
-            adapter.getClass().getMethod("observeSlotUpdate", int.class, int.class, ItemStack.class).invoke(adapter, -1, -1, carried);
             adapter.getClass().getMethod("onInventoryContent", int.class, List.class, ItemStack.class).invoke(adapter, 0, items, carried);
         }
         @Override public void close() throws Exception {

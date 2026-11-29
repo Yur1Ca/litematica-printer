@@ -6,11 +6,15 @@ import me.aleksilassila.litematica.printer.integration.tweakeroo.TweakerooToolSw
 import me.aleksilassila.litematica.printer.utils.InventorySwitchGuard;
 import me.aleksilassila.litematica.printer.utils.InventoryUtils;
 import me.aleksilassila.litematica.printer.utils.ToolInventorySelector;
+import me.aleksilassila.litematica.printer.utils.minecraft.InventorySyncPackets;
+import me.aleksilassila.litematica.printer.utils.minecraft.NetworkUtils;
+import me.aleksilassila.litematica.printer.utils.minecraft.ToolSelectionMarker;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.protocol.Packet;
+import net.minecraft.network.protocol.game.ServerboundSetCarriedItemPacket;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.inventory.ContainerInput;
 import net.minecraft.world.item.ItemStack;
@@ -29,6 +33,11 @@ public final class ToolSwitchService {
     private ClientLevel acknowledgedLevel;
     private Object acknowledgedConnection;
     private int lastAcknowledgedMiningAction;
+    private Object pendingEquipmentSelection;
+    private int equipmentSequence = -1;
+    private InventorySyncPackets.SyncFence passiveEquipmentFence;
+    private long firstServerTime = Long.MIN_VALUE;
+    private boolean serverTimeAdvanced;
 
     public ToolSwitchService(
             Minecraft client,
@@ -46,6 +55,10 @@ public final class ToolSwitchService {
      * the actual use only when it is about to start a new mining target.
      */
     public ToolPreparationResult prepareForBreak(BlockPos pos, BlockState state, boolean allowEffectiveSwitch) {
+        return this.prepareForBreak(pos, state, allowEffectiveSwitch, false);
+    }
+
+    ToolPreparationResult prepareForBreak(BlockPos pos, BlockState state, boolean allowEffectiveSwitch, boolean mineTarget) {
         LocalPlayer player = this.client.player;
         if (player == null || player.getAbilities().instabuild || pos == null || state == null
                 || state.isAir() || state.getBlock() instanceof LiquidBlock) {
@@ -58,16 +71,17 @@ public final class ToolSwitchService {
             return ToolPreparationResult.SWITCHED_WAITING_SYNC;
         }
         if (this.durabilityGuard.enabled()) {
-            return this.prepareProtectedBreak(player, pos, state, allowEffectiveSwitch);
+            return this.prepareProtectedBreak(player, pos, state, allowEffectiveSwitch, mineTarget);
         }
 
         int beforeSlot = InventoryUtils.getSelectedSlot(player.getInventory());
         ItemStack before = player.getMainHandItem().copy();
+        int toolSlot = -1;
         if (allowEffectiveSwitch) {
             if (this.tweakeroo.isEffectiveToolSwitchEnabled()) {
                 this.tweakeroo.switchToEffectiveTool(pos);
             } else if (Configs.Break.BREAK_AUTO_TOOL.getBooleanValue()) {
-                InventoryUtils.switchToBestTool(player, state, pos);
+                toolSlot = ToolInventorySelector.equipBestTool(client, player, state, client.level, pos);
             }
         }
         if (this.tweakeroo.isDurabilityGuardActive()
@@ -76,14 +90,13 @@ public final class ToolSwitchService {
         }
         int afterSlot = InventoryUtils.getSelectedSlot(player.getInventory());
         if (beforeSlot != afterSlot || stackFingerprintChanged(before, player.getMainHandItem())) {
-            this.switchGuard.markSwitchIfNeeded(player.getMainHandItem());
-            return ToolPreparationResult.SWITCHED_WAITING_SYNC;
+            return this.recordToolSwitch(player, toolSlot, mineTarget && beforeSlot != afterSlot && toolSlot == afterSlot);
         }
         return ToolPreparationResult.READY;
     }
 
     private ToolPreparationResult prepareProtectedBreak(LocalPlayer player, BlockPos pos, BlockState state,
-                                                        boolean allowEffectiveSwitch) {
+                                                        boolean allowEffectiveSwitch, boolean mineTarget) {
         int selected = InventoryUtils.getSelectedSlot(player.getInventory());
         boolean replacement = !this.canUseSlot(player, selected, pos, state);
         if (replacement && (!this.tweakeroo.isDurabilityGuardActive()
@@ -107,8 +120,23 @@ public final class ToolSwitchService {
         if (!this.canUseSlot(player, InventoryUtils.getSelectedSlot(player.getInventory()), pos, state)) {
             return this.awaitCalibrationOrBlock();
         }
+        return this.recordToolSwitch(player, candidate, mineTarget && !replacement);
+    }
+
+    private ToolPreparationResult recordToolSwitch(LocalPlayer player, int source, boolean mineSelection) {
+        if (mineSelection && this.canStartAfterHotbarSelection(player, source)) {
+            this.switchGuard.markHotbarToolSelection(source, player.getMainHandItem());
+            return ToolPreparationResult.HOTBAR_SELECTED;
+        }
         this.switchGuard.markSwitchIfNeeded(player.getMainHandItem());
         return ToolPreparationResult.SWITCHED_WAITING_SYNC;
+    }
+
+    private boolean canStartAfterHotbarSelection(LocalPlayer player, int source) {
+        return Inventory.isHotbarSlot(source) && !this.tweakeroo.isEffectiveToolSwitchEnabled() && !this.tweakeroo.isDurabilityGuardActive()
+                && client.player == player && client.getConnection() != null
+                && player.inventoryMenu != null && player.containerMenu == player.inventoryMenu
+                && player.inventoryMenu.getCarried().isEmpty() && InventoryUtils.getSelectedSlot(player.getInventory()) == source;
     }
 
     private boolean canUseSlot(LocalPlayer player, int slot, BlockPos pos, BlockState state) {
@@ -253,10 +281,50 @@ public final class ToolSwitchService {
         return this.lastAcknowledgedMiningAction;
     }
 
+    boolean equipmentTickConfirmed(Object selection) {
+        this.observeMiningScope();
+        if (selection != this.pendingEquipmentSelection) {
+            this.clearEquipmentWait();
+            this.pendingEquipmentSelection = selection;
+        }
+        if (this.equipmentSequence >= 0) return this.lastAcknowledgedMiningAction >= this.equipmentSequence;
+        if (this.passiveEquipmentFence != null) {
+            if (!this.serverTimeAdvanced) return false;
+            this.clearEquipmentWait();
+            return true;
+        }
+        int slot = InventoryUtils.getSelectedSlot(this.client.player.getInventory());
+        this.equipmentSequence = ToolSelectionMarker.send(this.client, slot);
+        if (this.equipmentSequence == ToolSelectionMarker.NO_PASSIVE_HAND) {
+            // Two active hands: prove the selection arrived without using either item.
+            var fence = InventorySyncPackets.prepareFence(this.acknowledgedConnection);
+            if (fence != null && NetworkUtils.sendPacketBatch(List.of(new ServerboundSetCarriedItemPacket(slot), fence.packet()))) {
+                this.passiveEquipmentFence = fence;
+            }
+        }
+        return false;
+    }
+
+    public void observeServerTime(Object connection, long gameTime) {
+        if (this.passiveEquipmentFence == null || this.client.level != this.acknowledgedLevel
+                || !this.passiveEquipmentFence.isForConnection(connection) || !this.passiveEquipmentFence.complete()) return;
+        if (this.firstServerTime == Long.MIN_VALUE) this.firstServerTime = gameTime;
+        else if (gameTime > this.firstServerTime) this.serverTimeAdvanced = true;
+    }
+
+    private void clearEquipmentWait() {
+        this.pendingEquipmentSelection = null;
+        this.equipmentSequence = -1;
+        this.passiveEquipmentFence = null;
+        this.firstServerTime = Long.MIN_VALUE;
+        this.serverTimeAdvanced = false;
+    }
+
     private void observeMiningScope() {
         var listener = this.client.getConnection();
         Object connection = listener == null ? null : listener.getConnection();
         if (this.acknowledgedLevel != this.client.level || this.acknowledgedConnection != connection) {
+            this.clearEquipmentWait();
             this.acknowledgedLevel = this.client.level;
             this.acknowledgedConnection = connection;
             this.lastAcknowledgedMiningAction = 0;
@@ -264,6 +332,7 @@ public final class ToolSwitchService {
     }
 
     private void resetMiningAcknowledgements() {
+        this.clearEquipmentWait();
         this.acknowledgedLevel = null;
         this.acknowledgedConnection = null;
         this.lastAcknowledgedMiningAction = 0;

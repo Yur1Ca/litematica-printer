@@ -19,6 +19,7 @@ public record MaterialReservation(long token, State state, @Nullable Item select
     public enum State {
         AVAILABLE,
         PENDING,
-        UNAVAILABLE
+        UNAVAILABLE,
+        CANCELLED
     }
 }

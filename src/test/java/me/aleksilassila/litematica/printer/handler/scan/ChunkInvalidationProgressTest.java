@@ -108,8 +108,9 @@ class ChunkInvalidationProgressTest {
             queue.iterable(boxes, f.level, f.schematic, null, 8);
             var ready = targets.readyOrdinaryTargets(1);
             assertEquals(BlockPos.ZERO, ready.iterator().next());
-            assertEquals(ScanAvailability.READY, ready.availability()); // Holds x=1 outside the queue.
-            assertEquals(6, queue.pendingTargetCount());
+            assertEquals(ScanAvailability.READY, ready.availability());
+            assertEquals(new BlockPos(1, 0, 0), targets.peekReadyTarget(1));
+            assertEquals(7, queue.pendingTargetCount(), "Looking ahead must leave the next target in the queue");
             if (changed) {
                 for (BlockPos pos : ScanIntegrationFixture.positions(2)) {
                     f.level.world.put(pos, f.schematic.getBlockState(pos));

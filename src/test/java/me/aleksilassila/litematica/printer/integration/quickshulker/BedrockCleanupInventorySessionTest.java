@@ -458,6 +458,7 @@ class BedrockCleanupInventorySessionTest {
 
     static class CleanupMode extends BedrockCriticalFlowTest.Mode implements MultiPlayerGameModeExtension {
         int miningCalls;
+        @Override public void litematica_printer$recordSentHotbarSlot(int slot) { }
         @Override public InteractionResult litematica_printer$useItemOn(boolean prediction, InteractionHand hand, BlockHitResult hit) {
             throw new AssertionError("Cleanup must not place blocks");
         }

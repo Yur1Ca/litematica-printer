@@ -1,5 +1,6 @@
 package me.aleksilassila.litematica.printer.handler.scan;
 
+import me.aleksilassila.litematica.printer.enums.BlockMatchResult;
 import net.minecraft.world.level.block.BaseRailBlock;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.LiquidBlock;
@@ -42,7 +43,7 @@ final class ScanClassifier {
             boolean breakExtraBlocks
     ) {
         if (schematicState == null) return 0;
-        if (schematicState.equals(worldState) && !(schematicState.getBlock() instanceof BaseRailBlock)) return 0;
+        if (BlockMatchResult.matchesPlacement(schematicState, worldState) && !(schematicState.getBlock() instanceof BaseRailBlock)) return 0;
         if (!schematicState.isAir()) {
             return (byte) (ScanFlags.SCHEMATIC_SAMPLED | ScanFlags.SCHEMATIC_NON_AIR);
         }

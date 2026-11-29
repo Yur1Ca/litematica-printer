@@ -97,7 +97,7 @@ final class TickScheduler implements RuntimeComponent {
 
     private void pause(String reason) {
         if (!reason.equals(this.lastPauseReason)) {
-            MineDebugLog.write("scheduler pause reason=" + reason + " packetTick=" + this.packetTick);
+            if (MineDebugLog.ENABLED) MineDebugLog.write("scheduler pause reason=" + reason + " packetTick=" + this.packetTick);
             me.aleksilassila.litematica.printer.integration.quickshulker.QuickShulkerDiagnostics.log("scheduler pause " + reason);
             this.lastPauseReason = reason;
         }
@@ -105,7 +105,7 @@ final class TickScheduler implements RuntimeComponent {
 
     private void resume() {
         if (this.lastPauseReason != null) {
-            MineDebugLog.write("scheduler resume after=" + this.lastPauseReason + " packetTick=" + this.packetTick);
+            if (MineDebugLog.ENABLED) MineDebugLog.write("scheduler resume after=" + this.lastPauseReason + " packetTick=" + this.packetTick);
             me.aleksilassila.litematica.printer.integration.quickshulker.QuickShulkerDiagnostics.log("scheduler resume after=" + this.lastPauseReason);
             this.lastPauseReason = null;
         }

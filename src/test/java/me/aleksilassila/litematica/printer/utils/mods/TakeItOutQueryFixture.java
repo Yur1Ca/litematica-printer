@@ -26,6 +26,7 @@ public final class TakeItOutQueryFixture implements AutoCloseable {
     public Class<?> sourceType = ModernSources.class;
     public final Map<Class<?>, Integer> methodLookups = new HashMap<>();
     public final List<Boolean> singleItemRequests = new ArrayList<>();
+    public final List<Integer> carriedBoxSlots = new ArrayList<>();
     public final Class<?> utility;
 
     public TakeItOutQueryFixture() throws Exception {
@@ -52,6 +53,10 @@ public final class TakeItOutQueryFixture implements AutoCloseable {
     }
 
     public static boolean loaded() { return CURRENT.get().loaded; }
+    public static boolean sendShulkerRequest(int innerSlot, int boxSlot, ItemStack wanted) {
+        CURRENT.get().carriedBoxSlots.add(innerSlot);
+        return true;
+    }
     public static Class<?> resolve(String name) throws ClassNotFoundException {
         return switch (name) {
             case "net.maxbel.takeitout.client.TakeitoutClient" -> Client.class;
@@ -119,7 +124,12 @@ public final class TakeItOutQueryFixture implements AutoCloseable {
                                 continue;
                             }
                             for (var instruction : method.instructions) {
-                                if (!(instruction instanceof MethodInsnNode call) || !call.owner.equals("java/lang/Class")) continue;
+                                if (!(instruction instanceof MethodInsnNode call)) continue;
+                                if (call.owner.equals(Type.getInternalName(TakeItOutUtils.class)) && call.name.equals("sendShulkerRequest")) {
+                                    call.owner = Type.getInternalName(TakeItOutQueryFixture.class);
+                                    continue;
+                                }
+                                if (!call.owner.equals("java/lang/Class")) continue;
                                 if (call.name.equals("forName") && call.desc.equals("(Ljava/lang/String;)Ljava/lang/Class;")) {
                                     call.owner = Type.getInternalName(TakeItOutQueryFixture.class); call.name = "resolve";
                                 } else if (call.name.equals("getMethod")) {

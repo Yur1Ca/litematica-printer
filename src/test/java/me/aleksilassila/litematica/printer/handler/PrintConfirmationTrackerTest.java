@@ -2,8 +2,10 @@ package me.aleksilassila.litematica.printer.handler;
 
 import net.minecraft.SharedConstants;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.server.Bootstrap;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
@@ -61,6 +63,17 @@ class PrintConfirmationTrackerTest {
                 this.tracker.resolve(POS, Blocks.DIRT.defaultBlockState())
         );
         assertFalse(this.tracker.isPending(POS));
+    }
+
+    @Test
+    void wallTorchResponseAcceptsAPowerChangeButRejectsTheWrongFacing() {
+        var goal = Blocks.REDSTONE_WALL_TORCH.defaultBlockState().setValue(BlockStateProperties.HORIZONTAL_FACING, Direction.NORTH);
+        var unlit = goal.setValue(BlockStateProperties.LIT, false);
+        this.tracker.track(POS, goal, 10L, 80);
+        assertEquals(PrintConfirmationTracker.Resolution.MATCHED, this.tracker.resolve(POS, unlit));
+        this.tracker.track(POS, goal, 20L, 80);
+        assertEquals(PrintConfirmationTracker.Resolution.MISMATCHED,
+                this.tracker.resolve(POS, unlit.setValue(BlockStateProperties.HORIZONTAL_FACING, Direction.SOUTH)));
     }
 
     @Test

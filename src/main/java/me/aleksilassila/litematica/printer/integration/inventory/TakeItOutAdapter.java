@@ -25,9 +25,10 @@ public final class TakeItOutAdapter implements InventoryProvider {
 
     public TakeItOutAdapter(ActionPort actionBroker) {
         this(actionBroker, new TakeItOutPort() {
+            @Override public boolean autoTakeoutEnabled() { return TakeItOutUtils.isAutoTakeoutEnabled(); }
             @Override public ItemStack awaitingStack() { return TakeItOutUtils.getAwaitingStack(); }
-            @Override public boolean tryRequestItem(Item item, boolean emptyShulkerOnly) {
-                return TakeItOutUtils.tryRequestItem(item, emptyShulkerOnly);
+            @Override public boolean tryRequestItem(Item item, MaterialRequest request) {
+                return TakeItOutUtils.tryRequestItem(item, request);
             }
             @Override public void resetPending() { TakeItOutUtils.resetPending(); }
         });
@@ -45,27 +46,45 @@ public final class TakeItOutAdapter implements InventoryProvider {
 
     @Override
     public boolean supports(MaterialRequest request) {
-        return true;
+        // TIO's carried-box packet identifies slots only; its server receives no expected stack to verify.
+        return !request.hasCustomComponents();
     }
 
     @Override
     public MaterialReservation request(MaterialRequest request) {
+        return request(request, false);
+    }
+
+    @Override
+    public MaterialReservation request(MaterialRequest request, boolean inventoryChecked) {
+        boolean externalTransfer = !this.takeItOut.awaitingStack().isEmpty();
+        if (!externalTransfer && !this.takeItOut.autoTakeoutEnabled()) {
+            this.releaseResources();
+            return unavailable(request);
+        }
+        var player = Minecraft.getInstance().player;
+        if (!externalTransfer && request.source() == MaterialRequest.Source.PICK_BLOCK
+                && player != null && player.containerMenu != player.inventoryMenu) {
+            this.releaseResources();
+            this.waitingForExternal = true;
+            return pending(request);
+        }
         if (!this.acquireResources()) {
             return pending(request);
         }
-        if (!this.takeItOut.awaitingStack().isEmpty()) {
+        if (externalTransfer) {
             this.waitingForExternal = true;
             return pending(request);
         }
         this.waitingForExternal = false;
-        Item availableItem = findAvailableItem(request);
+        Item availableItem = inventoryChecked ? null : request.findAvailableItem(Minecraft.getInstance().player);
         if (availableItem != null) {
             selectCompletedPickBlockItem(request, availableItem);
             this.releaseResources();
             return MaterialReservation.available(request, availableItem);
         }
         for (Item item : request.acceptedItems()) {
-            if (this.takeItOut.tryRequestItem(item, request.emptyShulkerOnly())) {
+            if (this.takeItOut.tryRequestItem(item, request)) {
                 this.activeToken = request.token();
                 this.requestedItem = item;
                 this.ownedPending = this.takeItOut.awaitingStack();
@@ -87,7 +106,7 @@ public final class TakeItOutAdapter implements InventoryProvider {
             this.waitingForExternal = false;
             return this.request(request);
         }
-        Item availableItem = findAvailableItem(request);
+        Item availableItem = request.findAvailableItem(Minecraft.getInstance().player);
         if (availableItem != null) {
             selectCompletedPickBlockItem(request, availableItem);
             this.releaseResources();
@@ -106,7 +125,7 @@ public final class TakeItOutAdapter implements InventoryProvider {
                 // Take It Out clears awaitingStack for any same-type local stack, including a
                 // filled box or an insufficient partial stack. Keep the existing response
                 // deadline until the stricter requirement is actually satisfied.
-                && (request.emptyShulkerOnly() || request.minimumCount() > 1
+                && (request.requiredComponents() != null || request.emptyShulkerOnly() || request.minimumCount() > 1 || request.isReservedPrint()
                     || this.takeItOut.isAwaitingItem(this.requestedItem))) {
             return pending(request);
         }
@@ -117,6 +136,11 @@ public final class TakeItOutAdapter implements InventoryProvider {
     @Override
     public boolean isWaitingToStart() {
         return this.waitingForExternal;
+    }
+
+    @Override
+    public boolean ownsPickDelivery(long token) {
+        return this.activeToken == token;
     }
 
     @Override
@@ -163,16 +187,6 @@ public final class TakeItOutAdapter implements InventoryProvider {
         this.ownedPending = ItemStack.EMPTY;
         this.requestConnection = null;
         this.requestLevel = null;
-    }
-
-    private static Item findAvailableItem(MaterialRequest request) {
-        for (Item item : request.acceptedItems()) {
-            if (InventoryUtils.playerHasItemInInventory(Minecraft.getInstance().player, item,
-                    request::acceptsStack, request.minimumCount())) {
-                return item;
-            }
-        }
-        return null;
     }
 
     private static void selectCompletedPickBlockItem(MaterialRequest request, Item item) {

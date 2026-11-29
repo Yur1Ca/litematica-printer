@@ -25,9 +25,9 @@ class LegacyEasyPlaceMixinContractTest {
     @Test
     void everyShadowAndInvokerMatchesTheRealNameDescriptorAndStaticTarget() throws Exception {
         var bindings = bindings();
-        assertEquals(5, bindings.size(), "All four native gates and the existing pick-block timestamp must be bound");
+        assertEquals(6, bindings.size(), "Native guards, target resolution and the pick-block timestamp must be bound");
         assertEquals(Set.of("easyPlaceIsPositionCached", "easyPlaceIsTooFast", "easyPlaceBlockChecksCancel",
-                        "placementRestrictionInEffect", "setEasyPlaceLastPickBlockTime"),
+                        "placementRestrictionInEffect", "setEasyPlaceLastPickBlockTime", "getTargetPosition"),
                 bindings.stream().map(Binding::name).collect(Collectors.toSet()));
         for (var binding : bindings) {
             var target = read(binding.owner());

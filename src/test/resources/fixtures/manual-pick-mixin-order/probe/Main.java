@@ -12,5 +12,6 @@ public class Main {
   for(var m:node.methods)if(m.name.equals("pick"))for(var i:m.instructions)if(i instanceof MethodInsnNode c)System.out.println(c.owner+"."+c.name);
   Class<?> target=new ClassLoader(Main.class.getClassLoader()){Class<?> define(){return defineClass("game.Target",out,0,out.length);}}.define();
   System.out.println("RESULT="+target.getMethod("pick").invoke(null));
+  target.getMethod("realPick").invoke(null);
  }
 }

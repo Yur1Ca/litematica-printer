@@ -16,6 +16,7 @@ import me.aleksilassila.litematica.printer.core.runtime.RuntimeEpoch;
 import me.aleksilassila.litematica.printer.guide.Guides;
 import me.aleksilassila.litematica.printer.handler.FeatureModuleBase;
 import me.aleksilassila.litematica.printer.handler.HudStatsManager;
+import me.aleksilassila.litematica.printer.handler.handlers.print.PrintPlacementExecutor;
 import me.aleksilassila.litematica.printer.handler.handlers.PrintHandler;
 import me.aleksilassila.litematica.printer.handler.handlers.print.PrintPlacementResult;
 import me.aleksilassila.litematica.printer.handler.handlers.print.PrintTask;
@@ -435,6 +436,9 @@ class PrintScanRecoveryTest {
             set(handler, FeatureModuleBase.class, "actionBroker",
                     new ActionBroker(() -> RuntimeEpoch.INITIAL, () -> null, null));
             set(handler, PrintHandler.class, "targets", this.targets);
+            // This scan-only fixture exercises the full reset, including the executor's material history.
+            set(handler, PrintHandler.class, "placementExecutor", new PrintPlacementExecutor(
+                    null, null, null, this.stats, null, null, null, null));
             set(handler, PrintHandler.class, "guides", new Guides());
             set(handler, PrintHandler.class, "printTasks", this.workflows);
             set(handler, PrintHandler.class, "fallingPlacements",

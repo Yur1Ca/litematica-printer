@@ -13,6 +13,12 @@ import org.spongepowered.asm.mixin.gen.Invoker;
 
 @Mixin(value = fi.dy.masa.litematica.util.EasyPlaceUtils.class, remap = false)
 public interface EasyPlaceUtilsAccessor {
+    @Invoker("getTargetPosition")
+    static net.minecraft.world.phys.BlockHitResult callGetTargetPosition(
+            fi.dy.masa.litematica.util.RayTraceUtils.RayTraceWrapper trace) {
+        throw new UnsupportedOperationException();
+    }
+
     @Invoker("setEasyPlaceLastPickBlockTime")
     static void callSetEasyPlaceLastPickBlockTime() {
         throw new UnsupportedOperationException();

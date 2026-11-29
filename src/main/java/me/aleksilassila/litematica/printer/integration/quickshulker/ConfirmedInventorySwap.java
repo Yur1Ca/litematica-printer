@@ -1,6 +1,7 @@
 package me.aleksilassila.litematica.printer.integration.quickshulker;
 
 import net.minecraft.world.item.ItemStack;
+import java.util.List;
 
 /** Only packet payloads may acknowledge this swap; client prediction is not evidence. */
 final class ConfirmedInventorySwap {
@@ -26,6 +27,12 @@ final class ConfirmedInventorySwap {
         if (!active() || this.containerId != containerId) return;
         if (slot == this.sourceSlot) this.sourceConfirmed = ItemStack.matches(this.sourceAfter, stack);
         if (slot == this.targetSlot) this.targetConfirmed = ItemStack.matches(this.targetAfter, stack);
+    }
+
+    void observe(int containerId, List<ItemStack> items) {
+        if (!active() || this.containerId != containerId) return;
+        sourceConfirmed = ItemStack.matches(sourceAfter, items.get(sourceSlot));
+        targetConfirmed = ItemStack.matches(targetAfter, items.get(targetSlot));
     }
 
     boolean active() { return this.containerId >= 0; }

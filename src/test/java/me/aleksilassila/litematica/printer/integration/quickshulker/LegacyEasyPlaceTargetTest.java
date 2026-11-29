@@ -72,6 +72,7 @@ public class LegacyEasyPlaceTargetTest {
         boolean tooFast;
         boolean restricted;
         boolean requestConsumed = true;
+        boolean earlyHook = true;
         boolean useRealRequests;
         int nativePicks;
         double tracedRange;
@@ -316,6 +317,22 @@ public class LegacyEasyPlaceTargetTest {
         }
     }
 
+    @Test void withoutEarlyThirdPartyHooksTheNativeTargetMakesExactlyOneRequest() throws Exception {
+        try (var f = new Fixture()) {
+            f.earlyHook = false;
+            assertFalse(f.rightClick());
+            assertNull(f.traceMethod, "The HEAD callback must leave ray tracing to Litematica");
+            var callback = new CallbackInfoReturnable<InteractionResult>("doEasyPlaceAction", true);
+            var nativeTarget = f.mixin.getDeclaredMethod("litematicaPrinter$nativeTarget", Minecraft.class,
+                    CallbackInfoReturnable.class, BlockPos.class, BlockState.class, ItemStack.class);
+            nativeTarget.setAccessible(true);
+            nativeTarget.invoke(null, f.game.client, callback, TARGET, Blocks.STONE.defaultBlockState(), new ItemStack(Items.STONE));
+            assertTrue(callback.isCancelled());
+            assertEquals(List.of(Items.STONE), f.requests);
+            assertNull(f.traceMethod);
+        }
+    }
+
     @ParameterizedTest @ValueSource(booleans = {false, true})
     void foreignAutomaticPickDoesNotBecomeAPrinterMaterialRequest(boolean easyPlaceEnabled) throws Exception {
         try (var f = new Fixture()) {
@@ -421,6 +438,11 @@ public class LegacyEasyPlaceTargetTest {
     }
 
     public static final class Context {
+        public static boolean requiresLegacyHead() { return active.earlyHook; }
+        public static boolean intercept(Minecraft client, BlockPos pos, BlockState expected, ItemStack stack, boolean modern) {
+            assertFalse(modern);
+            return handleEasyPlacePickBlock(client.player, stack);
+        }
         public static Entity easyPlaceTraceEntity(Minecraft client) {
             return active.easyPlaceCamera == null ? client.player : active.easyPlaceCamera;
         }
@@ -473,7 +495,9 @@ public class LegacyEasyPlaceTargetTest {
     static final class HookLoader extends ClassLoader {
         HookLoader() { super(LegacyEasyPlaceTargetTest.class.getClassLoader()); }
         @Override protected Class<?> loadClass(String name, boolean resolve) throws ClassNotFoundException {
-            if (!name.equals(MIXIN)) return super.loadClass(name, resolve);
+            if (!name.equals(MIXIN) && !name.equals("me.aleksilassila.litematica.printer.utils.mods.LitematicaUtils")) {
+                return super.loadClass(name, resolve);
+            }
             synchronized (getClassLoadingLock(name)) {
                 Class<?> type = findLoadedClass(name);
                 if (type == null) {
@@ -486,6 +510,7 @@ public class LegacyEasyPlaceTargetTest {
                                 call.owner = Type.getInternalName(Traces.class);
                             } else if (call.owner.equals("fi/dy/masa/litematica/world/SchematicWorldHandler")
                                     || call.owner.equals("me/aleksilassila/litematica/printer/utils/mods/QuickCraftUtils")
+                                    || call.owner.endsWith("/ManualEasyPlace")
                                     || call.owner.equals("me/aleksilassila/litematica/printer/utils/mods/QuickShulkerBridge")
                                     || call.name.equals("getValidBlockRange") || call.name.equals("easyPlaceIsPositionCached")
                                     || call.name.equals("easyPlaceIsTooFast") || call.name.equals("easyPlaceBlockChecksCancel")

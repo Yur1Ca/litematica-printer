@@ -48,9 +48,9 @@ class TakeItOutSourceIsolationTest {
         boolean accepts = true;
         int attempts;
 
-        @Override public boolean tryRequestItem(Item item, boolean emptyShulkerOnly) {
+        @Override public boolean tryRequestItem(Item item, MaterialRequest request) {
             attempts++;
-            return accepts && super.tryRequestItem(item, emptyShulkerOnly);
+            return accepts && super.tryRequestItem(item, request);
         }
     }
 

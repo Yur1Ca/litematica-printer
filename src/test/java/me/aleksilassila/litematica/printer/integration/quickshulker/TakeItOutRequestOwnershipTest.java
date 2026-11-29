@@ -36,13 +36,15 @@ class TakeItOutRequestOwnershipTest {
     /** Only the optional mod boundary is replaced; its legacy busy=true result is intentional. */
     static class ExternalApi implements TakeItOutPort {
         ItemStack pending = ItemStack.EMPTY;
+        boolean enabled = true;
         final List<Item> sent = new ArrayList<>();
         final List<Boolean> emptyOnly = new ArrayList<>();
+        @Override public boolean autoTakeoutEnabled() { return enabled; }
         @Override public ItemStack awaitingStack() { return pending; }
-        @Override public boolean tryRequestItem(Item item, boolean emptyShulkerOnly) {
+        @Override public boolean tryRequestItem(Item item, MaterialRequest request) {
             if (!pending.isEmpty()) return true;
             sent.add(item);
-            emptyOnly.add(emptyShulkerOnly);
+            emptyOnly.add(request.emptyShulkerOnly());
             pending = new ItemStack(item);
             return true;
         }
@@ -115,6 +117,39 @@ class TakeItOutRequestOwnershipTest {
             assertFalse(f.coordinator.isBusy());
             assertFalse(f.broker.isResourceHeld(ResourceLease.INVENTORY));
             assertEquals(0, f.next.calls);
+        }
+    }
+
+    @ParameterizedTest @ValueSource(booleans = {false, true})
+    void aDispatchedManualPickDoesNotOrderAnotherStackOnAnUnconfirmedOutcome(boolean markerExpired) throws Exception {
+        try (var f = new Fixture()) {
+            long token = f.coordinator.request(Items.STONE, MaterialRequest.Source.PICK_BLOCK).token();
+            assertEquals(token, f.coordinator.activePickToken(new ItemStack(Items.STONE)));
+            assertEquals(0, f.coordinator.activePickToken(new ItemStack(Items.DIRT)));
+            if (markerExpired) f.api.pending = ItemStack.EMPTY;
+            f.tick(100);
+            assertFalse(f.coordinator.isBusy());
+            assertFalse(f.coordinator.wasPickDelivered(token));
+            assertEquals(List.of(Items.STONE), f.api.sent);
+            assertEquals(0, f.next.calls);
+            assertFalse(f.broker.isResourceHeld(ResourceLease.INVENTORY));
+        }
+    }
+
+    @Test void deferredManualPickDoesNotDispatchIntoAnotherOpenMenu() throws Exception {
+        try (var f = new Fixture()) {
+            f.api.pending = new ItemStack(Items.DIRT);
+            f.coordinator.request(Items.STONE, MaterialRequest.Source.PICK_BLOCK);
+            f.player.containerMenu = new net.minecraft.world.inventory.ShulkerBoxMenu(
+                    4, f.player.inventory, new net.minecraft.world.SimpleContainer(27));
+            f.api.pending = ItemStack.EMPTY;
+            f.tick(100);
+            assertTrue(f.api.sent.isEmpty());
+            assertEquals(0, f.next.calls);
+            assertFalse(f.broker.isResourceHeld(ResourceLease.MAIN_HAND));
+            f.player.containerMenu = f.player.inventoryMenu;
+            f.tick(1);
+            assertEquals(List.of(Items.STONE), f.api.sent);
         }
     }
 

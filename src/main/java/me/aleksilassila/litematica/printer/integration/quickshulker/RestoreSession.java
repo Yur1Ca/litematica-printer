@@ -6,11 +6,13 @@ final class RestoreSession<T> {
     private boolean waitingForContainer;
     private int timeoutTicks;
     private boolean pressureRecoveryActive;
+    private long nextRestoreTick = Long.MIN_VALUE;
     private long lastActivityTick = Long.MIN_VALUE;
 
     void reset() {
         this.clearPending();
         this.pressureRecoveryActive = false;
+        this.nextRestoreTick = Long.MIN_VALUE;
         this.lastActivityTick = Long.MIN_VALUE;
     }
 
@@ -60,6 +62,33 @@ final class RestoreSession<T> {
         this.pending = null;
         this.stopContainerWait();
         return previous;
+    }
+
+    boolean resumePending(Runnable openContainer) {
+        if (!this.hasPending()) return false;
+        if (!this.isWaitingForContainer()) openContainer.run();
+        return true;
+    }
+
+    boolean deferUnopenedRestore(long currentTick, boolean draining) {
+        this.markActivity(currentTick);
+        // A sent open or return click still owns its menu/cursor until it safely settles.
+        if (draining || this.isWaitingForContainer()) return false;
+        this.clearPending();
+        return true;
+    }
+
+    void yieldToWork(long currentTick) {
+        // Leave the next normal work tick free before selecting another maintenance transaction.
+        // Already-pending returns and in-flight cursor recovery continue without this delay.
+        if (this.nextRestoreTick == Long.MIN_VALUE) this.nextRestoreTick = currentTick + 2L;
+    }
+
+    boolean shouldYieldNewRestore(long currentTick) {
+        if (currentTick < this.nextRestoreTick) return true;
+        // Only a maintenance pass can rearm the yield; repeated deliveries cannot extend it.
+        this.nextRestoreTick = Long.MIN_VALUE;
+        return false;
     }
 
     void markActivity(long currentTick) {

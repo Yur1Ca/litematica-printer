@@ -115,6 +115,9 @@ public final class PrinterRuntime {
         this.hudStats = new HudStatsManager(client, this::currentTick);
         this.scope.register(this.hudStats);
         this.quickShulkerAdapter = new QuickShulkerAdapter(this.actionBroker);
+        this.events.subscribe(event -> {
+            if (event instanceof RuntimeEvent.InventorySynchronized) this.quickShulkerAdapter.onInventorySynchronized();
+        });
         this.scope.register(this.quickShulkerAdapter);
         this.chestTrackerAdapter = new ChestTrackerAdapter(this.actionBroker);
         this.scope.register(this.chestTrackerAdapter);
@@ -246,6 +249,10 @@ public final class PrinterRuntime {
             this.scope.register(this.materialRequests);
         }
         return this.materialRequests;
+    }
+
+    public boolean hasPendingMaterialRequest() {
+        return this.materialRequests != null && this.materialRequests.isBusy();
     }
 
     /**

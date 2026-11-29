@@ -97,7 +97,8 @@ public final class BedrockCandidatePlanner {
                 ? PlayerUtils.getPlayerBlockInteractionRange() : 0.0D;
     }
 
-    public Iterable<BlockPos> iterable(PrinterBox sourceBox, ClientLevel level, LocalPlayer player, int maxEffectiveExecutions, int scanGuardLimit) {
+    public Iterable<BlockPos> iterable(PrinterBox sourceBox, ClientLevel level, LocalPlayer player, int maxEffectiveExecutions,
+                                       int scanGuardLimit, boolean discoverBeforeRestock) {
         long generation = ++this.deliveryGeneration;
         this.plannerTick++;
         this.sourceScope = sourceBox;
@@ -109,7 +110,7 @@ public final class BedrockCandidatePlanner {
         boolean backlogNeedsScanAdvance = this.candidateBacklog.remainingCapacity() == 0
                 && this.sourceHasMore;
         if ((candidates.size() < selectionLimit || backlogNeedsScanAdvance)
-                && (backlogNeedsScanAdvance || BedrockController.canScanForTargets())) {
+                && (discoverBeforeRestock || backlogNeedsScanAdvance || BedrockController.canScanForTargets())) {
             CandidateShard shard = this.collectCandidateShard(
                     sourceBox,
                     level,
@@ -269,11 +270,15 @@ public final class BedrockCandidatePlanner {
     }
 
     private void pruneCandidateBacklog(PrinterBox sourceBox, ClientLevel level) {
+        this.retainSupplyCandidates(sourceBox, level);
+        this.pruneRejectedPlans(level.getGameTime());
+        this.retryUntil.keySet().removeIf(pos -> !this.candidateBacklog.contains(pos));
+    }
+
+    public void retainSupplyCandidates(PrinterBox sourceBox, ClientLevel level) {
         this.candidateBacklog.removeIf((pos, ignored) -> !sourceBox.contains(pos)
                 || !this.litematica.isWithinSelectionRange(pos)
                 || !BedrockTargetBlocks.isTargetBlock(level.getBlockState(pos)));
-        this.pruneRejectedPlans(level.getGameTime());
-        this.retryUntil.keySet().removeIf(pos -> !this.candidateBacklog.contains(pos));
     }
 
     private CandidateShard collectCandidateShard(

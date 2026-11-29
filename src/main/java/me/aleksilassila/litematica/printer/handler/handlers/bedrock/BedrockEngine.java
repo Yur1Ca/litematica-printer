@@ -246,6 +246,8 @@ public final class BedrockEngine implements RuntimeComponent {
         return this.admission.hasPendingScanWork(this.tickClock.getAsLong());
     }
 
+    boolean awaitingSupplies() { return this.awaitingSupplies; }
+
     public int getPendingScanWorkCount() {
         return this.admission.pendingScanWorkCount(this.tickClock.getAsLong());
     }

@@ -34,6 +34,7 @@ public abstract class MixinMultiPlayerGameMode implements MultiPlayerGameModeExt
     @Shadow private ItemStack destroyingItem;
     @Shadow private float destroyProgress;
     @Shadow private boolean isDestroying;
+    @Shadow private int carriedIndex;
     @Shadow @Final private Minecraft minecraft;
     @Unique private MiningInteractionController litematica_printer$mining;
 
@@ -132,6 +133,7 @@ public abstract class MixinMultiPlayerGameMode implements MultiPlayerGameModeExt
         return RuntimeAccess.get().inventorySwitchGuard().isWaiting();
     }
     @Override public void ensureCarriedItemSent() { this.ensureHasSentCarriedItem(); }
+    @Override public void litematica_printer$recordSentHotbarSlot(int slot) { this.carriedIndex = slot; }
     @Override public void onPendingDestroyExpired(BlockPos pos) {
         RuntimeAccess.get().scanEngine().reoffer("mine", pos);
     }

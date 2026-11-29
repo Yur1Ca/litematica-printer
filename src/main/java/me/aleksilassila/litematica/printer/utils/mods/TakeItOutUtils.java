@@ -3,6 +3,7 @@ package me.aleksilassila.litematica.printer.utils.mods;
 import net.fabricmc.loader.api.FabricLoader;
 import me.aleksilassila.litematica.printer.Reference;
 import me.aleksilassila.litematica.printer.integration.inventory.MaterialRequest;
+import me.aleksilassila.litematica.printer.runtime.RuntimeAccess;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.NonNullList;
 import net.minecraft.world.entity.player.Inventory;
@@ -111,10 +112,10 @@ public final class TakeItOutUtils {
     }
 
     public static boolean tryRequestItem(Item item) {
-        return tryRequestItem(item, false);
+        return tryRequestItem(item, null);
     }
 
-    public static boolean tryRequestItem(Item item, boolean emptyShulkerOnly) {
+    public static boolean tryRequestItem(Item item, MaterialRequest request) {
         if (item == null || !isAutoTakeoutEnabled()) {
             return false;
         }
@@ -126,8 +127,8 @@ public final class TakeItOutUtils {
         if (required.isEmpty()) {
             return false;
         }
-        return tryRequestFromInventoryShulker(required, emptyShulkerOnly)
-                || tryRequestFromWorldContainers(emptyShulkerOnly ? emptyWorldContainerRequest(required) : required);
+        return tryRequestFromInventoryShulker(required, request)
+                || tryRequestFromWorldContainers(request != null && request.emptyShulkerOnly() ? emptyWorldContainerRequest(required) : required);
     }
 
     private static ItemStack emptyWorldContainerRequest(ItemStack required) {
@@ -205,18 +206,20 @@ public final class TakeItOutUtils {
         }
     }
 
-    private static boolean tryRequestFromInventoryShulker(ItemStack required, boolean emptyShulkerOnly) {
+    private static boolean tryRequestFromInventoryShulker(ItemStack required, MaterialRequest request) {
         if (client.player == null) {
             return false;
         }
         Inventory inventory = client.player.getInventory();
+        var runtime = RuntimeAccess.currentOrNull();
+        var adapter = runtime == null ? null : runtime.quickShulkerAdapter();
         int size = Math.min(36, inventory.getContainerSize());
         for (int shulkerSlot = 0; shulkerSlot < size; shulkerSlot++) {
             ItemStack shulker = inventory.getItem(shulkerSlot);
-            if (!isSingleShulker(shulker)) {
+            if (!isSingleShulker(shulker) || adapter != null && adapter.holdsBoxForReturn(client.player, shulkerSlot, shulker)) {
                 continue;
             }
-            int innerSlot = findStoredItemSlot(shulker, required.getItem(), emptyShulkerOnly);
+            int innerSlot = findStoredItemSlot(shulker, required.getItem(), request);
             if (innerSlot == -1) {
                 continue;
             }
@@ -347,11 +350,11 @@ public final class TakeItOutUtils {
                 && blockItem.getBlock() instanceof ShulkerBoxBlock;
     }
 
-    private static int findStoredItemSlot(ItemStack shulker, Item item, boolean emptyShulkerOnly) {
+    private static int findStoredItemSlot(ItemStack shulker, Item item, MaterialRequest request) {
         NonNullList<ItemStack> storedItems = fi.dy.masa.malilib.util.InventoryUtils.getStoredItems(shulker, -1);
         for (int slot = 0; slot < storedItems.size(); slot++) {
             ItemStack stack = storedItems.get(slot);
-            if (!stack.isEmpty() && stack.is(item) && (!emptyShulkerOnly || MaterialRequest.isEmptyShulker(stack))) {
+            if (!stack.isEmpty() && stack.is(item) && (request == null || request.acceptsStack(stack))) {
                 return slot;
             }
         }

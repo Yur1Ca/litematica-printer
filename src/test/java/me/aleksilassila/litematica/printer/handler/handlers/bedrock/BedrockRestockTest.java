@@ -265,6 +265,9 @@ class BedrockRestockTest {
     private static EntryProbe entry(Fixture f) throws Exception {
         var probe = f.allocate(EntryProbe.class);
         var base = me.aleksilassila.litematica.printer.handler.FeatureModuleBase.class;
+        set(probe, base, "playerInteractionBox", new java.util.concurrent.atomic.AtomicReference<>());
+        set(probe, me.aleksilassila.litematica.printer.handler.handlers.BedrockHandler.class,
+                "candidatePlanner", new BedrockCandidatePlanner(null, null));
         set(probe, base, "id", "bedrock");
         set(probe, base, "actionBroker", f.broker);
         set(probe, base, "player", f.client.player);
@@ -279,10 +282,14 @@ class BedrockRestockTest {
         return probe;
     }
 
-    @Test void theRealFeatureEntryStartsMissingMaterialRequestsBeforeItsWarningStopsScanning() throws Exception {
+    @Test void theFeatureDiscoversBeforeRequestingStartupSuppliesButStartsRestockForAnActiveTarget() throws Exception {
         try (var f = new Fixture()) {
             f.put(40, Items.PISTON, 1);
-            assertFalse(entry(f).prepareFromFeature());
+            var entry = entry(f);
+            assertTrue(entry.prepareFromFeature());
+            assertTrue(f.sent.isEmpty(), "Empty selections must not repeatedly fetch returned materials");
+            f.addTarget();
+            assertFalse(entry.prepareFromFeature());
             assertEquals(1, f.sent.size());
             assertSame(Items.PISTON, f.sent.get(0).preferredItem());
             assertEquals(2, f.sent.get(0).minimumCount());
@@ -292,8 +299,11 @@ class BedrockRestockTest {
 
     @ParameterizedTest @ValueSource(strings = {"cursor", "menu", "switch", "INVENTORY", "CONTAINER", "MAIN_HAND", "LOOK", "INTERACTION"})
     void theFeatureCannotStartRestockingThroughAnInventoryBoundary(String boundary) throws Exception {
-        try (var f = new Fixture()) {
+        // Real selections are checked even while observing through a blocked inventory boundary.
+        try (var f = new BedrockAdmissionPipelineTest.Fixture()) {
             var probe = entry(f);
+            f.put(40, Items.PISTON, 1);
+            f.addTarget();
             switch (boundary) {
                 case "cursor" -> f.client.player.inventoryMenu.setCarried(new ItemStack(Items.STONE));
                 case "menu" -> f.client.player.containerMenu = new InventoryMenu(f.client.player.getInventory(), true, f.client.player);

@@ -10,7 +10,6 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
-import net.minecraft.world.inventory.ContainerInput;
 import net.minecraft.world.level.block.state.BlockState;
 
 import java.util.List;
@@ -51,8 +50,7 @@ final class BedrockInventorySession {
                 if (player == null || client.gameMode == null || inventorySlot < 0 || inventorySlot >= 36
                         || player.containerMenu != player.inventoryMenu || !player.inventoryMenu.getCarried().isEmpty()) return false;
                 int menuSlot = inventorySlot < 9 ? inventorySlot + 36 : inventorySlot;
-                client.gameMode.handleContainerInput(player.inventoryMenu.containerId, menuSlot, 40, ContainerInput.SWAP, player);
-                return true;
+                return InventoryUtils.swapInventorySlotToOffhand(client, menuSlot);
             }
             public boolean materialRequiresInventorySwap(Item item) { return BedrockInventory.materialRequiresInventorySwap(item); }
             public boolean selectMaterial(Item item) { return BedrockInventory.switchToItem(item); }

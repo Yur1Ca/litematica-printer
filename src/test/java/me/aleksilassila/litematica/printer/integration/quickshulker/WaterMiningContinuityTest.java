@@ -10,6 +10,8 @@ import me.aleksilassila.litematica.printer.handler.HudStatsManager;
 import me.aleksilassila.litematica.printer.handler.scan.ScanIntent;
 import me.aleksilassila.litematica.printer.handler.handlers.PrintHandler;
 import me.aleksilassila.litematica.printer.handler.handlers.print.*;
+import me.aleksilassila.litematica.printer.integration.inventory.MaterialRequestCoordinator;
+import me.aleksilassila.litematica.printer.integration.inventory.PlayerInventoryProvider;
 import me.aleksilassila.litematica.printer.integration.litematica.LitematicaAdapter;
 import me.aleksilassila.litematica.printer.printer.PrinterBox;
 import me.aleksilassila.litematica.printer.runtime.RuntimeAccess;
@@ -238,8 +240,14 @@ class WaterMiningContinuityTest {
             set(handler, FeatureModuleBase.class, "connection", connection);
             set(handler, FeatureModuleBase.class, "scanEngine", scanEngine);
             set(RuntimeAccess.get().modules(), FeatureModuleSet.class, "print", handler);
-            set(handler, FeatureModuleBase.class, "litematica", new LitematicaAdapter());
-            set(handler, FeatureModuleBase.class, "hudStats", new HudStatsManager(null, () -> level.tick));
+            var litematica = new LitematicaAdapter();
+            var hudStats = new HudStatsManager(null, () -> level.tick);
+            set(handler, FeatureModuleBase.class, "litematica", litematica);
+            set(handler, FeatureModuleBase.class, "hudStats", hudStats);
+            set(handler, PrintHandler.class, "placementExecutor", new PrintPlacementExecutor(
+                    scopedRuntime.actionBroker(), scopedRuntime.cooldownUtils(), scopedRuntime.inventorySwitchGuard(),
+                    hudStats, scopedRuntime.missingMaterials(), litematica, new FallingPlacementTracker(),
+                    new MaterialRequestCoordinator(List.of(new PlayerInventoryProvider(client)))));
             set(handler, PrintHandler.class, "targets", targets);
             set(handler, PrintHandler.class, "printTasks", workflows);
             set(handler, PrintHandler.class, "printSkipFilters", new String[0]);

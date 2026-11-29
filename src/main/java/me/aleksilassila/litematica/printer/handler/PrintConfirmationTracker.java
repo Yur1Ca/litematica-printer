@@ -1,5 +1,6 @@
 package me.aleksilassila.litematica.printer.handler;
 
+import me.aleksilassila.litematica.printer.enums.BlockMatchResult;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.block.state.BlockState;
 import org.jetbrains.annotations.Nullable;
@@ -38,7 +39,7 @@ final class PrintConfirmationTracker {
         if (pending == null) {
             return Resolution.NOT_TRACKED;
         }
-        return authoritativeState.equals(pending.expectedState())
+        return BlockMatchResult.matchesPlacement(pending.expectedState(), authoritativeState)
                 ? Resolution.MATCHED
                 : Resolution.MISMATCHED;
     }

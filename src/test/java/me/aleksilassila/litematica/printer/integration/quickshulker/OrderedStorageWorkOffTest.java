@@ -53,6 +53,47 @@ class OrderedStorageWorkOffTest {
         }
     }
 
+    @Test void stoppingImmediatelyAfterAPrinterHandSwapKeepsBothLoansInTheirNewSlots() throws Exception {
+        try (var f = new Fixture()) {
+            var before = new ArrayList<>(Collections.nCopies(27, ItemStack.EMPTY));
+            before.set(18, new ItemStack(Items.REDSTONE_TORCH, 16));
+            f.borrow(before, 18, 10, 3);
+            f.player.inventory.setItem(11, f.player.inventory.getItem(3));
+            f.player.inventory.setItem(3, ItemStack.EMPTY);
+            f.storage.moveTrackedItem(3, 11);
+            var previousSource = f.player.inventory.getItem(11);
+            var previousHand = f.player.inventory.getItem(2);
+            var menu = f.player.inventoryMenu;
+            menu.clicked(menu.findSlot(f.player.inventory, 11).orElseThrow(), 2, ContainerInput.SWAP, f.player);
+            f.adapter.onPrinterInventorySwap(11, previousSource, 2, previousHand);
+            f.stopWork();
+            assertTrue(f.storage.returnsAfterStop());
+            assertEquals(2, f.tracked().size());
+            assertTrue(f.storage.tracksStack(11, new ItemStack(Items.PISTON)));
+            assertTrue(f.storage.tracksStack(2, new ItemStack(Items.REDSTONE_TORCH)));
+        }
+    }
+
+    @Test void transientlyMissingBorrowIsRecoveredInItsServerSlotBeforeTheNextBoxClick() throws Exception {
+        try (var f = new Fixture()) {
+            var tracked = f.tracked();
+            var borrow = tracked.getFirst();
+            var remainder = f.player.inventory.getItem(borrow.playerInventorySlot).copy();
+            f.adapter.onPrinterInventorySwap(15, ItemStack.EMPTY, 3, ItemStack.EMPTY);
+            f.player.inventory.setItem(borrow.playerInventorySlot, ItemStack.EMPTY);
+            OrderedStorageTracking.reconcile(tracked, f.player, false);
+            assertTrue(tracked.contains(borrow));
+            f.player.inventory.setItem(31, remainder);
+            assertTrue(f.storage.tracksStack(31, remainder));
+            f.storage.onContainerOpen(5);
+            assertEquals(31, borrow.playerInventorySlot);
+            assertTrue(tracked.contains(borrow));
+            f.player.inventory.setItem(31, ItemStack.EMPTY);
+            OrderedStorageTracking.reconcile(tracked, f.player, true);
+            assertFalse(tracked.contains(borrow));
+        }
+    }
+
     @Test void aMissingOriginalBoxCannotOpenAnUnrelatedBoxOfTheSameColorAfterStop() throws Exception {
         try (var f = new Fixture()) {
             f.stopWork();
@@ -62,6 +103,18 @@ class OrderedStorageWorkOffTest {
             assertTrue(f.connection.packets.isEmpty());
             assertEquals(32, f.player.inventory.getItem(2).getCount());
             assertFalse(f.broker.isResourceHeld(ResourceLease.INVENTORY));
+        }
+    }
+
+    @Test void stoppingWithAMergedPersonalStackNeverAuthorizesItsLaterRemainder() throws Exception {
+        try (var f = new Fixture()) {
+            f.player.inventory.getItem(2).grow(16);
+            f.stopWork();
+            f.player.inventory.getItem(2).shrink(32);
+            f.tick(120);
+            assertTrue(f.connection.packets.isEmpty());
+            assertTrue(f.tracked().isEmpty());
+            assertEquals(16, f.player.inventory.getItem(2).getCount());
         }
     }
 
@@ -364,7 +417,6 @@ class OrderedStorageWorkOffTest {
             set(requests, QuickShulkerRequestController.class, "targetHotbarSlot", 3);
             set(requests, QuickShulkerRequestController.class, "shulkerInventoryMenuSlot", boxSlot);
             set(requests, QuickShulkerRequestController.class, "extractionSlot", 7);
-            set(requests, QuickShulkerRequestController.class, "sourceShulker", box);
             set(requests, QuickShulkerRequestController.class, "extractedStack", before.get(7));
             set(requests, QuickShulkerRequestController.class, "movedInventorySlot", 9);
             requests.requestItem(Items.DIAMOND);

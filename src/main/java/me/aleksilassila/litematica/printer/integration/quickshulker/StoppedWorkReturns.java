@@ -1,5 +1,6 @@
 package me.aleksilassila.litematica.printer.integration.quickshulker;
 
+import me.aleksilassila.litematica.printer.config.Configs;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
@@ -97,12 +98,16 @@ final class StoppedWorkReturns {
         return entry.origin.matchesCarriedBox(player) ? entry.originalBoxSlot : -1;
     }
 
-    static boolean manualInputIdle(Minecraft client) {
+    static boolean hasScreen(Minecraft client) {
         //#if MC > 260100
-        //$$ if (client.gui.screen() != null) return false;
+        //$$ return client.gui.screen() != null;
         //#else
-        if (client.screen != null) return false;
+        return client.screen != null;
         //#endif
+    }
+
+    static boolean manualInputIdle(Minecraft client) {
+        if (hasScreen(client)) return false;
         var using = client.player.getUseItem();
         return (using == null || using.isEmpty()) && client.player.containerMenu.getCarried().isEmpty();
     }
@@ -110,7 +115,7 @@ final class StoppedWorkReturns {
     void finishWithdrawal() { awaitingWithdrawal = false; movingHotbarStack = null; }
     void moved(OrderedStorageEntry entry, int destination, LocalPlayer player) {
         var previous = remainders.get(entry);
-        if (entry != movingHotbarStack || previous == null || previous.count() < 0
+        if (previous == null || entry != movingHotbarStack && previous.slot() != 40 || previous.count() < 0
                 || destination < 0 || destination >= 36) return;
         // The server has confirmed that this exact stack moved while the stop fence was settling.
         int limit = previous.count() > 0 ? previous.count() : entry.borrowedCount;
@@ -120,4 +125,13 @@ final class StoppedWorkReturns {
     void disable(List<OrderedStorageEntry> entries) { if (stoppedIn != null) entries.clear(); end(); }
     void end() { stoppedIn = null; finishWithdrawal(); remainders.clear(); }
     void reset() { end(); borrowedIn = null; }
+
+    boolean activeIfEnabled(Minecraft client, List<OrderedStorageEntry> entries, boolean pending,
+                            OrderedStorageEntry draining) {
+        if (!Configs.Placement.QUICK_SHULKER.getBooleanValue() || !Configs.Placement.STORE_ORDERLY.getBooleanValue()) {
+            disable(entries);
+            return false;
+        }
+        return active(client, entries, pending, draining);
+    }
 }

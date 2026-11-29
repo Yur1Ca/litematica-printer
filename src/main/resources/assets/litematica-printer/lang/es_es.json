@@ -127,7 +127,7 @@
   "litematica-printer.config.printSortSides": "Ordenación inteligente de caras",
   "litematica-printer.config.printSortSides.desc": "Al activarlo, se priorizan las caras de colocación más cercanas a la vista del jugador y que suelen ser más fáciles de pulsar.",
   "litematica-printer.config.printSortTargets": "Preparación anticipada de objetivos de impresión",
-  "litematica-printer.config.printSortTargets.desc": "Prepara por adelantado los objetivos cercanos para reducir la espera al imprimir rápido. Los objetivos siempre siguen un orden fijo por zonas, capas y filas.\nAl desactivarlo, se mantiene el mismo orden sin preparar objetivos por adelantado.",
+  "litematica-printer.config.printSortTargets.desc": "Prepara de antemano los objetivos cercanos. En una misma capa, coloca seguidos los bloques normales que coincidan con el objeto en la mano. Los mecanismos y los pasos especiales conservan su orden. Al desactivarlo, imprime por capas y filas.",
   "litematica-printer.config.printRepairRailShape": "Reparar automáticamente la forma de los raíles",
   "litematica-printer.config.printRepairRailShape.desc": "Al activarlo, la impresora comprueba RailShape después de colocar raíles y los rompe y reintenta hasta 3 veces si las actualizaciones vecinas los doblan de forma incorrecta. Es una reparación aproximada del lado del cliente y no puede corregir todas las formas inestables de Minecraft.",
   "litematica-printer.config.placeInterval": "Intervalo de colocación",

@@ -24,6 +24,66 @@ class SortedSchematicTargetQueueIntegrationTest {
         Bootstrap.bootStrap();
     }
 
+    @Test void denseColdLayerCollectsAcrossBoundedSlicesBeforeOpeningTheFirstGroup() throws Exception {
+        try (var f = new ScanIntegrationFixture(64)) {
+            me.aleksilassila.litematica.printer.config.Configs.Placement.PLACE_BLOCKS_PER_TICK.setIntegerValue(0);
+            var queue = new SortedSchematicTargetQueue(f.engine(), () -> net.minecraft.world.item.Items.AIR,
+                    pos -> pos.getX() % 2 == 0 ? net.minecraft.world.item.Items.GLASS : net.minecraft.world.item.Items.STONE,
+                    () -> true, () -> null);
+            for (int tick = 10; tick < 13; tick++) {
+                f.tick(tick);
+                var slice = queue.iterable(f.boxes, f.level, f.schematic, f.player, 16, false, pos -> true);
+                assertEquals(ScanAvailability.PAUSED, queue.availability());
+                assertFalse(slice.iterator().hasNext());
+                assertNull(queue.peekPosition());
+            }
+            List<BlockPos> result = List.of();
+            for (int tick = 13; tick < 16 && result.isEmpty(); tick++) {
+                f.tick(tick);
+                result = drain(queue.iterable(f.boxes, f.level, f.schematic, f.player, 16, false, pos -> true));
+            }
+            assertEquals(64, new HashSet<>(result).size());
+            assertTrue(result.subList(0, 32).stream().allMatch(pos -> pos.getX() % 2 == 0));
+            assertTrue(result.subList(32, 64).stream().allMatch(pos -> pos.getX() % 2 == 1));
+        }
+    }
+
+    @ParameterizedTest @ValueSource(booleans = {false, true})
+    void coldPlanUsesTheSharedDiscoveryAllowanceForClassification(boolean expensive) throws Exception {
+        var work = me.aleksilassila.litematica.printer.config.Configs.Core.WORK_PER_TICK;
+        int oldWork = work.getIntegerValue();
+        try (var f = new ScanIntegrationFixture(1024)) {
+            work.setIntegerValue(4096);
+            me.aleksilassila.litematica.printer.config.Configs.Placement.PLACE_BLOCKS_PER_TICK.setIntegerValue(0);
+            var nanos = new java.util.concurrent.atomic.AtomicLong();
+            var cost = new java.util.concurrent.atomic.AtomicLong();
+            var budget = ScanCache.class.getDeclaredField("budget");
+            budget.setAccessible(true);
+            var clock = ScanBudget.class.getDeclaredField("nanoClock");
+            clock.setAccessible(true);
+            clock.set(budget.get(f.cache), (java.util.function.LongSupplier) nanos::get);
+            var queue = new SortedSchematicTargetQueue(f.engine(), () -> net.minecraft.world.item.Items.AIR, pos -> {
+                nanos.addAndGet(cost.get());
+                return net.minecraft.world.item.Items.STONE;
+            }, () -> true, () -> null);
+            f.tick(10);
+            queue.iterable(f.boxes, f.level, f.schematic, f.player, 16);
+            assertEquals(ScanAvailability.PAUSED, queue.availability());
+            f.tick(11);
+            if (expensive) cost.set(ScanWorkSlice.configuredTimeLimitNanos() / 4);
+            queue.iterable(f.boxes, f.level, f.schematic, f.player, 0);
+            long accepted = f.cache.metricsFor("print").acceptedTargets();
+            if (expensive) {
+                assertEquals(4, accepted);
+                assertTrue(drain(f.scan("next-owner", f.boxes, 0, ScanIntent.PRINT)).isEmpty());
+            } else {
+                assertTrue(accepted > 256 && accepted <= work.getIntegerValue());
+            }
+        } finally {
+            work.setIntegerValue(oldWork);
+        }
+    }
+
     @ParameterizedTest
     @ValueSource(ints = {0, 1, 255, 256, 257, 300, 512, 513})
     void fullBuffersPreserveEveryCandidateAndEachBatchOrder(int count) throws Exception {
@@ -160,6 +220,23 @@ class SortedSchematicTargetQueueIntegrationTest {
             queue.iterable(fixture.boxes, fixture.level, fixture.schematic, fixture.player, 0);
             assertEquals(0, fixture.cache.metricsFor("print").acceptedTargets());
             assertEquals(sortedBatch(orderedSource(513).subList(0, 256)), drain(queue));
+        }
+    }
+
+    @Test void aReadyRoundCreatedBeforeTheFirstScanInheritsItsSourceGuard() throws Exception {
+        try (var f = new ScanIntegrationFixture(4)) {
+            var queue = new SortedSchematicTargetQueue(f.engine());
+            queue.requeue(BlockPos.ZERO);
+            queue.requeue(BlockPos.ZERO.east());
+            var ready = queue.bufferedPositions();
+            var iterator = ready.iterator();
+            assertEquals(BlockPos.ZERO, iterator.next());
+            f.tick(10);
+            queue.iterable(f.boxes, f.level, f.schematic, f.player, 0, false, pos -> true);
+            assertTrue(iterator.hasNext());
+            f.cache.resetOwner("print_sorted");
+            assertFalse(ready.isValid());
+            assertFalse(iterator.hasNext());
         }
     }
 

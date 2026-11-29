@@ -25,9 +25,11 @@ import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.Holder;
+import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.data.registries.VanillaRegistries;
+import net.minecraft.network.chat.Component;
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.PacketFlow;
 import net.minecraft.network.protocol.game.ServerboundClientCommandPacket;
@@ -94,15 +96,70 @@ class SurvivalMineToolSwitchTest {
 
     @BeforeAll static void bootstrap() { InventoryRegressionTest.bootstrap(); }
 
-    @ParameterizedTest @CsvSource({"1,false,20", "10,false,20", "1,true,20", "10,true,20", "1,true,0", "10,true,0"})
-    void aPredictedToolSwitchDropsOldEfficiencyAndWaitsForTheNewEquipmentTick(int slot, boolean switchToPickaxe, int reserveValue) throws Exception {
+    @ParameterizedTest(name = "reserve={0}, source={1}, receipt={2}")
+    @CsvSource({"0,1,wear", "20,1,wear", "20,1,repair", "20,1,other-slot", "20,1,wrong-tool",
+            "20,1,empty", "20,1,enchantment", "20,1,name", "20,10,wear", "20,1,protected-replacement",
+            "0,1,external", "20,1,reserve-floor"})
+    void onlyOrdinaryHotbarMiningAcceptsWearOnTheSelectedTool(int reserveValue, int source, String receipt) throws Exception {
+        try (var reserve = new ReserveSetting(reserveValue);
+             var f = new MineSelectionRefreshTest.Fixture(false);
+             var optional = new OptionalToolBindings(receipt.equals("external"));
+             var tool = new ToolFixture(f)) {
+            boolean replacement = receipt.equals("protected-replacement");
+            var pickaxe = prepareProtectedMining(f, tool, 100, true, false);
+            var outgoing = new ItemStack(replacement ? Items.DIAMOND_PICKAXE : Items.DIAMOND_SHOVEL);
+            if (replacement) outgoing.setDamageValue(outgoing.getMaxDamage() - 1);
+            f.candidates.setSlot(0, outgoing);
+            f.candidates.setSlot(source, pickaxe);
+            advanceMiningTick(f, tool, 0);
+            mine(tool, TARGET, true);
+            int selected = InventoryUtils.getSelectedSlot(tool.player.inventory);
+            assertTrue(firstEvent(tool.connection.traffic, source < 9 ? "select:" + source : "swap:" + source + ":") >= 0,
+                    () -> tool.connection.traffic.toString());
+            assertTrue(ItemStack.matches(pickaxe, tool.player.getMainHandItem()));
+            assertTrue(tool.guard.isWaiting(), "Selection still owns its initial packet-order boundary");
+
+            var updated = pickaxe.copy();
+            switch (receipt) {
+                case "wear", "protected-replacement", "external" -> updated.setDamageValue(pickaxe.getDamageValue() + 1);
+                case "reserve-floor" -> updated.setDamageValue(updated.getMaxDamage() - reserveValue);
+                case "repair" -> updated.setDamageValue(pickaxe.getDamageValue() - 1);
+                case "other-slot" -> {
+                    f.candidates.setSlot(2, pickaxe.copy());
+                    f.candidates.selectSlot(2);
+                }
+                case "wrong-tool" -> updated = new ItemStack(Items.IRON_PICKAXE);
+                case "empty" -> updated = ItemStack.EMPTY;
+                case "enchantment" -> updated.enchant(VanillaRegistries.createLookup()
+                        .lookupOrThrow(Registries.ENCHANTMENT).getOrThrow(Enchantments.EFFICIENCY), 1);
+                case "name" -> updated.set(DataComponents.CUSTOM_NAME, Component.literal("spare"));
+                default -> throw new IllegalArgumentException(receipt);
+            }
+            var menu = tool.player.inventoryMenu;
+            menu.setItem(36 + selected, menu.getStateId() + 1, updated);
+            advanceMiningTick(f, tool, 1);
+            boolean wearOnSelectedTool = source < 9 && (receipt.equals("wear") || receipt.equals("reserve-floor"));
+            assertEquals(!wearOnSelectedTool, tool.guard.isWaiting(),
+                    "Only normal wear on the selected tool may release the next scheduler tick");
+            if (receipt.equals("reserve-floor")) {
+                int starts = tool.connection.stacksAtStart.size();
+                mine(tool, TARGET.east(), true);
+                assertEquals(starts, tool.connection.stacksAtStart.size(), "A new mining target still needs a safe tool");
+            }
+        }
+    }
+
+    @ParameterizedTest @CsvSource({"1,false,20,false", "10,false,20,false", "1,false,0,true", "1,true,20,false",
+            "10,true,20,false", "1,true,0,false", "10,true,0,false"})
+    void aPredictedToolSwitchDropsOldEfficiencyAndWaitsForTheNewEquipmentTick(int slot, boolean switchToPickaxe,
+                                                                             int reserveValue, boolean external) throws Exception {
         var dirt = BuiltInRegistries.BLOCK.wrapAsHolder(Blocks.DIRT);
         var oldTags = dirt.tags().toList();
         var bindTags = Holder.Reference.class.getDeclaredMethod("bindTags", java.util.Collection.class);
         bindTags.setAccessible(true);
         try (var reserve = new ReserveSetting(reserveValue);
              var f = new MineSelectionRefreshTest.Fixture(false);
-             var optional = new OptionalToolBindings(false);
+             var optional = new OptionalToolBindings(external);
              var tool = new ToolFixture(f, false, AttributePlayer.class)) {
             var transport = tool.enableCalibrationTransport();
             bindTags.invoke(dirt, List.of(BlockTags.MINEABLE_WITH_SHOVEL));
@@ -120,17 +177,40 @@ class SurvivalMineToolSwitchTest {
             f.callToolSession("beginTick");
             f.iterate(TARGET);
             f.dispatch();
-            assertTrue(f.actions().isEmpty(), () -> tool.connection.traffic.toString());
+            assertEquals(slot == 1 && switchToPickaxe ? List.of(START_DESTROY_BLOCK) : List.of(), f.actions(), () -> tool.connection.traffic.toString());
             assertTrue(tool.guard.isWaiting(), () -> tool.connection.traffic.toString());
             assertTrue(firstEvent(tool.connection.traffic, slot == 1 ? "select:1" : "swap:10:") >= 0, () -> tool.connection.traffic.toString());
 
-            advanceMiningTick(f, tool, 1);
-            f.continueActive();
-            f.dispatch();
+            int startTick = slot == 1 && switchToPickaxe ? 0 : 1;
+            boolean staleSnapshot = !switchToPickaxe && slot == 1;
+            if (!switchToPickaxe) {
+                var markers = transport.equipmentMarkers();
+                assertEquals(1, markers.size());
+                int sequence = markers.getFirst().getSequence();
+                if (!staleSnapshot) tool.player.getAttribute(Attributes.MINING_EFFICIENCY).removeModifiers();
+                transport.acknowledgeMiningAction(sequence - 1);
+                call(transport.service, "acknowledgeMiningAction", new Class<?>[]{Object.class, int.class}, new Object(), sequence);
+                for (int tick = 1; tick <= 3; tick++) {
+                    advanceMiningTick(f, tool, tick);
+                    f.continueActive();
+                    f.dispatch();
+                    assertTrue(f.actions().isEmpty(), "The previous tool can still turn dirt into an instant server break");
+                }
+                assertEquals(1, transport.equipmentMarkers().size(), "One marker covers the whole selection");
+                transport.acknowledgeMiningAction(sequence);
+                startTick = 4;
+            } else {
+                assertTrue(transport.equipmentMarkers().isEmpty(), "The shovel-to-pickaxe upgrade needs no extra round trip");
+            }
+            if (startTick > 0) {
+                advanceMiningTick(f, tool, startTick);
+                f.continueActive();
+                f.dispatch();
+            }
             assertEquals(1, tool.connection.stacksAtStart.size());
             assertTrue(ItemStack.isSameItemSameComponents(switchToPickaxe ? pickaxe : shovel, tool.connection.stacksAtStart.getFirst()));
             assertEquals(List.of(START_DESTROY_BLOCK), f.actions());
-            advanceMiningTick(f, tool, 2);
+            advanceMiningTick(f, tool, startTick + 1);
             if (switchToPickaxe) {
                 int startSequence = tool.connection.packets.getFirst().getSequence();
                 assertTrue(startSequence > 0);
@@ -144,7 +224,7 @@ class SurvivalMineToolSwitchTest {
             f.continueActive();
             f.dispatch();
             assertEquals(List.of(START_DESTROY_BLOCK, STOP_DESTROY_BLOCK), f.actions());
-            assertEquals(switchToPickaxe ? 0.0 : 26.0, tool.player.getAttributeValue(Attributes.MINING_EFFICIENCY));
+            assertEquals(staleSnapshot ? 26.0 : 0.0, tool.player.getAttributeValue(Attributes.MINING_EFFICIENCY));
         } finally {
             bindTags.invoke(dirt, oldTags);
         }
@@ -176,12 +256,15 @@ class SurvivalMineToolSwitchTest {
             f.callToolSession("beginTick");
             for (var pos : targets) f.iterate(pos);
 
-            for (int tick = 0; tick <= 3; tick++) {
-                advanceMiningTick(f, tool, tick);
+            int pickStartTick = 0;
+            for (; pickStartTick <= 3; pickStartTick++) {
+                for (var marker : transport.equipmentMarkers()) transport.acknowledgeMiningAction(marker.getSequence());
+                advanceMiningTick(f, tool, pickStartTick);
                 f.candidates.beginTick();
                 f.callToolSession("beginTick");
                 f.continueActive();
                 f.dispatch();
+                if (tool.connection.heldAtStart.size() == 3) break;
             }
             assertEquals(List.of(Items.DIAMOND_PICKAXE, Items.DIAMOND_SHOVEL, Items.DIAMOND_PICKAXE), tool.connection.heldAtStart);
             assertEquals(List.of(START_DESTROY_BLOCK, STOP_DESTROY_BLOCK, START_DESTROY_BLOCK, STOP_DESTROY_BLOCK,
@@ -190,8 +273,8 @@ class SurvivalMineToolSwitchTest {
             var start = tool.connection.packets.getLast();
             assertEquals(stone, start.getPos());
             if (acknowledge) transport.acknowledgeMiningAction(start.getSequence());
-            int stopTick = acknowledge ? 4 : 6; // Base delta is 8/45: four ticks reach 0.7 without an ACK.
-            for (int tick = 4; tick <= stopTick; tick++) {
+            int stopTick = pickStartTick + (acknowledge ? 1 : 3); // Base delta is 8/45: four ticks reach 0.7 without an ACK.
+            for (int tick = pickStartTick + 1; tick <= stopTick; tick++) {
                 advanceMiningTick(f, tool, tick);
                 f.candidates.beginTick();
                 f.callToolSession("beginTick");
@@ -210,6 +293,33 @@ class SurvivalMineToolSwitchTest {
             }
         } finally {
             bindTags.invoke(dirt, oldTags);
+        }
+    }
+
+    @Test void twoUsableHandsWaitForTheOrderedStatsReplyAndAdvancingServerTime() throws Exception {
+        try (var f = new MineSelectionRefreshTest.Fixture(false);
+             var optional = new OptionalToolBindings(false);
+             var tool = new ToolFixture(f, false, AttributePlayer.class)) {
+            var transport = tool.enableCalibrationTransport();
+            f.candidates.setSlot(0, new ItemStack(Items.TRIDENT));
+            tool.player.getInventory().setItem(40, new ItemStack(Items.ENDER_PEARL));
+            var selection = new Object();
+            var service = transport.service;
+            var ready = service.getClass().getDeclaredMethod("equipmentTickConfirmed", Object.class);
+            ready.setAccessible(true);
+            var time = new Class<?>[]{Object.class, long.class};
+            assertEquals(false, ready.invoke(service, selection));
+            assertTrue(transport.equipmentMarkers().isEmpty(), "Never right-click an active item to confirm equipment");
+            assertInstanceOf(ServerboundClientCommandPacket.class, transport.outbound.getLast());
+            call(service, "observeServerTime", time, transport, 20L);
+            transport.receiveStats();
+            call(service, "observeServerTime", time, new Object(), 40L);
+            call(service, "observeServerTime", time, transport, 60L);
+            call(service, "observeServerTime", time, transport, 60L);
+            assertEquals(false, ready.invoke(service, selection));
+            call(service, "observeServerTime", time, transport, 80L);
+            assertEquals(true, ready.invoke(service, selection));
+            assertEquals(1, transport.outbound.stream().filter(ServerboundClientCommandPacket.class::isInstance).count());
         }
     }
 
@@ -312,18 +422,19 @@ class SurvivalMineToolSwitchTest {
             for (var pos : order) f.iterate(pos);
             f.dispatch();
 
-            assertEquals(order.subList(0, 2), tool.connection.packets.stream()
+            boolean advanceStart = axeSlot == 1 && efficiencyLevel == 4; // Efficiency V + Haste II can instantly break the target.
+            assertEquals(order.subList(0, advanceStart ? 3 : 2), tool.connection.packets.stream()
                     .filter(packet -> packet.getAction() == ServerboundPlayerActionPacket.Action.START_DESTROY_BLOCK)
                     .map(ServerboundPlayerActionPacket::getPos).toList());
             assertTrue(tool.player.getMainHandItem().is(Items.DIAMOND_AXE), "Prepare the next ranked tool in the same dispatch");
-            assertTrue(tool.guard.isWaiting(), "The inventory switch still needs its existing boundary before START");
+            assertTrue(tool.guard.isWaiting(), "The switch keeps subsequent inventory actions guarded");
 
             advanceMiningTick(f, tool, 1);
             f.candidates.beginTick();
             f.callToolSession("beginTick");
             f.continueActive();
             f.dispatch();
-            assertEquals(order.subList(0, 4), tool.connection.packets.stream()
+            assertEquals(order.subList(0, advanceStart ? 5 : 4), tool.connection.packets.stream()
                     .filter(packet -> packet.getAction() == ServerboundPlayerActionPacket.Action.START_DESTROY_BLOCK)
                     .map(ServerboundPlayerActionPacket::getPos).toList(), "No rank can be skipped to retain the current tool");
             assertTrue(tool.player.getMainHandItem().is(Items.DIAMOND_PICKAXE));
@@ -1420,11 +1531,12 @@ class SurvivalMineToolSwitchTest {
 
             f.dispatch();
             if (enabled) {
-                assertTrue(connection.packets.isEmpty(), () -> "A predicted tool switch cannot send START in its own tick: " + toolDiagnostics(this));
+                boolean directSelection = toolSlot < 9 && !new TweakerooAdapter().isEffectiveToolSwitchEnabled();
+                assertEquals(directSelection ? List.of(START_DESTROY_BLOCK) : List.of(), f.actions(), () -> toolDiagnostics(this));
                 assertTrue(guard.isWaiting(), () -> "The real inventory switch must retain its confirmation boundary: " + toolDiagnostics(this));
                 assertTrue(player.getMainHandItem().is(Items.IRON_PICKAXE), () -> "The actual selection/SWAP prediction equips the pickaxe: " + toolDiagnostics(this));
             }
-            for (int tick = 0; tick < 5 && connection.heldAtStart.isEmpty(); tick++) {
+            for (int tick = 0; tick < 5 && (connection.heldAtStart.isEmpty() || guard.isWaiting()); tick++) {
                 f.candidates.level.tick++;
                 set(RuntimeAccess.get(), PrinterRuntime.class, "currentTick", f.candidates.level.tick);
                 call(controller, "tick", new Class<?>[0]);
@@ -1542,6 +1654,10 @@ class SurvivalMineToolSwitchTest {
         }
         void acknowledgeMiningAction(int sequence) throws Exception {
             call(service, "acknowledgeMiningAction", new Class<?>[]{Object.class, int.class}, this, sequence);
+        }
+        List<net.minecraft.network.protocol.game.ServerboundUseItemPacket> equipmentMarkers() {
+            return outbound.stream().filter(net.minecraft.network.protocol.game.ServerboundUseItemPacket.class::isInstance)
+                    .map(net.minecraft.network.protocol.game.ServerboundUseItemPacket.class::cast).toList();
         }
     }
 

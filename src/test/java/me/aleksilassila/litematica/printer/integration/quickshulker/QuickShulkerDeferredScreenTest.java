@@ -70,6 +70,21 @@ class QuickShulkerDeferredScreenTest {
         }
     }
 
+    @Test void aServerCorrectionReturnsTheOwnedScreenWithItsCarriedStack() throws Exception {
+        try (var f = new Fixture(false)) {
+            f.client.setScreen(f.screen);
+            assertTrue(f.requests.confirmContainer(7, f.snapshot(f.menu), ItemStack.EMPTY));
+            assertNull(f.client.screen);
+            var correction = new ItemStack(Items.DIAMOND_PICKAXE);
+            f.menu.setCarried(correction);
+            f.requests.resetRuntime();
+            assertSame(f.screen, f.client.screen);
+            assertSame(correction, f.menu.getCarried());
+            assertFalse(f.player.closed);
+            assertTrue(f.connection.packets.isEmpty());
+        }
+    }
+
     @ParameterizedTest @ValueSource(strings = {"differentContents", "timeout", "cancel"})
     void returnsTheExactDeferredScreenWhenTheOpenIsUnconfirmed(String reason) throws Exception {
         try (var f = new Fixture(false)) {

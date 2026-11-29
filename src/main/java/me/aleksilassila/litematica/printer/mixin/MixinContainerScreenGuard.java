@@ -1,6 +1,7 @@
 package me.aleksilassila.litematica.printer.mixin;
 
 import me.aleksilassila.litematica.printer.integration.quickshulker.QuickShulkerInvocationPolicy;
+import me.aleksilassila.litematica.printer.integration.inventory.ManualEasyPlace;
 import me.aleksilassila.litematica.printer.runtime.RuntimeAccess;
 import me.aleksilassila.litematica.printer.utils.mods.ChestTrackerBridge;
 import me.aleksilassila.litematica.printer.utils.mods.ModLoadUtils;
@@ -39,5 +40,6 @@ public abstract class MixinContainerScreenGuard {
         }
         var runtime = RuntimeAccess.currentOrNull();
         if (runtime != null && runtime.containerSync() != null && runtime.containerSync().suppressScreen(screen)) ci.cancel();
+        else if (screen != null) ManualEasyPlace.cancel();
     }
 }

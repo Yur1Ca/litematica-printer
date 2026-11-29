@@ -121,6 +121,11 @@ public final class VoidWarehouseRestockAdapter implements InventoryProvider {
 
     @Override
     public MaterialReservation request(MaterialRequest request) {
+        return request(request, false);
+    }
+
+    @Override
+    public MaterialReservation request(MaterialRequest request, boolean inventoryChecked) {
         if (!enabled(request)) {
             finish();
             return unavailable(request);
@@ -129,7 +134,7 @@ public final class VoidWarehouseRestockAdapter implements InventoryProvider {
         if (!acquireResources()) {
             return pending(request);
         }
-        Item availableItem = findAvailableItem(request);
+        Item availableItem = inventoryChecked ? null : request.findAvailableItem(this.client.player);
         if (availableItem != null) {
             selectCompletedPickBlockItem(request, availableItem);
             finish();
@@ -174,7 +179,7 @@ public final class VoidWarehouseRestockAdapter implements InventoryProvider {
             return pending(request);
         }
         int status = this.network.statusOf(this.activeNonce);
-        Item availableItem = findAvailableItem(request);
+        Item availableItem = request.findAvailableItem(this.client.player);
         if (availableItem != null) {
             if (this.returnController != null && status == PrinterTakeResultPayload.NONE) {
                 // Inventory arrival alone cannot identify its source. Keep ownership until
@@ -300,15 +305,6 @@ public final class VoidWarehouseRestockAdapter implements InventoryProvider {
                         EnumSet.of(ResourceLease.INVENTORY, ResourceLease.CONTAINER, ResourceLease.MAIN_HAND), 0L);
     }
 
-    private Item findAvailableItem(MaterialRequest request) {
-        for (Item item : request.acceptedItems()) {
-            if (InventoryUtils.playerHasItemInInventory(this.client.player, item,
-                    request::acceptsStack, request.minimumCount())) {
-                return item;
-            }
-        }
-        return null;
-    }
 
     private static void selectCompletedPickBlockItem(MaterialRequest request, Item item) {
         Minecraft client = Minecraft.getInstance();
@@ -355,7 +351,7 @@ public final class VoidWarehouseRestockAdapter implements InventoryProvider {
      */
     private void rememberHeldBefore(MaterialRequest request) {
         this.heldBefore.clear();
-        if (this.returnController == null) {
+        if (this.returnController == null || !booksAsLeftover(request.source())) {
             return;
         }
         for (Item item : request.acceptedItems()) {
@@ -378,17 +374,11 @@ public final class VoidWarehouseRestockAdapter implements InventoryProvider {
      * 于是刚发到手就退回、下一 tick 再要，形成「退 → 要 → 退」的空转。</p>
      */
     private void recordDelivery(MaterialRequest request, Item item) {
-        if (this.returnController == null) {
+        if (this.returnController == null || !booksAsLeftover(request.source())) {
             return;
         }
         int before = this.heldBefore.getOrDefault(item, 0);
         int now = countHeld(item);
-        // 基线无论如何都要推进：它是「这一批到货了多少」的参照，与记不记账无关。
-        // 不推进的话，下一批真打印会把这一批 pick block 的增量一起算成自己的到货量。
-        this.heldBefore.put(item, now);
-        if (!booksAsLeftover(request.source())) {
-            return;
-        }
         int delivered = now - before;
         if (delivered > 0) {
             this.returnController.recordTaken(item, delivered);

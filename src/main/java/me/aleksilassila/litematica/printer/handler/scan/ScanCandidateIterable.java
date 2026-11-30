@@ -8,6 +8,7 @@ import java.util.Iterator;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.NoSuchElementException;
+import java.util.function.Supplier;
 
 /**
  * Candidate stream with an explicit lifecycle status.
@@ -39,16 +40,23 @@ public interface ScanCandidateIterable extends Iterable<BlockPos> {
     static Iterable<BlockPos> prepend(List<BlockPos> prefix, Iterable<BlockPos> tail) {
         if (prefix.isEmpty()) return tail;
         List<BlockPos> priority = new ArrayList<>(new LinkedHashSet<>(prefix));
-        return prepend(priority, priority.size(), tail);
+        return prepend(priority, priority.size(), tail, null);
     }
 
     /** Preserve a resumable ready round without probing its cold tail before the first action. */
     static ScanCandidateIterable prepend(ScanCandidateIterable ready, Iterable<BlockPos> tail) {
-        return prepend(ready, 0, tail);
+        return prepend(ready, 0, tail, null);
     }
 
-    private static ScanCandidateIterable prepend(Iterable<BlockPos> priority, int prefixSize, Iterable<BlockPos> tail) {
+    /** Sorted discovery can fill its buffer while constructing the tail. Delay that until the runner asks. */
+    static ScanCandidateIterable thenBuffered(ScanCandidateIterable ready, Supplier<Iterable<BlockPos>> tail) {
+        return prepend(ready, 0, null, tail);
+    }
+
+    private static ScanCandidateIterable prepend(Iterable<BlockPos> priority, int prefixSize,
+                                                  Iterable<BlockPos> initialTail, Supplier<Iterable<BlockPos>> openTail) {
         return new ScanCandidateIterable() {
+            private Iterable<BlockPos> tail = initialTail;
             private int remaining = prefixSize;
             private boolean preparedTail;
             private boolean exhausted;
@@ -68,10 +76,11 @@ public interface ScanCandidateIterable extends Iterable<BlockPos> {
             }
 
             @Override public boolean isBuffered() {
-                return tail instanceof ScanCandidateIterable source && source.isBuffered();
+                return tail instanceof ScanCandidateIterable source ? source.isBuffered() : openTail != null;
             }
 
             @Override public Iterator<BlockPos> iterator() {
+                this.tail = initialTail;
                 this.remaining = prefixSize;
                 this.preparedTail = false;
                 this.exhausted = false;
@@ -88,8 +97,12 @@ public interface ScanCandidateIterable extends Iterable<BlockPos> {
                             exhausted = true;
                             return false;
                         }
-                        if (this.ready.hasNext() || this.next != null) return true;
-                        if (this.source == null) this.source = tail.iterator();
+                        if (this.next != null) return true;
+                        if (this.source == null) {
+                            if (this.ready.hasNext()) return true;
+                            if (tail == null) tail = openTail.get();
+                            this.source = tail.iterator();
+                        }
                         while (this.source.hasNext()) {
                             BlockPos pos = this.source.next();
                             if (this.emitted.add(pos.asLong())) {
@@ -104,7 +117,7 @@ public interface ScanCandidateIterable extends Iterable<BlockPos> {
 
                     @Override public BlockPos next() {
                         if (!isValid()) throw new NoSuchElementException("candidate source was invalidated");
-                        if (this.ready.hasNext()) {
+                        if (this.source == null && this.ready.hasNext()) {
                             BlockPos pos = this.ready.next();
                             this.emitted.add(pos.asLong());
                             if (remaining > 0) remaining--;

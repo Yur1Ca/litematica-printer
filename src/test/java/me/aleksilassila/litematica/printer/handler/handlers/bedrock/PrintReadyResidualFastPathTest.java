@@ -273,6 +273,33 @@ class PrintReadyResidualFastPathTest {
         }
     }
 
+    @Test void aDuePistonRecheckCanDispatchANewlyDiscoveredBlockInTheSameTick() throws Exception {
+        try (var f = new FastPathFixture(2, new PrinterBox(0, 0, 0, 1, 0, 0))) {
+            @SuppressWarnings("unchecked")
+            var chunks = (Map<Long, ChunkSchematic>) field(f.scanFixture, f.scanFixture.getClass(), "chunks");
+            @SuppressWarnings("unchecked")
+            var blocks = (Map<BlockPos, BlockState>) field(f.client.level, f.client.level.getClass(), "world");
+            var piston = Blocks.STICKY_PISTON.defaultBlockState();
+            var section = chunks.get(0L).getSections()[4];
+            section.setBlockState(0, 0, 0, piston.setValue(BlockStateProperties.EXTENDED, true));
+            section.setBlockState(1, 0, 0, Blocks.COBBLESTONE.defaultBlockState());
+            blocks.put(BlockPos.ZERO, piston.setValue(BlockStateProperties.EXTENDED, false));
+            f.targets.invalidateCandidates();
+            f.scanTick.invoke(f.scanFixture, 5L);
+            f.tick(5L);
+            f.handler.prepareIteration();
+            assertFalse(f.handler.canIterationBlockPos(BlockPos.ZERO));
+            assertEquals(List.of(BlockPos.ZERO), f.targets.retainedTargets());
+
+            f.scanTick.invoke(f.scanFixture, 9L);
+            f.tick(9L);
+            f.handler.runIteration(f.scope);
+            assertEquals(List.of(BlockPos.ZERO.east()), f.dispatch.hits.stream().map(BlockHitResult::getBlockPos).toList());
+            assertTrue(f.runtime.hudStats().isPrintPlacementPending(BlockPos.ZERO.east()));
+            assertEquals(List.of(BlockPos.ZERO), f.targets.retainedTargets());
+        }
+    }
+
     @Test void threeMissingRoseBushesDispatchBeforeReadingTheAlreadyMatchingField() throws Exception {
         int smallReads;
         try (var f = new FastPathFixture(7, new PrinterBox(0, 1, 0, 6, 2, 0), true)) {
@@ -652,6 +679,8 @@ class PrintReadyResidualFastPathTest {
         CachedPrintHandler(PrinterRuntime runtime) { super(runtime); }
         void prepareIteration() { this.updateVariables(TickContext.capture()); this.preprocess(); }
         @Override protected List<PrinterBox> getScanSourceBoxes(PrinterBox box) { return List.of(box); }
+        @Override protected java.util.function.Predicate<BlockPos> createScanReachPredicate() { return this::canReachIterationPosition; }
+        @Override protected java.util.function.Predicate<BlockPos> createSelectionRangePredicate() { return this::isInSelectionRange; }
         @Override protected boolean canReachIterationPosition(BlockPos pos) { return true; }
         @Override protected boolean isInSelectionRange(BlockPos pos) { return true; }
         @Override protected boolean isSchematicBlock(BlockPos pos) { return true; }

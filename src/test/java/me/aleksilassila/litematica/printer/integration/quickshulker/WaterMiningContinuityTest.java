@@ -196,6 +196,8 @@ class WaterMiningContinuityTest {
         TestHandler() { super(null); }
         @Override protected boolean canReachIterationPosition(BlockPos pos) { return reachable; }
         @Override protected boolean isInSelectionRange(BlockPos pos) { return selected; }
+        @Override protected Predicate<BlockPos> createScanReachPredicate() { return this::canReachIterationPosition; }
+        @Override protected Predicate<BlockPos> createSelectionRangePredicate() { return this::isInSelectionRange; }
         @Override protected boolean isSchematicBlock(BlockPos pos) { return schematic; }
         Iterable<BlockPos> positions() { return super.getIterationPositions(this.scope); }
         @Override protected List<PrinterBox> getScanSourceBoxes(PrinterBox box) { return List.of(box); }

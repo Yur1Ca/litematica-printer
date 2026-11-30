@@ -36,11 +36,16 @@ import me.aleksilassila.litematica.printer.utils.InteractionUtils;
 import net.minecraft.SharedConstants;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.server.Bootstrap;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.ObserverBlock;
+import net.minecraft.world.level.block.piston.PistonBaseBlock;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
@@ -51,6 +56,95 @@ class PrintScanRecoveryTest {
     @BeforeAll static void bootstrap() {
         SharedConstants.tryDetectVersion();
         Bootstrap.bootStrap();
+    }
+
+    @ParameterizedTest @CsvSource({"false,false", "false,true", "true,false", "true,true"})
+    void previewSkipsACompletedOrUnconfirmedHeadAndKeepsTheNextPlacement(
+            boolean awaitingConfirmation, boolean readyWorkflow) throws Exception {
+        try (var f = new Fixture(true, 2)) {
+            BlockPos first = BlockPos.ZERO, second = first.east();
+            f.world.tick(10);
+            f.queue.requeue(first);
+            f.queue.requeue(second);
+            if (readyWorkflow) f.addReadyWorkflow(first);
+            assertEquals(first, f.handler.peekQueuedIterationTarget());
+
+            var expected = f.world.schematic.getBlockState(first);
+            if (awaitingConfirmation) {
+                f.stats.trackExpectedBlockState(HudStatsManager.Mode.PRINT, first, expected);
+            } else {
+                f.world.level.world.put(first, expected);
+                f.world.cache.invalidate(first);
+            }
+            assertEquals(second, f.handler.peekQueuedIterationTarget());
+            assertEquals(second, f.handler.peekQueuedIterationTarget(), "A preview must not consume the next placement");
+            f.world.level.world.put(second, f.world.schematic.getBlockState(second));
+            f.world.cache.invalidate(second);
+            assertNull(f.handler.peekQueuedIterationTarget());
+        }
+    }
+
+    @Test
+    void previewSkipsADuePistonInspectionWithoutRemovingTheActualRetry() throws Exception {
+        try (var f = new Fixture(true, 2)) {
+            BlockPos piston = BlockPos.ZERO, stone = piston.east();
+            var required = Blocks.STICKY_PISTON.defaultBlockState().setValue(PistonBaseBlock.EXTENDED, true);
+            f.world.chunks.get(0L).getSections()[4].setBlockState(0, 0, 0, required);
+            f.world.level.world.put(piston, required.setValue(PistonBaseBlock.EXTENDED, false));
+            f.world.tick(10);
+            f.queue.requeue(piston);
+            f.queue.requeue(stone);
+            assertEquals(stone, f.handler.peekQueuedIterationTarget(), "A power-driven extension needs no placement");
+            assertEquals(piston, f.targets.readyOrdinaryTargets(10).iterator().next());
+            assertFalse(f.handler.canIterationBlockPos(piston));
+            assertEquals(List.of(piston), f.targets.retainedTargets(), "The piston guide scheduled a recheck");
+
+            f.world.tick(14);
+            assertEquals(stone, f.handler.peekQueuedIterationTarget());
+            assertEquals(piston, f.targets.readyOrdinaryTargets(14).iterator().next(),
+                    "The execution queue must still deliver the due piston inspection");
+            assertFalse(f.handler.canIterationBlockPos(piston));
+            assertEquals(List.of(piston), f.targets.retainedTargets());
+        }
+    }
+
+    @Test
+    void previewKeepsTheNextEggPlacementWhenTheFirstEggIsAlreadyThere() throws Exception {
+        try (var f = new Fixture(true)) {
+            BlockPos pos = BlockPos.ZERO;
+            var egg = Blocks.TURTLE_EGG.defaultBlockState();
+            f.world.replaceTarget(egg.setValue(net.minecraft.world.level.block.TurtleEggBlock.EGGS, 2));
+            f.world.level.world.put(pos, egg);
+            f.queue.requeue(pos);
+            assertEquals(pos, f.handler.peekQueuedIterationTarget());
+        }
+    }
+
+    @ParameterizedTest @ValueSource(booleans = {true, false})
+    void pistonBelowAnUpwardObserverWaitsForItsRailOnlyWhenTheObserverExists(boolean schematicHasObserver) throws Exception {
+        boolean previous = Configs.Print.SAFELY_OBSERVER.getBooleanValue();
+        try (var f = new Fixture(true)) {
+            Configs.Print.SAFELY_OBSERVER.setBooleanValue(true);
+            BlockPos piston = new BlockPos(8, 183, 8);
+            BlockPos observer = piston.above(), rail = observer.above();
+            var pistonState = Blocks.PISTON.defaultBlockState().setValue(PistonBaseBlock.FACING, Direction.NORTH);
+            var observerState = Blocks.OBSERVER.defaultBlockState().setValue(ObserverBlock.FACING, Direction.UP);
+            var railState = Blocks.ACTIVATOR_RAIL.defaultBlockState().setValue(BlockStateProperties.POWERED, true);
+            var sections = f.world.chunks.get(0L).getSections();
+            var section = f.world.newChunk(0).getSections()[4];
+            sections[(piston.getY() + 64) >> 4] = section;
+            section.setBlockState(8, piston.getY() & 15, 8, pistonState);
+            if (schematicHasObserver) section.setBlockState(8, observer.getY() & 15, 8, observerState);
+            section.setBlockState(8, rail.getY() & 15, 8, railState);
+
+            assertTrue(f.handler.canIterationBlockPos(piston), "Air above the piston cannot emit an observer pulse");
+            f.world.level.world.put(observer, observerState);
+            assertFalse(f.handler.canIterationBlockPos(piston), "A live observer faces the unfinished rail");
+            f.world.level.world.put(rail, railState);
+            assertTrue(f.handler.canIterationBlockPos(piston), "A finished observer input allows the piston");
+        } finally {
+            Configs.Print.SAFELY_OBSERVER.setBooleanValue(previous);
+        }
     }
 
     @ParameterizedTest @ValueSource(booleans = {false, true})
@@ -305,6 +399,7 @@ class PrintScanRecoveryTest {
         Consumer<BlockPos> execute;
         Iterable<BlockPos> normalPositions;
         private TestPrintHandler() { super(null); }
+        @Override protected BlockPos peekQueuedIterationTarget() { return super.peekQueuedIterationTarget(); }
         Iterable<BlockPos> positions() { return super.getIterationPositions(new PrinterBox(BlockPos.ZERO)); }
         void runtimeReset() { super.onRuntimeReset(); }
         void unusedAction() { setIterationConsumedEffectiveExecution(false); }

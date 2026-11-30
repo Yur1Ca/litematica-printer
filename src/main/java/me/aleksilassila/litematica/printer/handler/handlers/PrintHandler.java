@@ -35,10 +35,14 @@ import me.aleksilassila.litematica.printer.utils.*;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.item.Item;
 import net.minecraft.core.Direction;
+import net.minecraft.world.level.block.piston.PistonBaseBlock;
 import net.minecraft.world.level.block.state.BlockState;
 
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicReference;
@@ -68,6 +72,12 @@ public class PrintHandler extends FeatureModuleBase {
     private long looseTick = Long.MIN_VALUE;
     private int looseReserve;
     private LocalDemandCache localDemand;
+    private PreviewChecks previewChecks;
+
+    // A marker may look past stale entries, but must not re-scan a large print queue.
+    private record PreviewChecks(WorldSchematic schematic, long tick, long dirtyVersion, long sourceRevision,
+                                 Map<BlockPos, Boolean> unfinished) {}
+    private static final int MAX_PREVIEW_CHECKS = 16;
 
     private record LocalDemandCache(long tick, WorldSchematic schematic, MovingPrintWindow window, Item requested,
                                     BlockPos origin, List<PrinterBox> boxes, MovingPrintWindow.Demand value) {}
@@ -366,6 +376,7 @@ public class PrintHandler extends FeatureModuleBase {
     @Override
     protected void onRuntimeReset() {
         this.invalidateInventoryHints();
+        this.previewChecks = null;
         this.scanEngine.resetOwner("print_sorted");
         RailGuide.clearRepairState();
         this.action = null;
@@ -388,15 +399,16 @@ public class PrintHandler extends FeatureModuleBase {
         List<BlockPos> released = this.printTasks.retainWithin(sourceBoxes, this::hasInFlightWorkflowOwnership);
         String owner = Configs.Print.PRINT_SORT_TARGETS.getBooleanValue() ? "print_sorted" : NAME;
         for (BlockPos pos : released) this.scanEngine.reoffer(owner, pos);
-        this.targets.retainWithin(sourceBoxes,
-                pos -> this.canReachIterationPosition(pos) && this.isInSelectionRange(pos));
+        this.targets.retainWithin(sourceBoxes, this.createScanReachPredicate().and(this.createSelectionRangePredicate()));
         List<BlockPos> runnableTasks = this.printTasks.readyTargetPositions();
         ScanCandidateIterable ready = this.targets.readyOrdinaryTargets(this.level.getGameTime());
         boolean hasReady = ready.availability() == ScanAvailability.READY;
-        Iterable<BlockPos> normalPositions = ready;
-        if (!hasReady || !Configs.Print.PRINT_SORT_TARGETS.getBooleanValue()) {
-            // Only sorted mode replenishes after execution. In unsorted mode, spend any
-            // remaining work slice on fresh positions after the existing retry round.
+        Iterable<BlockPos> normalPositions;
+        if (hasReady && Configs.Print.PRINT_SORT_TARGETS.getBooleanValue()) {
+            // A newly arrived device can interrupt a still-ready round. Only a drained round opens the cold tail.
+            normalPositions = ScanCandidateIterable.thenBuffered(ready, () -> ready.availability() == ScanAvailability.READY
+                    ? List.of() : this.getNormalIterationPositions(playerInteractionBox, schematic));
+        } else {
             Iterable<BlockPos> source = this.getNormalIterationPositions(playerInteractionBox, schematic);
             normalPositions = hasReady ? ScanCandidateIterable.prepend(ready, source)
                     : this.targets.mergeOrdinaryTargets(source, this.level.getGameTime());
@@ -414,10 +426,53 @@ public class PrintHandler extends FeatureModuleBase {
     }
 
     @Override protected BlockPos peekQueuedIterationTarget() {
+        WorldSchematic schematic = this.litematica.schematicWorld();
+        if (schematic == null) return null;
+        long now = this.level.getGameTime();
+        long dirty = this.scanEngine.dirtyVersion();
+        long source = this.scanEngine.printSourceRevision();
+        if (this.previewChecks == null || this.previewChecks.tick != now || this.previewChecks.dirtyVersion != dirty
+                || this.previewChecks.sourceRevision != source || this.previewChecks.schematic != schematic) {
+            this.previewChecks = new PreviewChecks(schematic, now, dirty, source, new HashMap<>());
+        }
         BlockPos active = this.activeWaterMiningPos();
-        if (active != null) return active;
-        List<BlockPos> ready = this.printTasks.readyTargetPositions();
-        return ready.isEmpty() ? this.targets.peekReadyTarget(this.level.getGameTime()) : ready.getFirst();
+        if (active != null) return this.isUnfinishedPreview(active) ? active : null;
+        Set<BlockPos> skipped = new HashSet<>();
+        for (BlockPos pos : this.printTasks.readyTargetPositions()) {
+            if (this.isUnfinishedPreview(pos)) return pos;
+            skipped.add(pos);
+            if (skipped.size() == MAX_PREVIEW_CHECKS) return null;
+        }
+        // Rank from queue metadata first. A moving material group may contain thousands
+        // of positions; only the shortlisted heads should cause a live world lookup.
+        Predicate<BlockPos> unseen = pos -> !skipped.contains(pos);
+        while (skipped.size() < MAX_PREVIEW_CHECKS) {
+            BlockPos next = this.targets.peekReadyTarget(now, unseen);
+            if (next == null) break;
+            if (!this.printTasks.isActiveTaskPos(next) && !this.targets.isWaitingForRecheck(next)
+                    && this.isUnfinishedPreview(next)) return next;
+            skipped.add(next);
+        }
+        return null;
+    }
+
+    private boolean isUnfinishedPreview(BlockPos pos) {
+        if (!PrintPlanner.canInspect(this.hudStats.isPrintPlacementPending(pos),
+                InteractionUtils.getRuntime().isRecentlyBroken(pos), this.printTasks.isActiveTaskPos(pos))
+                || !this.isPreviewPositionAllowed(pos)) return false;
+        var checked = this.previewChecks.unfinished;
+        Boolean known = checked.get(pos);
+        if (known != null) return known;
+        if (checked.size() >= MAX_PREVIEW_CHECKS) return false;
+        BlockState required = this.previewChecks.schematic.getBlockState(pos);
+        BlockState current = this.level.getBlockState(pos);
+        boolean unfinished = (!required.isAir() || Configs.Print.BREAK_EXTRA_BLOCK.getBooleanValue())
+                && !this.shouldSkipRequiredState(required)
+                && !BlockMatchResult.matchesPlacement(required, current)
+                && !(required.getBlock() instanceof PistonBaseBlock && current.is(required.getBlock())
+                    && required.getValue(PistonBaseBlock.FACING) == current.getValue(PistonBaseBlock.FACING));
+        checked.put(pos.immutable(), unfinished);
+        return unfinished;
     }
 
     @Override

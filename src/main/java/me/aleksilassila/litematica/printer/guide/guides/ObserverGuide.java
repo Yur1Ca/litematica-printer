@@ -116,7 +116,7 @@ public class ObserverGuide extends Guide {
                 .setNeedWaitModifyLook();
     }
 
-    private static boolean isObserverInputChainReady(SchematicBlockContext start) {
+    static boolean isObserverInputChainReady(SchematicBlockContext start) {
         Set<BlockPos> visited = new HashSet<>();
         SchematicBlockContext temp = start;
         while (temp.requiredState.getBlock() instanceof ObserverBlock) {

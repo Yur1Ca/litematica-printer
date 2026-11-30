@@ -473,6 +473,8 @@ class PrintWorkflowCapacityTest {
         @Override protected List<PrinterBox> getScanSourceBoxes(PrinterBox box) { return emptyScope ? List.of() : List.of(box); }
         @Override protected boolean canReachIterationPosition(BlockPos pos) { return true; }
         @Override protected boolean isInSelectionRange(BlockPos pos) { return true; }
+        @Override protected Predicate<BlockPos> createScanReachPredicate() { return this::canReachIterationPosition; }
+        @Override protected Predicate<BlockPos> createSelectionRangePredicate() { return this::isInSelectionRange; }
         @Override protected Iterable<BlockPos> getCachedFilteredIterationPositions(
                 PrinterBox box, ScanIntent intent, Predicate<BlockPos> predicate) { return List.of(); }
     }

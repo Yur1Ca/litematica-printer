@@ -31,6 +31,7 @@ import java.util.function.BiPredicate;
 public final class PrintTargetScheduler {
     private final SortedSchematicTargetQueue sortedTargets;
     private final Runnable resetScanSources;
+    private Predicate<BlockPos> sortedCandidateFilter = this::acceptScanCandidate;
     private final Map<BlockPos, Long> retryAfter = new HashMap<>();
     private final Map<BlockPos, Item[]> materialWaiting = new HashMap<>();
     private final Set<BlockPos> ordinaryRetries = new HashSet<>();
@@ -106,33 +107,45 @@ public final class PrintTargetScheduler {
     }
 
     public BlockPos peekReadyTarget(long now) {
-        if (this.preparedTarget != null) return this.preparedTarget;
-        if (this.retryOrderNeedsRefresh(now)) this.startReadyRound(now);
+        return this.peekReadyTarget(now, pos -> true);
+    }
+
+    public BlockPos peekReadyTarget(long now, Predicate<BlockPos> eligible) {
+        if (this.preparedTarget != null && eligible.test(this.preparedTarget)) return this.preparedTarget;
+        if (this.preparedTarget == null && this.retryOrderNeedsRefresh(now)) this.startReadyRound(now);
         BlockPos next = this.warmRoundIterator == null ? null : this.warmRoundIterator.peek(this::isFreshWarmTarget);
-        if (this.sortedTargets.hasNewHeldMaterial(next, this.warmArrivalRevision)) {
+        if (this.preparedTarget == null && this.sortedTargets.hasNewHeldMaterial(next, this.warmArrivalRevision)) {
             this.captureWarmRound();
             next = this.warmRoundIterator.peek(this::isFreshWarmTarget);
+        }
+        if (next != null && !eligible.test(next)) {
+            next = this.warmRoundIterator.peek(pos -> this.isFreshWarmTarget(pos) && eligible.test(pos));
         }
         var order = this.sortedTargets.targetComparator();
         for (int i = this.readyRoundIndex; i < this.readyRound.size(); i++) {
             BlockPos pos = this.readyRound.get(i);
             if (this.retryTargets.contains(pos) && !this.materialWaiting.containsKey(pos)
                     && this.retryAfter.getOrDefault(pos, Long.MIN_VALUE) <= now
-                    && (next == null || order.compare(pos, next) < 0)) next = pos;
+                    && (next == null || order.compare(pos, next) < 0) && eligible.test(pos)) next = pos;
         }
         if (next != null) return next;
         // The current snapshot may predate stopIteration's refill. Only an exhausted
         // round may look into that refill; it must not jump ahead of its remaining tail.
-        next = this.sortedTargets.peekPosition(pos -> !this.retryTargets.contains(pos));
+        next = this.sortedTargets.peekPosition(pos -> !this.retryTargets.contains(pos) && eligible.test(pos));
         for (BlockPos pos : this.retryTargets) {
             if (!this.materialWaiting.containsKey(pos) && this.retryAfter.getOrDefault(pos, Long.MIN_VALUE) <= now
-                    && (next == null || order.compare(pos, next) < 0)) next = pos;
+                    && (next == null || order.compare(pos, next) < 0) && eligible.test(pos)) next = pos;
         }
         return next;
     }
 
     public boolean hasPendingWork() {
         return this.sortedTargets.hasPendingWork();
+    }
+
+    /** A timed inspection alone has no placement to preview. A prepared hand has a consumer again. */
+    public boolean isWaitingForRecheck(BlockPos pos) {
+        return this.retryAfter.containsKey(pos) && !pos.equals(this.preparedTarget);
     }
 
     public boolean hasRunnableWork() {
@@ -437,21 +450,22 @@ public final class PrintTargetScheduler {
     }
 
     public void retainWithin(List<PrinterBox> sourceBoxes, Predicate<BlockPos> permitted) {
+        // Use the same tick's reach and selection for both cold discovery and background refill.
+        this.sortedCandidateFilter = permitted.and(this::acceptScanCandidate);
         this.retryTargets.removeIf(pos -> !permitted.test(pos)
                 || sourceBoxes.stream().noneMatch(box -> box.contains(pos)));
-
     }
 
     public Iterable<BlockPos> sortedPositions(List<PrinterBox> boxes, ClientLevel level,
                                                WorldSchematic schematic, LocalPlayer player, int guardLimit) {
         return this.sortedTargets.iterable(boxes, level, schematic, player, guardLimit,
-                false, this::acceptScanCandidate);
+                false, this.sortedCandidateFilter);
     }
 
     public void replenishSortedPositions(List<PrinterBox> boxes, ClientLevel level,
                                          WorldSchematic schematic, LocalPlayer player, int guardLimit) {
         this.sortedTargets.iterable(boxes, level, schematic, player, guardLimit,
-                true, this::acceptScanCandidate);
+                true, this.sortedCandidateFilter);
     }
 
     public void onResult(BlockPos pos, PrintPlacementResult result, boolean multiStage) {

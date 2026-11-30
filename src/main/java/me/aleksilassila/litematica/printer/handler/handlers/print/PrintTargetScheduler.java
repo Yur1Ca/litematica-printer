@@ -59,6 +59,9 @@ public final class PrintTargetScheduler {
     private final LongOpenHashSet readyRoundKeys = new LongOpenHashSet();
     private ScanCandidateIterable warmRound;
     private BufferedPositionIterator warmRoundIterator;
+    private BlockPos visitedWarmTarget;
+    private long lastDispatchTick;
+    private boolean refreshRetryOrder;
     private long warmArrivalRevision;
 
     public PrintTargetScheduler(SortedSchematicTargetQueue sortedTargets, Runnable resetScanSources) {
@@ -104,7 +107,7 @@ public final class PrintTargetScheduler {
 
     public BlockPos peekReadyTarget(long now) {
         if (this.preparedTarget != null) return this.preparedTarget;
-        if (this.newBarrierPrecedesWarmHead()) this.startReadyRound(now);
+        if (this.retryOrderNeedsRefresh(now)) this.startReadyRound(now);
         BlockPos next = this.warmRoundIterator == null ? null : this.warmRoundIterator.peek(this::isFreshWarmTarget);
         if (this.sortedTargets.hasNewHeldMaterial(next, this.warmArrivalRevision)) {
             this.captureWarmRound();
@@ -157,9 +160,11 @@ public final class PrintTargetScheduler {
 
     /** Known ready work does not need a cold source probe before its action can run. */
     public ScanCandidateIterable readyOrdinaryTargets(long now) {
+        this.visitedWarmTarget = null;
         this.sortedTargets.discardDelivery();
         this.promoteReadyMaterials(now);
-        if (this.newBarrierPrecedesWarmHead() || !this.hasReadyRoundTarget(now)) this.startReadyRound(now);
+        if (this.retryOrderNeedsRefresh(now) || !this.hasReadyRoundTarget(now)) this.startReadyRound(now);
+        this.lastDispatchTick = now;
         long snapshotGeneration = this.generation;
         long roundGeneration = this.readyRoundGeneration;
         return new ScanCandidateIterable() {
@@ -178,26 +183,31 @@ public final class PrintTargetScheduler {
                     }
                     @Override public BlockPos next() {
                         if (!this.hasNext()) throw new NoSuchElementException("ready print targets are exhausted");
+                        visitedWarmTarget = null;
                         if (preparedTarget != null) {
                             BlockPos pos = preparedTarget;
                             forgetPreparation(pos);
                             return pos;
                         }
-                        if (unclaimedWarmRound() && warmArrivalRevision == sortedTargets.arrivalRevision()) {
-                            return warmRoundIterator.next();
+                        if (!unclaimedWarmRound() || warmArrivalRevision != sortedTargets.arrivalRevision()) {
+                            BlockPos nextWarmTarget = warmHead();
+                            if (hasReadyRetry(now) && (nextWarmTarget == null
+                                    || sortedTargets.targetComparator().compare(readyRound.get(readyRoundIndex), nextWarmTarget) <= 0)) {
+                                BlockPos pos = readyRound.get(readyRoundIndex++);
+                                forgetPreparation(pos);
+                                return pos;
+                            }
                         }
-                        BlockPos nextWarmTarget = warmHead();
-                        if (hasReadyRetry(now) && (nextWarmTarget == null
-                                || sortedTargets.targetComparator().compare(readyRound.get(readyRoundIndex), nextWarmTarget) <= 0)) {
-                            BlockPos pos = readyRound.get(readyRoundIndex++);
-                            forgetPreparation(pos);
-                            return pos;
-                        }
-                        return warmRoundIterator.next();
+                        visitedWarmTarget = warmRoundIterator.next();
+                        return visitedWarmTarget;
                     }
                 };
             }
         };
+    }
+
+    private boolean retryOrderNeedsRefresh(long now) {
+        return this.refreshRetryOrder && now != this.lastDispatchTick || this.newBarrierPrecedesWarmHead();
     }
 
     private boolean newBarrierPrecedesWarmHead() {
@@ -208,6 +218,7 @@ public final class PrintTargetScheduler {
     }
 
     private void startReadyRound(long now) {
+        this.refreshRetryOrder = false;
         this.readyRound = new ArrayList<>(this.retryTargets.stream()
                 .filter(pos -> this.retryAfter.getOrDefault(pos, Long.MIN_VALUE) <= now).toList());
         if (this.readyRound.size() > 1) this.readyRound.sort(this.sortedTargets.targetComparator());
@@ -271,6 +282,8 @@ public final class PrintTargetScheduler {
         this.readyRoundKeys.clear();
         this.warmRound = null;
         this.warmRoundIterator = null;
+        this.visitedWarmTarget = null;
+        this.refreshRetryOrder = false;
         this.readyRoundGeneration++;
     }
 
@@ -290,7 +303,11 @@ public final class PrintTargetScheduler {
         this.retryTargets.add(retained);
         if (material == null) {
             this.orderedRetries.add(retained);
-            if (!this.readyRoundKeys.contains(retained.asLong())) this.sortedTargets.noteBarrier(retained);
+            // This round already visited the device in order. Only an unseen barrier can invalidate its tail.
+            if (!this.readyRoundKeys.contains(retained.asLong())) {
+                if (retained.equals(this.visitedWarmTarget)) this.refreshRetryOrder = true;
+                else this.sortedTargets.noteBarrier(retained);
+            }
         }
         else this.ordinaryRetries.add(retained);
         return true;

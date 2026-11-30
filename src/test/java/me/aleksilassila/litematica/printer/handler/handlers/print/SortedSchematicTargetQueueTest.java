@@ -209,6 +209,49 @@ class SortedSchematicTargetQueueTest {
         assertEquals(5, round.next().getX());
     }
 
+    @Test void alreadyVisitedDevicesCanWaitWhileTheSameRoundPlacesTheReadyTail() {
+        net.minecraft.SharedConstants.tryDetectVersion();
+        net.minecraft.server.Bootstrap.bootStrap();
+        var engine = new ScanEngine(() -> null, () -> null, new ScanCache());
+        var queue = new SortedSchematicTargetQueue(engine, () -> Items.STONE,
+                pos -> pos.getX() < 12 ? null : Items.STONE, () -> true, () -> null);
+        var scheduler = new PrintTargetScheduler(queue, () -> {});
+        for (int x = 0; x < 30; x++) queue.requeue(new BlockPos(x, 0, 0));
+
+        var round = scheduler.readyOrdinaryTargets(10L).iterator();
+        for (int x = 0; x < 30; x++) {
+            assertTrue(round.hasNext(), "A visited device ended the round before x=" + x);
+            var target = round.next();
+            assertEquals(x, target.getX());
+            scheduler.removeRetry(target);
+            if (x < 12) scheduler.deferUntil(target, 14L);
+            else scheduler.onResult(target, new PrintPlacementResult(true, false,
+                    PrintPlacementResult.TaskEvent.SUCCESS, 8), false);
+        }
+        assertFalse(round.hasNext());
+        assertFalse(scheduler.readyOrdinaryTargets(13L).iterator().hasNext());
+        var due = scheduler.readyOrdinaryTargets(14L).iterator();
+        for (int x = 0; x < 12; x++) assertEquals(x, due.next().getX());
+        assertFalse(due.hasNext());
+    }
+
+    @Test void aVisitedDeviceReadyNextTickRetainsPriorityOverTheUnfinishedTail() {
+        net.minecraft.SharedConstants.tryDetectVersion();
+        net.minecraft.server.Bootstrap.bootStrap();
+        var engine = new ScanEngine(() -> null, () -> null, new ScanCache());
+        var queue = new SortedSchematicTargetQueue(engine, () -> Items.STONE,
+                pos -> pos.getX() == 0 ? null : Items.STONE);
+        var scheduler = new PrintTargetScheduler(queue, () -> {});
+        for (int x = 0; x < 12; x++) queue.requeue(new BlockPos(x, 0, 0));
+        var current = scheduler.readyOrdinaryTargets(10L).iterator();
+        var device = current.next();
+        scheduler.deferUntil(device, 11L);
+        assertEquals(1, scheduler.peekReadyTarget(10L).getX());
+        assertEquals(1, current.next().getX());
+        assertEquals(device, scheduler.peekReadyTarget(11L));
+        assertEquals(device, scheduler.readyOrdinaryTargets(11L).iterator().next());
+    }
+
     @Test void aNewlyDeliveredHandPrecedesCarriedStockAndThePreviousGroup() {
         net.minecraft.SharedConstants.tryDetectVersion();
         net.minecraft.server.Bootstrap.bootStrap();

@@ -6,6 +6,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.server.Bootstrap;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.Items;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -18,11 +19,15 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class PrintTargetSchedulerTest {
+    @BeforeAll
+    static void bootstrap() {
+        SharedConstants.tryDetectVersion();
+        Bootstrap.bootStrap();
+    }
+
     @ParameterizedTest
     @ValueSource(booleans = {false, true})
     void anExpiredUnopenedWithdrawalCanBeDiscoveredAgainWithoutAnInventoryGain(boolean sorted) {
-        SharedConstants.tryDetectVersion();
-        Bootstrap.bootStrap();
         var targets = ordinaryTargets();
         targets.setSortedMode(sorted);
         BlockPos pos = new BlockPos(3, 1, 4);
@@ -94,8 +99,6 @@ class PrintTargetSchedulerTest {
     @ParameterizedTest
     @ValueSource(booleans = {false, true})
     void deliveredMaterialResumesItsTargetBeforeTheRestOfAnOpenRound(boolean sorted) {
-        SharedConstants.tryDetectVersion();
-        Bootstrap.bootStrap();
         var targets = ordinaryTargets();
         targets.setSortedMode(sorted);
         BlockPos first = BlockPos.ZERO, second = first.above();

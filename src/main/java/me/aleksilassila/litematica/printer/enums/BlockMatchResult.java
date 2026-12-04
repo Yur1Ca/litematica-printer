@@ -3,6 +3,7 @@ package me.aleksilassila.litematica.printer.enums;
 import me.aleksilassila.litematica.printer.printer.SchematicBlockContext;
 import me.aleksilassila.litematica.printer.utils.minecraft.BlockStateUtils;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.ComposterBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.level.block.state.properties.Property;
@@ -33,6 +34,10 @@ public enum BlockMatchResult {
     public static boolean matchesPlacement(BlockState required, BlockState actual) {
         if (required.equals(actual)) return true;
         if (!required.is(actual.getBlock())) return false;
+        if (required.is(Blocks.COMPOSTER)) {
+            // A full composter always matures from level seven to eight.
+            return required.getValue(ComposterBlock.LEVEL) == 7 && actual.getValue(ComposterBlock.LEVEL) == 8;
+        }
         if (required.is(Blocks.REPEATER)) {
             return required.setValue(BlockStateProperties.POWERED, actual.getValue(BlockStateProperties.POWERED))
                     .setValue(BlockStateProperties.LOCKED, actual.getValue(BlockStateProperties.LOCKED)).equals(actual);

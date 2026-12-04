@@ -25,6 +25,8 @@ import java.util.List;
  * 堆肥桶
  */
 public class ComposterGuide extends Guide {
+    private static final int HELD_USE_INTERVAL_TICKS = 4;
+
     public ComposterGuide(SchematicBlockContext context) {
         super(context);
     }
@@ -40,6 +42,8 @@ public class ComposterGuide extends Guide {
         int requiredLevel = getProperty(requiredState, ComposterBlock.LEVEL).orElse(0);
 
         if (currentLevel >= requiredLevel) return Result.PASS;
+        // At level 7 the server schedules the transition to level 8 itself.
+        if (currentLevel == 7) return Result.SKIP;
 
         // Resolve only when a composter needs filling. Components and whitelist tags can
         // change on reconnect/reload, so neither an early empty result nor old matches persist.
@@ -57,10 +61,11 @@ public class ComposterGuide extends Guide {
                 }
             }
             if (!whitelistItems.isEmpty()) {
-                return Result.success(new ClickAction().setItems(whitelistItems.toArray(Item[]::new)));
+                compostableItems = whitelistItems.toArray(Item[]::new);
             }
         }
-        return Result.success(new ClickAction().setItems(compostableItems));
+        return Result.success(new ClickAction().setItems(compostableItems)
+                .setCooldownTicksOverride(Math.min(HELD_USE_INTERVAL_TICKS, Configs.Placement.PLACE_COOLDOWN.getIntegerValue())));
     }
 
     private static Item[] getCompostableItems() {

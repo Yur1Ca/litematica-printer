@@ -90,6 +90,33 @@ class ComposterMaterialLifecycleTest {
         assertSame(Result.PASS, guide(0, 3).buildAction(BlockMatchResult.WRONG_STATE));
     }
 
+    @Test void feedingRetriesAtMostAsSlowlyAsHeldUse() throws Exception {
+        int savedCooldown = Configs.Placement.PLACE_COOLDOWN.getIntegerValue();
+        try {
+            Configs.Placement.PLACE_COOLDOWN.setIntegerValue(8);
+            assertEquals(4, guide(0, 7).buildAction(BlockMatchResult.WRONG_STATE).action().getCooldownTicksOverride());
+            Configs.Print.FILL_COMPOSTER_WHITELIST.setStrings(List.of("minecraft:wheat"));
+            assertEquals(4, guide(2, 8).buildAction(BlockMatchResult.WRONG_STATE).action().getCooldownTicksOverride());
+            Configs.Placement.PLACE_COOLDOWN.setIntegerValue(0);
+            assertEquals(0, guide(2, 8).buildAction(BlockMatchResult.WRONG_STATE).action().getCooldownTicksOverride());
+        } finally {
+            Configs.Placement.PLACE_COOLDOWN.setIntegerValue(savedCooldown);
+        }
+    }
+
+    @Test void fullComposterWaitsToMatureWithoutFeedingOrBreakingIt() throws Exception {
+        assertSame(Result.SKIP, guide(7, 8).buildAction(BlockMatchResult.WRONG_STATE));
+    }
+
+    @Test void maturedComposterSatisfiesACapturedLevelSeven() {
+        var empty = Blocks.COMPOSTER.defaultBlockState();
+        var full = empty.setValue(ComposterBlock.LEVEL, 7);
+        var mature = empty.setValue(ComposterBlock.LEVEL, 8);
+        assertTrue(BlockMatchResult.matchesPlacement(full, mature));
+        assertFalse(BlockMatchResult.matchesPlacement(mature, full), "Level eight is still pending");
+        assertFalse(BlockMatchResult.matchesPlacement(empty.setValue(ComposterBlock.LEVEL, 6), mature));
+    }
+
     //#if MC >= 260300
     //$$ @Test void incompleteComponentsPauseAndRecoverWithoutCachingPartialCandidates() throws Exception {
     //$$     var guide = guide(0, 3);

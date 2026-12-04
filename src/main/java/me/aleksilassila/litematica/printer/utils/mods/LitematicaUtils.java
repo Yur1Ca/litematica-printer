@@ -14,6 +14,7 @@ import fi.dy.masa.litematica.util.RayTraceUtils;
 import fi.dy.masa.litematica.world.SchematicWorldHandler;
 import me.aleksilassila.litematica.printer.config.Configs;
 import me.aleksilassila.litematica.printer.printer.PrinterBox;
+import me.aleksilassila.litematica.printer.utils.minecraft.BlockStateUtils;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -46,7 +47,15 @@ public class LitematicaUtils {
 
     @SuppressWarnings("deprecation")
     public static Vec3 usePrecisionPlacement(BlockPos pos, BlockState stateSchematic) {
-        if (Configs.Print.EASY_PLACE_PROTOCOL.getBooleanValue()) {
+        // A first bamboo placement yields a shoot, which has none of the stalk's properties.
+        if (Configs.Print.EASY_PLACE_PROTOCOL.getBooleanValue() && !BlockStateUtils.isBambooPlant(stateSchematic)) {
+            // Litematica's automatic singleplayer V3 route needs its integrated decoder enabled.
+            if (Minecraft.getInstance().getSingleplayerServer() != null
+                    && fi.dy.masa.litematica.config.Configs.Generic.EASY_PLACE_PROTOCOL.getOptionListValue() == EasyPlaceProtocol.AUTO
+                    && (!fi.dy.masa.litematica.config.Configs.Generic.EASY_PLACE_MODE.getBooleanValue()
+                    || !fi.dy.masa.litematica.config.Configs.Generic.EASY_PLACE_SP_HANDLING.getBooleanValue())) {
+                return null;
+            }
             EasyPlaceProtocol protocol = PlacementHandler.getEffectiveProtocolVersion();
             Vec3 hitPos = Vec3.atLowerCornerOf(pos);
             if (protocol == EasyPlaceProtocol.V3) {

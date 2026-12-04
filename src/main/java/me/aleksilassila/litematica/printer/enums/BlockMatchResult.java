@@ -33,6 +33,8 @@ public enum BlockMatchResult {
     /** Compare placement settings while allowing automatic world transitions. */
     public static boolean matchesPlacement(BlockState required, BlockState actual) {
         if (required.equals(actual)) return true;
+        // The first item plants a shoot. Stacking or natural growth changes its form and foliage.
+        if (BlockStateUtils.isBambooPlant(required)) return BlockStateUtils.isBambooPlant(actual);
         if (!required.is(actual.getBlock())) return false;
         if (required.is(Blocks.COMPOSTER)) {
             // A full composter always matures from level seven to eight.

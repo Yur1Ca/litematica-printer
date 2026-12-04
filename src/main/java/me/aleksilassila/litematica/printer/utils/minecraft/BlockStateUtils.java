@@ -61,6 +61,10 @@ public class BlockStateUtils extends BlockUtils {
         return statesEqualIgnoreProperties(state1, state2);
     }
 
+    public static boolean isBambooPlant(BlockState state) {
+        return state.is(Blocks.BAMBOO) || state.is(Blocks.BAMBOO_SAPLING);
+    }
+
     protected static boolean canBeClicked(Level world, BlockPos pos) {
         return getOutlineShape(world, pos) != Shapes.empty();
     }

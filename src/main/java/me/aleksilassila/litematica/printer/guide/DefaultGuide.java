@@ -7,6 +7,7 @@ import me.aleksilassila.litematica.printer.printer.SchematicBlockContext;
 import me.aleksilassila.litematica.printer.printer.action.Action;
 import me.aleksilassila.litematica.printer.utils.InteractionUtils;
 import net.minecraft.core.Direction;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.*;
 import net.minecraft.world.level.block.state.properties.AttachFace;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
@@ -27,6 +28,10 @@ public class DefaultGuide extends Guide {
     @Override
     protected Result onBuildActionMissingBlock(BlockMatchResult state) {
         Action action = new Action();
+        if (isBambooPlant(requiredState)) {
+            if (!currentState.getFluidState().isEmpty()) return Result.SKIP;
+            return Result.success(action.setItem(Items.BAMBOO).setSides(Direction.DOWN).setRequiresSupport());
+        }
         if (requiredBlock instanceof ShulkerBoxBlock) {
             action.setRequiredStackPredicate(stack -> stack.getItem() == requiredBlock.asItem()
                     && fi.dy.masa.malilib.util.InventoryUtils.getStoredItems(stack, -1).stream().allMatch(net.minecraft.world.item.ItemStack::isEmpty));

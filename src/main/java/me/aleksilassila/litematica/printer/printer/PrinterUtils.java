@@ -2,6 +2,12 @@ package me.aleksilassila.litematica.printer.printer;
 
 import me.aleksilassila.litematica.printer.utils.minecraft.DirectionUtils;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.item.BlockItem;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.context.BlockPlaceContext;
+import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.level.block.SlabBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.SlabType;
@@ -14,6 +20,7 @@ import net.minecraft.world.phys.shapes.VoxelShape;
 import net.minecraft.world.phys.shapes.Shapes;
 import net.minecraft.world.level.Level;
 import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 
 import java.util.HashMap;
 import java.util.Map;
@@ -36,6 +43,21 @@ public class PrinterUtils {
 
     public static boolean canBeClicked(ClientLevel world, BlockPos pos) {
         return getOutlineShape(world, pos) != Shapes.empty();
+    }
+
+    /** Resolve the same face-center click, look and sneak state as the outgoing placement. */
+    public static @Nullable BlockPlaceContext placementInTargetCell(ClientLevel level, LocalPlayer player, BlockPos target,
+            BlockPos clicked, Direction face, ItemStack material, BlockItem item, @Nullable PlayerLook look, boolean useShift) {
+        var hit = new BlockHitResult(Vec3.atCenterOf(clicked).relative(face, 0.5D), face, clicked, false);
+        var context = new BlockPlaceContext(level, player, InteractionHand.MAIN_HAND, material, hit) {
+            @Override public Direction getHorizontalDirection() {
+                return look == null ? super.getHorizontalDirection() : Direction.fromYRot(look.yaw);
+            }
+            @Override public boolean isSecondaryUseActive() { return useShift; }
+        };
+        if (!context.canPlace()) return null;
+        var placement = item.updatePlacementContext(context);
+        return placement != null && placement.getClickedPos().equals(target) ? placement : null;
     }
 
     public static VoxelShape getOutlineShape(ClientLevel world, BlockPos pos) {

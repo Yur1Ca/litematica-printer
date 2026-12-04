@@ -8,8 +8,10 @@ import me.aleksilassila.litematica.printer.printer.SchematicBlockContext;
 import me.aleksilassila.litematica.printer.printer.action.Action;
 import me.aleksilassila.litematica.printer.utils.minecraft.BlockUtils;
 import me.aleksilassila.litematica.printer.utils.minecraft.IdentifierUtils;
+import net.minecraft.core.Direction;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.item.Item;
+import net.minecraft.world.level.block.BaseCoralPlantTypeBlock;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 
 import java.util.ArrayList;
@@ -34,6 +36,9 @@ public class CoralGuide extends Guide {
 
     @Override
     protected Result onBuildActionMissingBlock(BlockMatchResult state) {
+        // Wet targets bypass the common survival check. A fan would fall back to another face.
+        if (requiredBlock instanceof BaseCoralPlantTypeBlock && isWaterBlock(requiredState)
+                && !requiredState.canSurvive(level, blockPos)) return Result.SKIP;
         List<Item> items = new ArrayList<>();
         items.add(requiredBlock.asItem());
 
@@ -48,8 +53,11 @@ public class CoralGuide extends Guide {
         action.setItems(items.toArray(new Item[0]));
 
         if (!blockId.getPath().contains("_block")) {
-            getProperty(requiredState, BlockStateProperties.HORIZONTAL_FACING)
-                    .ifPresent(facing -> action.setSides(facing.getOpposite()));
+            if (requiredState.hasProperty(BlockStateProperties.HORIZONTAL_FACING)) {
+                action.setSides(requiredState.getValue(BlockStateProperties.HORIZONTAL_FACING).getOpposite());
+            } else if (requiredBlock instanceof BaseCoralPlantTypeBlock) {
+                action.setSides(Direction.DOWN);
+            }
             action.setRequiresSupport();
         }
 

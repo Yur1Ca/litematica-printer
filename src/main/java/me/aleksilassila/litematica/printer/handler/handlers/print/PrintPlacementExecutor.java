@@ -90,8 +90,8 @@ public final class PrintPlacementExecutor {
         this.materialRequests = materialRequests;
     }
 
-    public void guardUnopenedPrint(Item[] materials, BooleanSupplier stillReachable) {
-        this.materialRequests.guardUnopenedPrint(materials, stillReachable);
+    public boolean guardUnopenedPrint(Item[] materials, BooleanSupplier stillReachable) {
+        return this.materialRequests.guardUnopenedPrint(materials, stillReachable);
     }
 
     public PrintPlacementResult execute(SchematicBlockContext context, Action action, @Nullable PrintTaskAction taskAction) {

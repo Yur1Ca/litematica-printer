@@ -34,6 +34,8 @@ import me.aleksilassila.litematica.printer.runtime.RuntimeAccess;
 import me.aleksilassila.litematica.printer.utils.*;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.item.Item;
+import net.minecraft.world.entity.player.Inventory;
+import net.minecraft.world.item.Items;
 import net.minecraft.core.Direction;
 import net.minecraft.world.level.block.piston.PistonBaseBlock;
 import net.minecraft.world.level.block.state.BlockState;
@@ -47,6 +49,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Predicate;
+import java.util.function.Supplier;
 import org.jetbrains.annotations.Nullable;
 
 public class PrintHandler extends FeatureModuleBase {
@@ -64,6 +67,7 @@ public class PrintHandler extends FeatureModuleBase {
     private final PrintTargetScheduler targets;
     private final PrintPlacementExecutor placementExecutor;
     private final InventorySwitchGuard inventorySwitchGuard;
+    private final Supplier<Set<Item>> takePrintSpaceWaits;
     private final FallingPlacementTracker fallingPlacements = new FallingPlacementTracker();
     private long reserveCheckTick = Long.MIN_VALUE;
     private Item checkedHand, reservedHand;
@@ -85,10 +89,12 @@ public class PrintHandler extends FeatureModuleBase {
     private List<String> printSkipListCache = List.of();
     private String[] printSkipFilters = new String[0];
     private int observedActionConfigHash = Integer.MIN_VALUE;
+    private long emptyMaterialSlots;
 
     public PrintHandler(PrinterRuntime runtime) {
         super(runtime, NAME, PrintModeType.PRINTER, Configs.Core.PRINT, Configs.Print.PRINT_SELECTION_TYPE, true);
         this.inventorySwitchGuard = runtime.inventorySwitchGuard();
+        this.takePrintSpaceWaits = runtime::takePrintSpaceWaits;
         this.printTasks = new PrintWorkflowScheduler(runtime::currentTick, runtime.strippableBlocks(),
                 pos -> this.scanEngine.reoffer(this.getPreviewScanOwner(), pos));
         this.targets = new PrintTargetScheduler(new SortedSchematicTargetQueue(this.scanEngine,
@@ -272,10 +278,11 @@ public class PrintHandler extends FeatureModuleBase {
         var window = this.updateMovement();
         Item requested = this.targets.ordinarySupplyRequest();
         if (requested != null) {
-            var local = this.localMovingDemand(requested, window);
-            if (local != null) {
+            var local = this.localMovingDemand(requested, window, false);
+            if (local != null && local.completeSupplyForecast()) {
                 var carried = this.carriedBatchMaterials();
-                return local.supplies().stream().filter(item -> !carried.contains(item)).limit(24).toList();
+                // The opened box limits the batch after matching its own slots.
+                return local.supplies().stream().filter(item -> !isOrderedRedstoneSupply(item) && !carried.contains(item)).toList();
             }
         }
         return this.targets.upcomingOrdinaryMaterials((pos, item) -> this.isInSelectionRange(pos)
@@ -283,43 +290,63 @@ public class PrintHandler extends FeatureModuleBase {
                 && !this.shouldSkipRequiredState(this.litematica.schematicWorld().getBlockState(pos)));
     }
 
-    /** Synchronous provider admission, before the scheduler receives the withdrawal's result. */
-    public boolean isExecutingOrdinaryMaterial(Item item) {
-        return this.executingOrdinaryMaterial(item) && MovingPrintWindow.of(this.player) != null;
+    /** Additional stock for an owned print menu. It does not change target order or start a request. */
+    public List<Item> additionalMaterialsInOpenBox() {
+        return this.additionalMaterialsInOpenBox(false);
+    }
+
+    public List<Item> additionalMaterialsInOpenBox(boolean reclaimingSpace) {
+        Item requested = this.targets.activeOrdinarySupplyRequest();
+        if (requested == null) return List.of();
+        var demand = this.localMovingDemand(requested, MovingPrintWindow.of(this.player), true);
+        if (demand == null || reclaimingSpace && demand.hasGuidedPlacement()) return List.of();
+        var carried = this.carriedBatchMaterials();
+        return demand.supplies().stream().filter(item -> !carried.contains(item)
+                && (demand.completeSupplyForecast() || !isOrderedRedstoneSupply(item))).toList();
+    }
+
+    /** The current placement can use its own box even when it must keep construction order. */
+    public boolean isExecutingPlacementMaterial(Item item) {
+        if (item == null || !this.executingDirectPlacement()) return false;
+        Item[] required = this.action.getRequiredItems(this.ctx.requiredState.getBlock());
+        return required != null && required.length == 1 && required[0] == item;
     }
 
     public boolean isExecutingPlacement() { return this.executingPlacement; }
 
-    private boolean executingOrdinaryMaterial(Item item) {
-        return this.executingPlacement && item != null && this.printTaskAction == null && this.action != null
-                && this.action.getClass() == Action.class && this.ctx != null && this.ctx.currentState.isAir()
-                && Configs.Print.PRINT_SORT_TARGETS.getBooleanValue() && this.batchMaterial(this.ctx.blockPos) == item;
+    private boolean executingDirectPlacement() {
+        return this.executingPlacement && this.printTaskAction == null && this.action != null
+                && this.action.getClass() == Action.class && this.ctx != null && this.ctx.currentState.isAir();
     }
 
     /** Null retains normal recent-use protection when the entire nearby demand cannot be established. */
     public @Nullable Set<Item> movingReturnDemand(Item requested) {
-        var demand = this.localMovingDemand(requested, MovingPrintWindow.of(this.player));
+        var demand = this.localMovingDemand(requested, MovingPrintWindow.of(this.player), false);
         return demand == null ? null : demand.protectedItems();
     }
 
-    private @Nullable MovingPrintWindow.Demand localMovingDemand(Item requested, MovingPrintWindow window) {
+    private @Nullable MovingPrintWindow.Demand localMovingDemand(Item requested, MovingPrintWindow window, boolean includePartialSupplies) {
         if (window == null || requested == null || this.player == null || this.mc.player != this.player || this.level == null
                 || this.mc.level != this.level || !Configs.Print.PRINT_SORT_TARGETS.getBooleanValue()
                 || !Configs.Core.WORK_SWITCH.getBooleanValue() || !ConfigUtils.isPrintMode()) return null;
-        boolean executing = this.executingOrdinaryMaterial(requested);
-        var origin = executing ? this.ctx.blockPos : this.targets.ordinaryWithdrawalFor(requested);
-        if (origin == null || !executing && this.batchMaterial(origin) != requested
-                || !this.canReachIterationPosition(origin) || !this.isInSelectionRange(origin)) return null;
+        var origin = this.isExecutingPlacementMaterial(requested) ? this.ctx.blockPos : this.targets.withdrawalFor(requested);
+        if (origin == null || !this.canReachIterationPosition(origin) || !this.isInSelectionRange(origin)) return null;
         var schematic = this.litematica.schematicWorld();
         PrinterBox bounds = window.protectionBounds();
         if (bounds == null || !bounds.contains(origin) || schematic == null) return null;
+        var live = this.level.getBlockState(origin);
+        var goal = schematic.getBlockState(origin);
+        // An initial redstone placement can need room even though its order prevents material batching.
+        if (this.batchMaterial(origin, live, goal) != requested && !(live.isAir() && isOrderedRedstoneSupply(requested)
+                && goal.getBlock().asItem() == requested && !this.shouldSkipRequiredState(goal))) return null;
         var boxes = this.getScanSourceBoxes(bounds);
         if (boxes.stream().noneMatch(box -> box.contains(origin))) return null;
         long tick = this.level.getGameTime();
         var cache = this.localDemand;
         if (cache != null && cache.tick == tick && cache.schematic == schematic && cache.requested == requested
-                && cache.origin.equals(origin) && cache.window.equals(window) && cache.boxes.equals(boxes)) return cache.value;
-        var demand = window.localDemand(boxes, requested, origin.getY(), box -> {
+                && cache.origin.equals(origin) && cache.window.equals(window) && cache.boxes.equals(boxes)
+                && (!includePartialSupplies || cache.value != MovingPrintWindow.Demand.STOPPED_AT_UNKNOWN)) return cache.value;
+        var demand = window.localDemand(boxes, requested, origin.getY(), includePartialSupplies, box -> {
             for (int x = box.minX >> 4; x <= box.maxX >> 4; x++) {
                 for (int z = box.minZ >> 4; z <= box.maxZ >> 4; z++) {
                     var chunk = schematic.getChunk(x, z);
@@ -331,10 +358,22 @@ public class PrintHandler extends FeatureModuleBase {
             var required = schematic.getBlockState(pos);
             if (required.isAir() || this.shouldSkipRequiredState(required)) return net.minecraft.world.item.Items.AIR;
             var current = this.level.getBlockState(pos);
-            return BlockMatchResult.matchesPlacement(required, current) ? net.minecraft.world.item.Items.AIR : this.batchMaterial(pos, current, required);
-        }, this.hudStats::isPrintPlacementPending);
+            if (BlockMatchResult.matchesPlacement(required, current)) return Items.AIR;
+            Item material = this.batchMaterial(pos, current, required);
+            if (material != null) return material;
+            // These guides consume their block's item, even when their placement order matters.
+            Item orderedMaterial = required.getBlock().asItem();
+            if (isOrderedRedstoneSupply(orderedMaterial)) return orderedMaterial;
+            return current.isAir() ? PrintPlanner.guideStock(required) : null;
+        }, pos -> this.hudStats.isPrintPlacementPending(pos) || !this.level.getBlockState(pos).isAir());
         this.localDemand = new LocalDemandCache(tick, schematic, window, requested, origin, boxes, demand);
         return demand;
+    }
+
+    public static boolean isOrderedRedstoneSupply(Item item) {
+        return item == Items.REDSTONE || item == Items.REDSTONE_TORCH || item == Items.REPEATER
+                || item == Items.COMPARATOR || item == Items.OBSERVER || item == Items.PISTON
+                || item == Items.STICKY_PISTON || item == Items.LEVER || item == Items.REDSTONE_LAMP;
     }
 
     private MovingPrintWindow updateMovement() {
@@ -357,6 +396,22 @@ public class PrintHandler extends FeatureModuleBase {
 
     @Override
     protected void preprocess() {
+        long emptySlots = this.inventoryAvailability.emptyMaterialSlots();
+        long freedSlots = emptySlots & ~this.emptyMaterialSlots;
+        this.emptyMaterialSlots = emptySlots;
+        if (freedSlots != 0) {
+            // A free main inventory or hotbar slot can unblock a carried-box withdrawal.
+            boolean boxSpace = (freedSlots & ((1L << Inventory.INVENTORY_SIZE) - 1L)) != 0;
+            Set<Item> waiting = boxSpace ? this.takePrintSpaceWaits.get() : Set.of();
+            Predicate<Item[]> boxed = waiting.isEmpty() ? null : items -> {
+                if (items != null) {
+                    for (Item item : items) if (waiting.contains(item)) return true;
+                }
+                return false;
+            };
+            this.targets.wakeForInventorySpace(boxed);
+            if (boxed != null) this.printTasks.wakeMaterials(boxed);
+        }
         if (this.targets.hasPendingHandSwitch()) {
             this.targets.resumeHandSwitch(this.level.getGameTime(), this.inventorySwitchGuard::matchesCurrentHand);
         }
@@ -390,6 +445,7 @@ public class PrintHandler extends FeatureModuleBase {
         this.placementExecutor.clearMaterialHistory();
         this.targets.clear();
         this.observedActionConfigHash = Integer.MIN_VALUE;
+        this.emptyMaterialSlots = 0L;
     }
 
     @Override
@@ -581,6 +637,11 @@ public class PrintHandler extends FeatureModuleBase {
         }
     }
 
+    @Override
+    protected void onIterationOutsideReach(BlockPos pos) {
+        this.targets.retainOutsideReach(pos);
+    }
+
     private void updatePrintSkipCache() {
         List<String> skipList = Configs.Print.PRINT_SKIP_LIST.getStrings();
         if (skipList.equals(this.printSkipListCache)) {
@@ -639,15 +700,20 @@ public class PrintHandler extends FeatureModuleBase {
                 this.targets.waitForHandSwitch(blockPos, this.level.getGameTime(), this.inventorySwitchGuard.receipt());
             } else if (result.taskEvent() == PrintPlacementResult.TaskEvent.MATERIAL_UNAVAILABLE) {
                 Item[] materials = this.action.getRequiredItems(this.ctx.requiredState.getBlock());
-                this.targets.waitForMaterial(blockPos, this.level.getGameTime(), result.skipIteration(), materials);
-                if (result.skipIteration()) {
+                boolean noItems = materials == null || materials.length == 0;
+                if (this.action.getRequiredStackPredicate() == null && (noItems || materials.length == 1 && materials[0] == Items.AIR)) {
+                    this.targets.waitForEmptyHand(blockPos, this.level.getGameTime());
+                } else {
                     BlockPos origin = blockPos.immutable();
-                    this.placementExecutor.guardUnopenedPrint(materials, () -> {
+                    boolean queuedWithoutLease = !noItems && this.placementExecutor.guardUnopenedPrint(materials, () -> {
                         if (this.canReachIterationPosition(origin) && this.isInSelectionRange(origin)) return true;
                         this.targets.releaseUnopenedWithdrawal(origin);
                         return false;
                     });
+                    this.targets.waitForMaterial(blockPos, this.level.getGameTime(), result.skipIteration(), materials, queuedWithoutLease);
                 }
+            } else if (result.taskEvent() == PrintPlacementResult.TaskEvent.WITHDRAWAL_DEFERRED) {
+                this.targets.deferUntil(blockPos, this.level.getGameTime() + 1L);
             } else if (result.taskEvent() == PrintPlacementResult.TaskEvent.WORLD_BLOCKED) {
                 this.targets.deferUntil(blockPos, this.level.getGameTime() + 4L);
             }
@@ -670,7 +736,7 @@ public class PrintHandler extends FeatureModuleBase {
         switch (result.taskEvent()) {
             case SUCCESS -> this.printTasks.onActionSuccess(taskAction, this.ctx, this.action);
             case QUEUED -> this.printTasks.onActionQueued(taskAction, this.ctx, this.action);
-            case DEFERRED, HAND_SWITCHED -> this.printTasks.onActionDeferred(this.ctx);
+            case DEFERRED, HAND_SWITCHED, WITHDRAWAL_DEFERRED -> this.printTasks.onActionDeferred(this.ctx);
             case CANCELLED -> this.printTasks.onActionCancelled(taskAction, this.ctx, this.action);
             case MATERIAL_UNAVAILABLE -> this.printTasks.onMaterialUnavailable(this.ctx, result.skipIteration(),
                     this.action.getRequiredItems(this.ctx.requiredState.getBlock()));

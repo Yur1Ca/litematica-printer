@@ -36,6 +36,7 @@ public final class InventoryAvailabilityTracker implements RuntimeComponent {
     private volatile Set<Item> availableItemsSnapshot = Collections.emptySet();
     private boolean initialized;
     private boolean availabilityTracking;
+    private long emptyMaterialSlots;
     private long gainRevision;
     private volatile long availabilityRevision;
 
@@ -57,10 +58,12 @@ public final class InventoryAvailabilityTracker implements RuntimeComponent {
             this.availableItems.clear();
         }
         int size = player.getInventory().getContainerSize();
+        long emptySlots = 0L;
         for (int slot = 0; slot < size; slot++) {
             ItemStack stack = player.getInventory().getItem(slot);
             if (me.aleksilassila.litematica.printer.utils.InventoryUtils.isMaterialSlot(slot)) {
-                if (!stack.isEmpty()) this.currentCounts.merge(stack.getItem(), stack.getCount(), Integer::sum);
+                if (stack.isEmpty()) emptySlots |= 1L << slot;
+                else this.currentCounts.merge(stack.getItem(), stack.getCount(), Integer::sum);
                 var contents = quickShulker && stack.getCount() == 1 ? stack.get(DataComponents.CONTAINER) : null;
                 if (contents != null && !isShulkerBox(stack.getItem())) contents = null;
                 if (this.carriedBoxes[slot] != contents) {
@@ -78,6 +81,7 @@ public final class InventoryAvailabilityTracker implements RuntimeComponent {
                 }
             }
         }
+        this.emptyMaterialSlots = emptySlots;
         if (trackAvailability) {
             // An accepted request can be in flight before its items appear in the inventory.
             this.availableItems.addAll(RuntimeAccess.get().materialRequests().activeItems());
@@ -177,6 +181,10 @@ public final class InventoryAvailabilityTracker implements RuntimeComponent {
         return this.gainRevision;
     }
 
+    public long emptyMaterialSlots() {
+        return this.emptyMaterialSlots;
+    }
+
     /** Include every gain since this module last ran, even across skipped ticks. */
     public boolean gainedSince(Item[] alternatives, long revision) {
         if (alternatives == null || alternatives.length == 0) return this.gainRevision > revision;
@@ -205,6 +213,7 @@ public final class InventoryAvailabilityTracker implements RuntimeComponent {
         this.availableItemsSnapshot = Collections.emptySet();
         this.initialized = false;
         this.availabilityTracking = false;
+        this.emptyMaterialSlots = 0L;
         this.gainRevision++;
         this.availabilityRevision++;
     }

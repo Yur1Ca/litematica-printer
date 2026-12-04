@@ -3,6 +3,7 @@ package me.aleksilassila.litematica.printer.integration.quickshulker;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.List;
 import me.aleksilassila.litematica.printer.config.Configs;
 import me.aleksilassila.litematica.printer.core.action.ResourceLease;
 import me.aleksilassila.litematica.printer.core.runtime.RuntimeEventBus;
@@ -71,6 +72,111 @@ class OrderedStorageWorkOffTest {
             assertEquals(2, f.tracked().size());
             assertTrue(f.storage.tracksStack(11, new ItemStack(Items.PISTON)));
             assertTrue(f.storage.tracksStack(2, new ItemStack(Items.REDSTONE_TORCH)));
+        }
+    }
+
+    @ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource({"false,false", "true,false", "false,true"})
+    void stoppingDuringPredictedPlayerSwapsUsesTheOrderedInventorySnapshot(boolean gainedItems,
+                                                                          boolean manualInput) throws Exception {
+        try (var f = new Fixture()) {
+            var menu = f.player.inventoryMenu;
+            f.player.inventory.setItem(11, new ItemStack(Items.GRAVEL, 8));
+            int main = menu.findSlot(f.player.inventory, 11).orElseThrow();
+            List<ItemStack> intermediateInventory = null;
+            for (int i = 0; i < 2; i++) {
+                var previousSource = f.player.inventory.getItem(11).copy();
+                var previousHand = f.player.inventory.getItem(2).copy();
+                menu.clicked(main, 2, ContainerInput.SWAP, f.player);
+                f.adapter.onPrinterInventorySwap(11, previousSource, 2, previousHand);
+                if (i == 0) intermediateInventory = menu.slots.stream().map(slot -> slot.getItem().copy()).toList();
+            }
+            f.player.inventory.getItem(2).shrink(1);
+            var finalInventory = new ArrayList<>(menu.slots.stream().map(slot -> slot.getItem().copy()).toList());
+            if (gainedItems) finalInventory.get(menu.findSlot(f.player.inventory, 2).orElseThrow()).grow(2);
+
+            f.stopWork();
+            f.reply(menu, menu.getStateId() + 1, intermediateInventory, ItemStack.EMPTY);
+            assertEquals(1, f.tracked().size(), "An in-flight snapshot must not discard the loan in its final predicted slot");
+            assertEquals(2, f.connection.packets.size());
+            assertEquals(-1, f.click(0).slotNum(), "Request window 0 without mutating a slot");
+            assertEquals(ServerboundClientCommandPacket.Action.REQUEST_STATS,
+                    assertInstanceOf(ServerboundClientCommandPacket.class, f.connection.packets.get(1)).getAction());
+            f.reply(menu, menu.getStateId() + 1, finalInventory, ItemStack.EMPTY);
+            f.tick(2);
+            assertEquals(2, f.connection.packets.size(), "Still waiting for the marker after the final snapshot");
+            var connection = f.client.getConnection().getConnection();
+            if (manualInput) InventoryRecoveryFence.invalidate(connection);
+            InventoryRecoveryFence.received(connection);
+            f.adapter.onInventorySynchronized();
+
+            if (gainedItems || manualInput) {
+                f.tick(5);
+                assertEquals(2, f.connection.packets.size(), "An uncertain loan must not open a box");
+                assertEquals(gainedItems ? 33 : 31, f.player.inventory.getItem(2).getCount());
+            } else {
+                f.awaitOpen(2);
+                assertEquals(10, f.click(2).slotNum());
+                f.acceptReturnMenu();
+                f.confirmSwap(4, 2);
+                assertEquals(31, f.opened.getSlot(4).getItem().getCount());
+                assertTrue(f.player.inventory.getItem(2).isEmpty());
+                assertTrue(ItemStack.matches(new ItemStack(Items.GRAVEL, 8), f.player.inventory.getItem(11)));
+            }
+        }
+    }
+
+    @ParameterizedTest @ValueSource(booleans = {false, true})
+    void cancellingTwoPressureSwapsKeepsAllFourLoans(boolean stagedBeforeStop) throws Exception {
+        try (var f = new Fixture()) {
+            var withdrawal = f.startTwoLoanPressureBatch();
+            if (stagedBeforeStop) f.applyBatchSwaps(withdrawal, 0);
+            f.stopWork();
+            if (!stagedBeforeStop) f.applyBatchSwaps(withdrawal, 0);
+            assertEquals(10, f.player.inventory.getItem(2).getCount());
+            assertEquals(8, f.player.inventory.getItem(3).getCount());
+            assertTrue(f.storage.returnsAfterStop());
+            assertEquals(4, f.tracked().size(), "Do not forget loans while the acknowledged staging swaps are still reversible");
+
+            int firstStage = f.connection.packets.size();
+            f.acknowledgeBatch(withdrawal);
+            f.applyBatchSwaps(withdrawal, firstStage);
+            f.acknowledgeBatch(withdrawal);
+            assertTrue(f.player.closed);
+            assertTrue(f.storage.returnsAfterStop());
+            assertEquals(4, f.tracked().size());
+            assertTrue(ItemStack.matches(new ItemStack(Items.PISTON, 32), f.player.inventory.getItem(2)));
+            assertTrue(ItemStack.matches(new ItemStack(Items.REDSTONE_TORCH, 16), f.player.inventory.getItem(3)));
+            assertTrue(ItemStack.matches(new ItemStack(Items.RED_WOOL, 10), f.player.inventory.getItem(14)));
+            assertTrue(ItemStack.matches(new ItemStack(Items.YELLOW_WOOL, 8), f.player.inventory.getItem(15)));
+            assertEquals(64, withdrawal.getSlot(0).getItem().getCount(), "Do not send the draw after stopping");
+        }
+    }
+
+    @Test void stoppingWithReturnsInFlightKeepsTheLoansParkedByThePreviousReceipt() throws Exception {
+        try (var f = new Fixture()) {
+            var withdrawal = f.startTwoLoanPressureBatch();
+            int returnStage = f.connection.packets.size();
+            f.applyBatchSwaps(withdrawal, 0);
+            f.acknowledgeBatch(withdrawal);
+            assertEquals(returnStage + 3, f.connection.packets.size(), "Two original-slot returns and their marker are in flight");
+            assertEquals(10, f.player.inventory.getItem(2).getCount());
+            assertEquals(8, f.player.inventory.getItem(3).getCount());
+
+            f.stopWork();
+            assertTrue(f.storage.returnsAfterStop());
+            assertEquals(4, f.tracked().size(), "The client still shows the previous accepted inventory stage");
+            f.applyBatchSwaps(withdrawal, returnStage);
+            f.acknowledgeBatch(withdrawal);
+
+            assertTrue(f.player.closed);
+            assertTrue(f.storage.returnsAfterStop());
+            assertEquals(2, f.tracked().size());
+            assertTrue(f.storage.tracksStack(14, new ItemStack(Items.PISTON, 32)));
+            assertTrue(f.storage.tracksStack(15, new ItemStack(Items.REDSTONE_TORCH, 16)));
+            assertEquals(10, withdrawal.getSlot(4).getItem().getCount());
+            assertEquals(8, withdrawal.getSlot(5).getItem().getCount());
+            assertEquals(64, withdrawal.getSlot(0).getItem().getCount());
         }
     }
 
@@ -367,7 +473,7 @@ class OrderedStorageWorkOffTest {
 
     private static final class Fixture extends OrderedStorageMenuReuseTest.Fixture {
         Fixture() throws Exception {
-            var listener = allocate(ShulkerOpenRecoveryLifecycleTest.FenceConnection.class);
+            var listener = allocate(PrintShulkerBatchTest.Listener.class);
             listener.packets = connection.packets;
             listener.transport = allocate(net.minecraft.network.Connection.class);
             listener.onSend = packet -> {
@@ -394,6 +500,69 @@ class OrderedStorageWorkOffTest {
             Configs.Core.WORK_SWITCH.setBooleanValue(false);
             // In-game the config listener broadcasts this to both the adapter and its coordinator.
             if (runtime.epoch().equals(previous)) runtime.reset("work_switch_off");
+        }
+
+        void moveLoanToMain(int hotbar, int main) {
+            var menu = player.inventoryMenu;
+            menu.clicked(menu.findSlot(player.inventory, main).orElseThrow(), hotbar, ContainerInput.SWAP, player);
+            storage.moveTrackedItem(hotbar, main);
+        }
+
+        ShulkerBoxMenu startTwoLoanPressureBatch() throws Exception {
+            var contents = new ArrayList<>(Collections.nCopies(27, ItemStack.EMPTY));
+            contents.set(18, new ItemStack(Items.REDSTONE_TORCH, 16));
+            borrow(contents, 18, 12, 3);
+
+            contents.set(18, ItemStack.EMPTY);
+            contents.set(0, new ItemStack(Items.STONE, 64));
+            contents.set(4, new ItemStack(Items.RED_WOOL, 10));
+            contents.set(5, new ItemStack(Items.YELLOW_WOOL, 8));
+            borrow(contents, 4, 11, 4);
+            moveLoanToMain(4, 14);
+            contents.set(4, ItemStack.EMPTY);
+            borrow(contents, 5, 11, 5);
+            moveLoanToMain(5, 15);
+            contents.set(5, ItemStack.EMPTY);
+            for (int slot = 0; slot < 36; slot++) {
+                if (player.inventory.getItem(slot).isEmpty()) player.inventory.setItem(slot, new ItemStack(Items.DIAMOND_PICKAXE));
+            }
+
+            var requests = (QuickShulkerRequestController) get(adapter, QuickShulkerAdapter.class, "requests");
+            var session = (QuickShulkerContainerSession) get(requests, QuickShulkerRequestController.class, "containerSession");
+            int boxSlot = 11;
+            var menu = new ShulkerBoxMenu(81, player.inventory);
+            for (int i = 0; i < contents.size(); i++) menu.getSlot(i).set(contents.get(i).copy());
+            player.containerMenu = menu;
+            session.begin(player.inventory.getItem(boxSlot), true);
+            session.opened(menu.containerId, MenuType.SHULKER_BOX);
+            assertTrue(session.confirm(menu.containerId, menu.slots.stream().map(slot -> slot.getItem().copy()).toList(), ItemStack.EMPTY));
+            session.bindOwnedMenu(client);
+            int hand = menu.findSlot(player.inventory, 2).orElseThrow();
+            int spare = menu.findSlot(player.inventory, 3).orElseThrow();
+            var returns = tracked().stream().filter(entry -> entry.playerInventorySlot >= 9).toList();
+            var batch = PrintShulkerBatch.start(client, menu, List.of(), 0, 0, hand, 0, boxSlot, -1, true,
+                    () -> returns, () -> List.of(hand, spare));
+            assertNotNull(batch);
+            assertEquals(3, connection.packets.size(), "Only two staging swaps and their receipt marker were submitted");
+            set(requests, QuickShulkerRequestController.class, "printBatch", batch);
+            set(requests, QuickShulkerRequestController.class, "isOpenHandler", true);
+            set(requests, QuickShulkerRequestController.class, "shulkerInventoryMenuSlot", boxSlot);
+            return menu;
+        }
+
+        void applyBatchSwaps(ShulkerBoxMenu menu, int start) {
+            for (var packet : connection.packets.subList(start, connection.packets.size())) {
+                if (packet instanceof net.minecraft.network.protocol.game.ServerboundContainerClickPacket click) {
+                    assertEquals(ContainerInput.SWAP, click.containerInput());
+                    menu.clicked(click.slotNum(), click.buttonNum(), click.containerInput(), player);
+                }
+            }
+        }
+
+        void acknowledgeBatch(ShulkerBoxMenu menu) {
+            reply(menu, menu.getStateId() + 1, menu.slots.stream().map(slot -> slot.getItem().copy()).toList(), ItemStack.EMPTY);
+            InventoryRecoveryFence.received(client.getConnection().getConnection());
+            adapter.onInventorySynchronized();
         }
 
         ShulkerBoxMenu startWithdrawal(int boxSlot, boolean clearingHotbar) throws Exception {

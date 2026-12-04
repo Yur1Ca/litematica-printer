@@ -10,6 +10,8 @@ import net.minecraft.world.item.ItemStack;
 
 /** Sends a click without predicting it locally, so changed slots are returned by the server. */
 public final class QuickShulkerClicks {
+    private static final int FULL_SYNC_STATE_ID = -1;
+
     private QuickShulkerClicks() { }
 
     public static void send(AbstractContainerMenu menu, int slot, int button, ContainerInput type) {
@@ -19,12 +21,12 @@ public final class QuickShulkerClicks {
     public static void requestFullSync(AbstractContainerMenu menu) {
         // Slot -1 PICKUP is a vanilla no-op (unlike -999, which drops the cursor).
         // Revisions are 0..32767. A mismatch forces a full authoritative snapshot.
-        send(menu, -1, -1, 0, ContainerInput.PICKUP);
+        send(menu, FULL_SYNC_STATE_ID, -1, 0, ContainerInput.PICKUP);
     }
 
     /** One click and one authoritative full reply, avoiding a second in-flight snapshot request. */
     public static void sendWithFullSync(AbstractContainerMenu menu, int slot, int button, ContainerInput type) {
-        send(menu, -1, slot, button, type);
+        send(menu, FULL_SYNC_STATE_ID, slot, button, type);
     }
 
     /** Report the simulated result of an ordinary PICKUP without mutating the local menu. */
@@ -40,13 +42,14 @@ public final class QuickShulkerClicks {
     }
 
     static void sendPlannedSwap(AbstractContainerMenu menu, int slot, int handSlot, int button,
-                                ItemStack slotAfter, ItemStack handAfter) {
+                                ItemStack slotAfter, ItemStack handAfter, boolean fullSync) {
         var connection = Minecraft.getInstance().getConnection();
         var hashes = connection.decoratedHashOpsGenenerator();
         var changed = new Int2ObjectOpenHashMap<HashedStack>(2);
         changed.put(slot, HashedStack.create(slotAfter, hashes));
         changed.put(handSlot, HashedStack.create(handAfter, hashes));
-        connection.send(new ServerboundContainerClickPacket(menu.containerId, menu.getStateId(),
+        int stateId = fullSync ? FULL_SYNC_STATE_ID : menu.getStateId();
+        connection.send(new ServerboundContainerClickPacket(menu.containerId, stateId,
                 (short) slot, (byte) button, ContainerInput.SWAP, changed, HashedStack.create(ItemStack.EMPTY, hashes)));
     }
 

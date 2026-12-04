@@ -3,6 +3,7 @@ package me.aleksilassila.litematica.printer.integration.quickshulker;
 /** Pure lifecycle state for one orderly-storage restore transaction. */
 final class RestoreSession<T> {
     private T pending;
+    private long spaceRequestToken;
     private boolean waitingForContainer;
     private int timeoutTicks;
     private boolean pressureRecoveryActive;
@@ -17,16 +18,23 @@ final class RestoreSession<T> {
     }
 
     boolean schedule(T value) {
+        return schedule(value, 0L);
+    }
+
+    boolean schedule(T value, long spaceRequestToken) {
         if (value == null || this.pending != null) {
             return false;
         }
         this.pending = value;
+        this.spaceRequestToken = spaceRequestToken;
         return true;
     }
 
     T pending() {
         return this.pending;
     }
+
+    long spaceRequestToken() { return this.spaceRequestToken; }
 
     boolean hasPending() {
         return this.pending != null;
@@ -60,6 +68,7 @@ final class RestoreSession<T> {
     T clearPending() {
         T previous = this.pending;
         this.pending = null;
+        this.spaceRequestToken = 0L;
         this.stopContainerWait();
         return previous;
     }

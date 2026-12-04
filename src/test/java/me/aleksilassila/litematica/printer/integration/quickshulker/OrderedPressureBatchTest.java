@@ -27,6 +27,11 @@ class OrderedPressureBatchTest {
     private record Batch(OrderedStorageDrain drain, Connection network, OrderedStorageEntry first, OrderedStorageEntry other) {}
 
     private static Batch start(OrderedStorageMenuReuseTest.Fixture f) throws Exception {
+        return start(f, false, List.of(0));
+    }
+
+    private static Batch start(OrderedStorageMenuReuseTest.Fixture f, boolean bothInMain,
+                               List<Integer> scratchHotbar) throws Exception {
         f.storage.reset();
         f.player.containerMenu = f.player.inventoryMenu;
         var box = new ArrayList<>(Collections.nCopies(27, ItemStack.EMPTY));
@@ -43,6 +48,11 @@ class OrderedPressureBatchTest {
         var other = f.tracked().get(2);
         assertSame(first.origin, second.origin);
         assertNotSame(first.origin, other.origin);
+        if (bothInMain) {
+            f.player.inventory.setItem(12, f.player.inventory.getItem(2));
+            f.player.inventory.setItem(2, ItemStack.EMPTY);
+            first.playerInventorySlot = 12;
+        }
         f.player.inventory.setItem(13, f.player.inventory.getItem(3));
         f.player.inventory.setItem(3, ItemStack.EMPTY);
         second.playerInventorySlot = 13;
@@ -57,11 +67,55 @@ class OrderedPressureBatchTest {
         assertTrue(first.origin.beginReturn(f.player, f.opened));
         f.session().schedule(first);
         var drain = (OrderedStorageDrain) get(f.storage, OrderedStorageController.class, "drain");
-        int scratch = f.opened.findSlot(f.player.inventory, 0).orElseThrow();
+        var scratch = scratchHotbar.stream().map(slot -> f.opened.findSlot(f.player.inventory, slot).orElseThrow()).toList();
         assertFalse(drain.startPressureBatch(f.client, f.opened, List.of(first, first), scratch));
         assertTrue(f.connection.packets.isEmpty(), "A repeated source would undo the first number-key swap");
         assertTrue(drain.startPressureBatch(f.client, f.opened, List.of(first, second), scratch));
         return new Batch(drain, network, first, other);
+    }
+
+    @ParameterizedTest @CsvSource({"true,false,2", "false,false,3", "true,true,2"})
+    void distinctScratchSlotsFinishBothMainInventoryReturnsInTwoReceipts(boolean twoScratch, boolean cancel,
+                                                                          int expectedReceipts) throws Exception {
+        try (var f = new OrderedStorageMenuReuseTest.Fixture()) {
+            var batch = start(f, true, twoScratch ? List.of(0, 1) : List.of(0, 0));
+            var tracked = List.copyOf(f.tracked());
+            if (cancel) f.storage.cancelDrain();
+            int processed = 0;
+            int receipts = 0;
+            while (batch.drain().active() && receipts < 4) {
+                int markers = 0;
+                while (processed < f.connection.packets.size()) {
+                    var packet = f.connection.packets.get(processed++);
+                    if (packet instanceof ServerboundContainerClickPacket click) {
+                        assertEquals(ContainerInput.SWAP, click.containerInput());
+                        if (receipts == 0) assertTrue(click.slotNum() >= 27, "The box waits for the staged hands");
+                        if (cancel) assertTrue(click.slotNum() >= 27, "Cancellation can only undo staged player swaps");
+                        f.opened.clicked(click.slotNum(), click.buttonNum(), click.containerInput(), f.player);
+                    } else if (packet instanceof ServerboundClientCommandPacket) {
+                        InventoryRecoveryFence.sent(batch.network(), packet);
+                        markers++;
+                    }
+                }
+                assertEquals(1, markers);
+                f.storage.onInventoryContent(7, f.snapshot(), ItemStack.EMPTY);
+                assertEquals(tracked, f.tracked(), "The snapshot alone does not settle the returns");
+                InventoryRecoveryFence.received(batch.network());
+                f.storage.tick();
+                receipts++;
+            }
+            assertFalse(batch.drain().active());
+            assertEquals(expectedReceipts, receipts);
+            assertTrue(ItemStack.matches(new ItemStack(Items.FEATHER, 3), f.player.inventory.getItem(0)));
+            assertTrue(ItemStack.matches(new ItemStack(Items.DIRT, 5), f.player.inventory.getItem(1)));
+            assertTrue(ItemStack.matches(new ItemStack(Items.GLASS, 7), f.player.inventory.getItem(4)));
+            assertEquals(cancel ? tracked : List.of(batch.other()), f.tracked());
+            assertEquals(cancel ? 0 : 32, f.opened.getSlot(4).getItem().getCount());
+            assertEquals(cancel ? 0 : 16, f.opened.getSlot(18).getItem().getCount());
+            assertEquals(cancel ? 32 : 0, f.player.inventory.getItem(12).getCount());
+            assertEquals(cancel ? 16 : 0, f.player.inventory.getItem(13).getCount());
+            assertTrue(f.opened.getCarried().isEmpty());
+        }
     }
 
     @org.junit.jupiter.api.Test void aLostReplyRefreshesOnlyTheReceiptAndEventuallyYieldsWithTheLedgerIntact() throws Exception {
@@ -73,8 +127,12 @@ class OrderedPressureBatchTest {
             f.storage.tick();
             f.storage.tick();
             assertTrue(drain.active());
-            assertEquals(6, f.connection.packets.size(), "Two staged swaps and two receipt requests");
+            assertEquals(5, f.connection.packets.size(), "Two staged swaps, two markers and one timed refresh");
             assertEquals(2, actualSwaps(f));
+            var refresh = assertInstanceOf(ServerboundContainerClickPacket.class, f.connection.packets.get(3));
+            assertEquals(ContainerInput.PICKUP, refresh.containerInput());
+            assertEquals(-1, refresh.slotNum());
+            assertEquals(-1, refresh.stateId());
             set(pending, ConfirmedMenuBatch.class, "sentAt", System.nanoTime() - 31_000_000_000L);
             f.storage.tick();
             assertFalse(drain.active());
@@ -127,7 +185,8 @@ class OrderedPressureBatchTest {
                 while (processed < f.connection.packets.size()) {
                     var packet = f.connection.packets.get(processed++);
                     if (packet instanceof ServerboundContainerClickPacket click) {
-                        if (click.slotNum() < 0) { snapshots++; continue; }
+                        if (click.stateId() == -1) snapshots++;
+                        assertTrue(click.slotNum() >= 0, "The full snapshot is requested by the last real swap");
                         assertEquals(ContainerInput.SWAP, click.containerInput());
                         if (click.slotNum() == 4) {
                             touchesFirst++;
@@ -192,7 +251,7 @@ class OrderedPressureBatchTest {
         try {
             f.player.inventory.setItem(4, ItemStack.EMPTY); // The glass from the other box was used.
             work.setBooleanValue(false);
-            assertTrue(f.storage.beginStoppedReturns(false, -1));
+            assertTrue(f.storage.beginStoppedReturns(false, true, slot -> null));
             int open = f.connection.packets.size();
             for (int i = 0; i < 5 && f.connection.packets.size() == open; i++) {
                 f.level.tick++;

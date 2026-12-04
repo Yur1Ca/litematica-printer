@@ -4,11 +4,14 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.function.Supplier;
 import me.aleksilassila.litematica.printer.integration.quickshulker.OrderedStorageEntry.WholeReturn;
 import me.aleksilassila.litematica.printer.utils.VoidWarehouseTriggerItem;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.world.inventory.AbstractContainerMenu;
+import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 
@@ -17,7 +20,7 @@ final class PrintShulkerBatch {
     private record Move(int source, int destination, ItemStack stack) { }
     private record Lane(int hand, int stagingSlot, WholeReturn giveBack, Move take) { }
     private final AbstractContainerMenu menu;
-    private final net.minecraft.client.player.LocalPlayer player;
+    private final LocalPlayer player;
     private final int boxInventorySlot;
     final ConfirmedMenuBatch transaction;
     private final List<Move> draws = new ArrayList<>();
@@ -37,7 +40,16 @@ final class PrintShulkerBatch {
                                     int primary, int hand, int reservedSources, int boxInventorySlot, int parking,
                                     boolean mustMakeRoom, Supplier<List<OrderedStorageEntry>> giveBack,
                                     Supplier<List<Integer>> additionalHands) {
-        if (upcoming.isEmpty() && !mustMakeRoom || !menu.getCarried().isEmpty()) return null;
+        if (upcoming.isEmpty() && !mustMakeRoom) return null;
+        return start(client, menu, () -> upcoming, reserve, primary, hand, reservedSources, boxInventorySlot,
+                parking, mustMakeRoom, giveBack, additionalHands, null);
+    }
+
+    static PrintShulkerBatch start(Minecraft client, AbstractContainerMenu menu, Supplier<List<Item>> findUpcoming, int reserve,
+                                    int primary, int hand, int reservedSources, int boxInventorySlot, int parking,
+                                    boolean mustMakeRoom, Supplier<List<OrderedStorageEntry>> giveBack,
+                                    Supplier<List<Integer>> additionalHands, Supplier<List<Item>> nearby) {
+        if (!menu.getCarried().isEmpty()) return null;
         if (menu.getSlot(hand).getContainerSlot() == boxInventorySlot) return null;
         var player = client.player;
         var empty = new ArrayList<Integer>(4);
@@ -48,46 +60,81 @@ final class PrintShulkerBatch {
                     || slot.getContainerSlot() >= 36 || !slot.getItem().isEmpty()) return null;
             handFree = true;
         } else if (!handFree && !mustMakeRoom) return null;
-        var loose = new HashMap<Item, Integer>();
+        int parkingIndex = parking < 0 ? -1 : menu.getSlot(parking).getContainerSlot();
+        long emptyMainSlots = 0L;
         for (var slot : menu.slots) {
             if (slot.container != player.getInventory()) continue;
             int index = slot.getContainerSlot();
             // Some server plugins hold the carried box until close, leaving its own slot temporarily empty.
+            if (index >= 9 && index < 36 && index != boxInventorySlot && index != parkingIndex
+                    && slot.getItem().isEmpty() && (emptyMainSlots & (1L << index)) == 0) {
+                emptyMainSlots |= 1L << index;
+                if (empty.size() < 4) empty.add(slot.index);
+            }
+        }
+        var hands = additionalHands.get();
+        var otherHands = mustMakeRoom ? List.<Integer>of() : hands.stream().distinct().filter(index -> {
+            var slot = menu.getSlot(index);
+            return index != hand && (parking >= 0 || slot.getItem().isEmpty()) && isWorkingLane(slot, player, boxInventorySlot);
+        }).toList();
+        // Optional draws use only space left after the primary withdrawal.
+        if (!mustMakeRoom && empty.isEmpty() && (parking >= 0 || otherHands.isEmpty())) return null;
+        var upcoming = findUpcoming.get();
+        var nearbyHands = nearby == null ? List.<Integer>of() : otherHands;
+        if (upcoming.isEmpty() && !mustMakeRoom && nearbyHands.size() < (parking >= 0 ? 1 : 2)) return null;
+        var loose = new HashMap<Item, Integer>();
+        for (var slot : menu.slots) {
+            if (slot.container != player.getInventory()) continue;
+            int index = slot.getContainerSlot();
             if (index < 0 || index >= 36 || index == boxInventorySlot) continue;
             var stack = slot.getItem();
-            if (!stack.isEmpty()) loose.merge(stack.getItem(), stack.getCount(), Integer::sum);
-            else if (index >= 9 && slot.index != parking && empty.size() < 4) empty.add(slot.index);
+            if (!stack.isEmpty() && VoidWarehouseTriggerItem.isUsableAsMaterial(stack)) {
+                loose.merge(stack.getItem(), stack.getCount(), Integer::sum);
+            }
         }
         var sources = new HashMap<Item, Integer>();
+        Item demanded = menu.getSlot(primary).getItem().getItem();
         for (int i = 0; i < 27; i++) {
             var stock = menu.getSlot(i).getItem();
-            if (i != primary && (reservedSources & (1 << i)) == 0 && !stock.isEmpty()
+            if (i != primary && (reservedSources & (1 << i)) == 0 && !stock.isEmpty() && !stock.is(demanded)
                     && stock.getMaxStackSize() > 1 && stock.getComponentsPatch().isEmpty()
-                    && VoidWarehouseTriggerItem.isUsableAsMaterial(stock)) sources.putIfAbsent(stock.getItem(), i);
+                    && VoidWarehouseTriggerItem.isUsableAsMaterial(stock)) {
+                int carried = loose.getOrDefault(stock.getItem(), 0);
+                if (carried <= reserve && carried + stock.getCount() > reserve) sources.putIfAbsent(stock.getItem(), i);
+            }
         }
-        Item demanded = menu.getSlot(primary).getItem().getItem();
         var extraSources = new ArrayList<Integer>(4);
-        for (Item item : upcoming) {
-            if (extraSources.size() == 4) break;
-            Integer source = sources.remove(item);
-            int carried = loose.getOrDefault(item, 0);
-            if (source == null || item == demanded || carried > reserve) continue;
-            var stock = menu.getSlot(source).getItem();
-            if (carried + stock.getCount() > reserve) extraSources.add(source);
+        collectSources(upcoming, sources, extraSources, 4);
+        // Reuse the already-open supply box while returning obsolete stock to make room.
+        if (mustMakeRoom && nearby != null && extraSources.size() < 4 && !sources.isEmpty()) {
+            collectSources(nearby.get(), sources, extraSources, 4);
         }
-        var workingSlots = extraSources.isEmpty() ? List.<Integer>of() : additionalHands.get();
-        long freeHands = workingSlots.stream().distinct().filter(index -> index != hand && menu.getSlot(index).getItem().isEmpty()).count();
-        var candidates = !handFree || extraSources.size() > empty.size() + freeHands ? giveBack.get() : List.<OrderedStorageEntry>of();
+        // Nearby supplies share the primary's existing stages. Keep one empty slot for the next request.
+        int nearbyLimit = Math.min(4, nearbyHands.size() - 1);
+        if (parking >= 0) {
+            // The primary already owns its parking slot. A second lane needs its own slot plus a spare.
+            int availableParking = Long.bitCount(emptyMainSlots) - 1;
+            nearbyLimit = extraSources.isEmpty() ? Math.min(4, Math.min(nearbyHands.size(), availableParking)) : 0;
+        }
+        if (extraSources.size() < nearbyLimit && !sources.isEmpty()) {
+            var combined = new ArrayList<>(extraSources);
+            collectSources(nearby.get(), sources, combined, nearbyLimit);
+            if (combined.size() > extraSources.size()) {
+                var parallel = new PrintShulkerBatch(client, menu, boxInventorySlot);
+                if (parallel.planLanes(primary, hand, parking, combined, nearbyHands, empty, List.of(), parking >= 0)) return parallel;
+            }
+        }
+        var workingSlots = extraSources.isEmpty() && !mustMakeRoom ? List.<Integer>of() : hands;
+        // Only the required withdrawal may make room by returning an existing loan.
+        var candidates = handFree ? List.<OrderedStorageEntry>of() : giveBack.get();
         if (workingSlots.stream().anyMatch(index -> index != hand)) {
             var parallel = new PrintShulkerBatch(client, menu, boxInventorySlot);
-            if (parallel.planLanes(primary, hand, parking, extraSources, workingSlots, empty, candidates)) return parallel;
+            if (parallel.planLanes(primary, hand, parking, extraSources, workingSlots, empty, candidates, false)) return parallel;
         }
         var batch = new PrintShulkerBatch(client, menu, boxInventorySlot);
         batch.hand = hand;
         if (parking >= 0 && !batch.park(hand, parking)) return null;
-        if (!handFree || extraSources.size() > empty.size()) {
-            if (!batch.planReturns(candidates, empty, handFree, extraSources.size())) return null;
-        }
+        if (!handFree && !batch.planReturns(candidates, empty, extraSources.size())) return null;
         for (int source : extraSources) {
             if (batch.draws.size() == empty.size()) break;
             var stock = menu.getSlot(source).getItem();
@@ -95,10 +142,25 @@ final class PrintShulkerBatch {
             if (!batch.transaction.swap(source, hand) || !batch.transaction.swap(destination, hand)) return null;
             batch.draws.add(new Move(source, destination, stock.copy()));
         }
-        if (batch.draws.isEmpty() && batch.returns.isEmpty() && batch.parked.isEmpty()
+        if (batch.draws.isEmpty() && batch.returns.isEmpty()
                 || !batch.transaction.swap(primary, hand)) return null;
         batch.draws.add(new Move(primary, hand, menu.getSlot(primary).getItem().copy()));
         return batch.transaction.send() ? batch : null;
+    }
+
+    private static void collectSources(List<Item> upcoming, Map<Item, Integer> sources, List<Integer> selected, int limit) {
+        for (Item item : upcoming) {
+            if (selected.size() == limit) break;
+            Integer source = sources.remove(item);
+            if (source != null) selected.add(source);
+        }
+    }
+
+    private static boolean isWorkingLane(Slot slot, LocalPlayer player, int boxInventorySlot) {
+        var held = slot.getItem();
+        return slot.container == player.getInventory() && slot.getContainerSlot() >= 0 && slot.getContainerSlot() < 9
+                && slot.getContainerSlot() != boxInventorySlot && (held.isEmpty() || held.getItem() instanceof net.minecraft.world.item.BlockItem
+                && held.getMaxStackSize() > 1 && held.getComponentsPatch().isEmpty() && VoidWarehouseTriggerItem.isUsableAsMaterial(held));
     }
 
     private boolean park(int working, int destination) {
@@ -109,16 +171,12 @@ final class PrintShulkerBatch {
 
     /** Each permitted hand has an independent, disjoint source, optional return and final draw. */
     private boolean planLanes(int primary, int primaryHand, int parking, List<Integer> extras, List<Integer> hands,
-                              List<Integer> freeMain, List<OrderedStorageEntry> candidates) {
+                              List<Integer> freeMain, List<OrderedStorageEntry> candidates, boolean requireAll) {
         var allowed = new ArrayList<Integer>();
         allowed.add(primaryHand);
         for (int slot : hands) {
             if (allowed.contains(slot)) continue;
-            var target = menu.getSlot(slot);
-            var held = target.getItem();
-            if (target.container == player.getInventory() && target.getContainerSlot() >= 0 && target.getContainerSlot() < 9
-                    && target.getContainerSlot() != boxInventorySlot && (held.isEmpty() || held.getItem() instanceof net.minecraft.world.item.BlockItem
-                    && held.getMaxStackSize() > 1 && held.getComponentsPatch().isEmpty() && VoidWarehouseTriggerItem.isUsableAsMaterial(held))) allowed.add(slot);
+            if (isWorkingLane(menu.getSlot(slot), player, boxInventorySlot)) allowed.add(slot);
         }
         if (allowed.size() < 2) return false;
         var bySlot = new java.util.LinkedHashMap<Integer, WholeReturn>();
@@ -160,6 +218,25 @@ final class PrintShulkerBatch {
             lanes.add(new Lane(working, stage, returned, new Move(source, working, menu.getSlot(source).getItem().copy())));
             if (lanes.size() == extras.size() + 1) break;
         }
+        if (lanes.isEmpty() || requireAll && lanes.size() != extras.size() + 1) return false;
+        int drawsPlanned = lanes.size();
+        if (parking < 0 && freeMain.isEmpty() && !bySlot.isEmpty()
+                && lanes.stream().allMatch(lane -> lane.giveBack != null)
+                && allowed.stream().noneMatch(slot -> menu.getSlot(slot).getItem().isEmpty())) {
+            // Use an existing receipt stage to leave room for the next request in a full pack.
+            for (int working : allowed) {
+                if (lanes.stream().anyMatch(lane -> lane.hand == working)) continue;
+                var spare = bySlot.get(working);
+                if (spare == null) {
+                    spare = bySlot.values().stream().filter(move -> move.entry().playerInventorySlot >= 9)
+                            .findFirst().orElse(null);
+                }
+                if (spare == null) continue;
+                int stage = spare.playerSlot() == working ? -1 : spare.playerSlot();
+                lanes.add(new Lane(working, stage, spare, null));
+                break;
+            }
+        }
         if (lanes.size() < 2) return false;
         // Issue all independent preparations before their consumers. ConfirmedMenuBatch
         // inserts a real receipt before a box can receive anything from a changed hand.
@@ -171,18 +248,20 @@ final class PrintShulkerBatch {
             if (!transaction.swap(lane.giveBack.entry().sourceContainerSlot, lane.hand)) return false;
             returns.add(lane.giveBack);
         }
-        for (var lane : lanes) {
+        for (int i = 0; i < drawsPlanned; i++) {
+            var lane = lanes.get(i);
             if (!transaction.swap(lane.take.source, lane.hand)) return false;
         }
-        for (int i = 1; i < lanes.size(); i++) draws.add(lanes.get(i).take);
+        for (int i = 1; i < drawsPlanned; i++) draws.add(lanes.get(i).take);
         draws.add(lanes.getFirst().take);
         return (returns.isEmpty() || returningTo.beginReturn(player, menu)) && transaction.send();
     }
 
-    private boolean planReturns(List<OrderedStorageEntry> eligible, List<Integer> empty, boolean handEmpty, int slotsNeeded) {
+    private boolean planReturns(List<OrderedStorageEntry> eligible, List<Integer> empty, int slotsNeeded) {
         var entries = new ArrayList<>(eligible);
         int handIndex = menu.getSlot(hand).getContainerSlot();
-        if (!handEmpty) entries.sort(Comparator.comparing(entry -> entry.playerInventorySlot != handIndex));
+        entries.sort(Comparator.comparing(entry -> entry.playerInventorySlot != handIndex));
+        boolean handEmpty = false;
         for (var entry : entries) {
             // Return only enough to stage material actually present in this menu. With a
             // parked hand, three returns, four extras and the primary fit in sixteen swaps.

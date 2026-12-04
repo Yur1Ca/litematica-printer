@@ -48,6 +48,7 @@ public final class QuickShulkerQueryFixture implements AutoCloseable {
     QuickShulkerQueryFixture(boolean countDecodes, boolean observePressure) throws Exception {
         player.inventory = new net.minecraft.world.entity.player.Inventory(player, new net.minecraft.world.entity.EntityEquipment());
         set(player, net.minecraft.world.entity.player.Player.class, "inventoryMenu", new InventoryMenu(player.inventory, true, player));
+        set(player, net.minecraft.world.entity.player.Player.class, "abilities", new net.minecraft.world.entity.player.Abilities());
         player.containerMenu = player.inventoryMenu;
         client.player = player;
         client.gameMode = allocate(net.minecraft.client.multiplayer.MultiPlayerGameMode.class);
@@ -73,7 +74,7 @@ public final class QuickShulkerQueryFixture implements AutoCloseable {
 
     public boolean request(List<Item> items, int cooldown) throws Exception {
         set(controller, controller.getClass(), "shulkerCooldown", cooldown);
-        controller.getClass().getMethod("requestItems", java.util.Collection.class).invoke(controller, items);
+        controller.getClass().getMethod("requestItems", java.util.Collection.class, boolean.class).invoke(controller, items, false);
         return (boolean) controller.getClass().getMethod("switchItem").invoke(controller);
     }
 

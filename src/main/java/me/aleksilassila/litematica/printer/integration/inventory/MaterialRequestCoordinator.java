@@ -140,10 +140,10 @@ public final class MaterialRequestCoordinator implements RuntimeComponent {
         return this.active == null ? 0L : this.active.request.token();
     }
 
-    public void guardUnopenedPrint(Item[] items, java.util.function.BooleanSupplier stillReachable) {
+    public boolean guardUnopenedPrint(Item[] items, java.util.function.BooleanSupplier stillReachable) {
         if (this.active == null || this.active.request.source() != MaterialRequest.Source.PRINT
-                || !this.active.request.acceptedItems().equals(Arrays.asList(items))) return;
-        this.active.providers.get(this.active.providerIndex).guardUnopenedPrint(this.active.request, stillReachable);
+                || !this.active.request.acceptedItems().equals(Arrays.asList(items))) return false;
+        return this.active.providers.get(this.active.providerIndex).guardUnopenedPrint(this.active.request, stillReachable);
     }
 
     public long activePickToken(ItemStack stack) {

@@ -57,6 +57,17 @@ final class OrderedStorageOrigin {
         return slots;
     }
 
+    static OrderedStorageEntry storedCounterpart(List<OrderedStorageEntry> tracked, LocalPlayer player, int boxSlot,
+                                               ItemStack box, List<ItemStack> contents, int source) {
+        for (var entry : tracked) {
+            if (entry.originalBoxSlot == boxSlot && entry.sourceContainerSlot == source && entry.origin != null
+                    && ItemStack.matches(entry.displaced, contents.get(source))
+                    && entry.origin.matchesBox(box) && entry.origin.matchesStoredContents(contents)
+                    && entry.acceptsRemainder(player.getInventory().getItem(entry.playerInventorySlot))) return entry;
+        }
+        return null;
+    }
+
     private static ItemStack withoutContents(ItemStack stack) {
         ItemStack copy = stack.copy();
         copy.remove(DataComponents.CONTAINER);
@@ -101,7 +112,18 @@ final class OrderedStorageOrigin {
     }
 
     boolean matchesOpenBox(LocalPlayer player, AbstractContainerMenu menu) {
-        return matchesMenu(contents, menu) && matchesCarriedBox(player);
+        return matchesOpenContents(menu) && matchesCarriedBox(player);
+    }
+
+    boolean matchesOpenContents(AbstractContainerMenu menu) { return matchesMenu(contents, menu); }
+
+    void confirmCounterpartTaken(OrderedStorageEntry entry, AbstractContainerMenu menu) {
+        var updated = new ArrayList<>(contents);
+        if (ItemStack.matches(updated.set(entry.sourceContainerSlot, ItemStack.EMPTY), entry.displaced)
+                && matchesMenu(updated, menu)) {
+            contents = updated;
+            entry.displaced = ItemStack.EMPTY;
+        }
     }
 
     boolean beginReturn(LocalPlayer player, AbstractContainerMenu menu) {
@@ -137,9 +159,16 @@ final class OrderedStorageOrigin {
     OrderedStorageEntry nextReturn(List<OrderedStorageEntry> tracked, LocalPlayer player,
                                    AbstractContainerMenu menu, long now, int recentUseProtection,
                                    Set<net.minecraft.world.item.Item> requested, boolean allowCurrentMainHand) {
+        return OrderedStoragePolicy.selectRestoreCandidate(player, openReturnCandidates(tracked, player, menu, null),
+                requested, now, recentUseProtection, false, allowCurrentMainHand);
+    }
+
+    private List<OrderedStorageEntry> openReturnCandidates(List<OrderedStorageEntry> tracked, LocalPlayer player,
+                                                           AbstractContainerMenu menu, OrderedStorageEntry excluded) {
         var candidates = new ArrayList<OrderedStorageEntry>();
         for (var entry : tracked) {
-            if (entry.origin != this || entry.playerInventorySlot >= 36 || entry.attemptedShulkerMenuSlots.contains(inventoryMenuSlot)
+            if (entry == excluded || entry.origin != this || entry.playerInventorySlot >= 36
+                    || entry.attemptedShulkerMenuSlots.contains(inventoryMenuSlot)
                     || !OrderedStorageTracking.isValid(player, entry)) continue;
             var stack = player.getInventory().getItem(entry.playerInventorySlot);
             var original = menu.getSlot(entry.sourceContainerSlot);
@@ -150,8 +179,7 @@ final class OrderedStorageOrigin {
                 candidates.add(entry);
             }
         }
-        return OrderedStoragePolicy.selectRestoreCandidate(player, candidates, requested, now,
-                recentUseProtection, false, allowCurrentMainHand);
+        return candidates;
     }
 
     static List<OrderedStorageEntry> availableInSource(List<OrderedStorageEntry> trackedItems, LocalPlayer player,
@@ -172,26 +200,14 @@ final class OrderedStorageOrigin {
         return candidates;
     }
 
-    static boolean referencesBox(List<OrderedStorageEntry> trackedItems, int menuSlot, ItemStack box) {
-        // External takes cannot advance the confirmed contents used for the next original-slot return.
-        for (var entry : trackedItems) {
-            if (entry.originalBoxSlot == menuSlot && entry.origin != null && entry.origin.matchesBox(box)) return true;
-        }
-        return false;
-    }
-
     List<OrderedStorageEntry> pressureBatch(OrderedStorageEntry statistics, List<OrderedStorageEntry> trackedItems,
                                             LocalPlayer player, AbstractContainerMenu menu, long now,
                                             int recentProtection, Set<net.minecraft.world.item.Item> needed) {
-        var remaining = new ArrayList<>(trackedItems);
+        if (statistics == null) return List.of();
         var batch = new ArrayList<OrderedStorageEntry>();
-        var next = statistics;
-        while (next != null && batch.size() < 5) {
-            batch.add(next);
-            remaining.remove(next);
-            next = nextReturn(remaining, player, menu, now, recentProtection,
-                needed, false);
-        }
+        batch.add(statistics);
+        batch.addAll(OrderedStoragePolicy.followingPressureReturns(player,
+                openReturnCandidates(trackedItems, player, menu, statistics), needed, now, recentProtection));
         return batch;
     }
 

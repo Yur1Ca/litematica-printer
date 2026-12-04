@@ -5,11 +5,17 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicLong;
+import me.aleksilassila.litematica.printer.handler.handlers.print.PrintPlacementResult;
+import me.aleksilassila.litematica.printer.handler.handlers.print.PrintTargetScheduler;
 import me.aleksilassila.litematica.printer.handler.handlers.print.SortedSchematicTargetQueue;
 import me.aleksilassila.litematica.printer.printer.PrinterBox;
 import net.minecraft.SharedConstants;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.Bootstrap;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.Items;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -55,13 +61,9 @@ class SortedSchematicTargetQueueIntegrationTest {
         try (var f = new ScanIntegrationFixture(1024)) {
             work.setIntegerValue(4096);
             me.aleksilassila.litematica.printer.config.Configs.Placement.PLACE_BLOCKS_PER_TICK.setIntegerValue(0);
-            var nanos = new java.util.concurrent.atomic.AtomicLong();
-            var cost = new java.util.concurrent.atomic.AtomicLong();
-            var budget = ScanCache.class.getDeclaredField("budget");
-            budget.setAccessible(true);
-            var clock = ScanBudget.class.getDeclaredField("nanoClock");
-            clock.setAccessible(true);
-            clock.set(budget.get(f.cache), (java.util.function.LongSupplier) nanos::get);
+            var nanos = new AtomicLong();
+            var cost = new AtomicLong();
+            f.useClock(nanos::get);
             var queue = new SortedSchematicTargetQueue(f.engine(), () -> net.minecraft.world.item.Items.AIR, pos -> {
                 nanos.addAndGet(cost.get());
                 return net.minecraft.world.item.Items.STONE;
@@ -81,6 +83,35 @@ class SortedSchematicTargetQueueIntegrationTest {
             }
         } finally {
             work.setIntegerValue(oldWork);
+        }
+    }
+
+    @Test void firstColdSliceChargesClassificationAndResumesWithoutLosingTargets() throws Exception {
+        try (var f = new ScanIntegrationFixture(64)) {
+            me.aleksilassila.litematica.printer.config.Configs.Placement.PLACE_BLOCKS_PER_TICK.setIntegerValue(0);
+            var nanos = new AtomicLong();
+            f.useClock(nanos::get);
+            long classificationCost = ScanWorkSlice.configuredTimeLimitNanos() / 20;
+            var queue = new SortedSchematicTargetQueue(f.engine(), () -> net.minecraft.world.item.Items.AIR, pos -> {
+                nanos.addAndGet(classificationCost);
+                return pos.getX() % 2 == 0 ? net.minecraft.world.item.Items.GLASS : net.minecraft.world.item.Items.STONE;
+            }, () -> true, () -> null);
+
+            f.tick(10);
+            assertTrue(drain(queue.iterable(f.boxes, f.level, f.schematic, f.player, 0)).isEmpty());
+            assertEquals(20, f.cache.metricsFor("print").acceptedTargets());
+            assertEquals(ScanAvailability.PAUSED, queue.availability());
+
+            List<BlockPos> result = new ArrayList<>();
+            for (int tick = 11; tick <= 14 && queue.hasPendingWork(); tick++) {
+                f.tick(tick);
+                result.addAll(drain(queue.iterable(f.boxes, f.level, f.schematic, f.player, 0)));
+            }
+            assertEquals(64, result.size());
+            assertEquals(new HashSet<>(ScanIntegrationFixture.positions(64)), new HashSet<>(result));
+            assertTrue(result.subList(0, 32).stream().allMatch(pos -> pos.getX() % 2 == 0));
+            assertTrue(result.subList(32, 64).stream().allMatch(pos -> pos.getX() % 2 == 1));
+            assertEquals(ScanAvailability.COMPLETE, queue.availability());
         }
     }
 
@@ -185,6 +216,60 @@ class SortedSchematicTargetQueueIntegrationTest {
             expected.addAll(sortedBatch(orderedSource(300).subList(272, 300)));
             assertEquals(expected, actual);
             assertEquals(45, new HashSet<>(actual).size(), "The retry and every following candidate remain unique");
+        }
+    }
+
+    @Test void aWarmRefillSkipsClassificationForPositionsAlreadyInTheQueue() throws Exception {
+        try (var f = new ScanIntegrationFixture(256)) {
+            var queue = new SortedSchematicTargetQueue(f.engine(), () -> Items.AIR, pos -> Items.STONE);
+            List<BlockPos> expected = orderedSource(256);
+            expected.subList(0, 128).forEach(queue::requeue);
+            f.tick(1);
+
+            var scope = List.of(new PrinterBox(0, 0, 0, 15, 0, 15));
+            var refill = queue.iterable(scope, f.level, f.schematic, f.player, 0);
+
+            assertEquals(16, f.cache.metricsFor("print").scannedBlocks());
+            assertEquals(16, f.cache.metricsFor("print").acceptedTargets());
+            assertEquals(expected.subList(0, 144), drain(refill));
+        }
+    }
+
+    @Test void aBufferedDirtyTargetCanStillRetryAndBeOfferedAgainAfterItsOwnerReleasesIt() throws Exception {
+        try (var f = new ScanIntegrationFixture(1)) {
+            var queue = new SortedSchematicTargetQueue(f.engine(), () -> Items.COBBLESTONE, pos -> Items.COBBLESTONE);
+            var scheduler = new PrintTargetScheduler(queue, () -> {});
+            scheduler.setSortedMode(true);
+            var target = BlockPos.ZERO;
+            var scope = List.of(new PrinterBox(target));
+            var permitted = new AtomicBoolean(true);
+            scheduler.retainWithin(scope, pos -> permitted.get());
+            queue.requeue(target);
+
+            f.tick(1);
+            f.cache.invalidate(target);
+            scheduler.replenishSortedPositions(scope, f.level, f.schematic, f.player, 0);
+            assertEquals(0, f.cache.metricsFor("print").acceptedTargets());
+            assertEquals(target, scheduler.readyOrdinaryTargets(1).iterator().next());
+            scheduler.onResult(target, PrintPlacementResult.worldBlocked(), false);
+            scheduler.deferUntil(target, 3);
+            assertFalse(scheduler.readyOrdinaryTargets(2).iterator().hasNext());
+
+            f.tick(3);
+            assertEquals(target, scheduler.readyOrdinaryTargets(3).iterator().next());
+            scheduler.onResult(target, PrintPlacementResult.materialUnavailable(true), false);
+            scheduler.waitForMaterial(target, 3, true, new Item[]{Items.COBBLESTONE});
+            scheduler.releaseUnopenedWithdrawal(target);
+            permitted.set(false);
+            f.tick(4);
+            scheduler.replenishSortedPositions(scope, f.level, f.schematic, f.player, 0);
+            assertFalse(scheduler.readyOrdinaryTargets(4).iterator().hasNext());
+
+            permitted.set(true);
+            f.cache.invalidate(target);
+            f.tick(5);
+            scheduler.replenishSortedPositions(scope, f.level, f.schematic, f.player, 0);
+            assertEquals(target, scheduler.readyOrdinaryTargets(5).iterator().next());
         }
     }
 

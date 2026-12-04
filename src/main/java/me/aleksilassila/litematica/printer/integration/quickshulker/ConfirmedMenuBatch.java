@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import me.aleksilassila.litematica.printer.utils.PrintInventorySync;
 import me.aleksilassila.litematica.printer.utils.minecraft.InventorySyncPackets;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientPacketListener;
@@ -22,7 +23,9 @@ final class ConfirmedMenuBatch {
     private static final class BatchSlot {
         final int index;
         final ItemStack initial;
-        ItemStack planned, sent;
+        ItemStack planned, sent, confirmedBeforeSend;
+        ItemStack unexpected = ItemStack.EMPTY;
+        Swap lastSwap;
         boolean receiptMatches, confirmed;
 
         BatchSlot(int index, ItemStack initial) {
@@ -33,8 +36,10 @@ final class ConfirmedMenuBatch {
 
         ItemStack expected() { return sent == null ? initial : sent; }
 
-        void sent(ItemStack stack) {
+        void sent(ItemStack stack, Swap swap) {
+            if (confirmed) confirmedBeforeSend = sent;
             sent = stack;
+            lastSwap = swap;
             confirmed = false;
         }
     }
@@ -51,6 +56,10 @@ final class ConfirmedMenuBatch {
     private long sentAt;
     private boolean refreshed, expired;
     private boolean received, emptyCursor;
+    private PrintInventorySync printInventory;
+    private long printConflictGeneration = -1;
+    private List<ItemStack> printInventoryReceipt;
+    private boolean stageChangesStock;
 
     ConfirmedMenuBatch(Minecraft client, AbstractContainerMenu menu) {
         this.client = client;
@@ -115,12 +124,15 @@ final class ConfirmedMenuBatch {
         // No box may receive a working stack staged by unconfirmed clicks. A server-side
         // pickup into a supposedly empty player slot can leave a different item in that hand.
         int changedHotbars = 0;
+        stageChangesStock = false;
         while (sentSwaps < swaps.size()) {
             var s = swaps.get(sentSwaps);
             var slot = menu.getSlot(s.slot());
             int hand = 1 << s.button();
-            if (slot.container != player.getInventory() && (changedHotbars & hand) != 0) break;
-            sendSwap(s, s.slotAfter(), s.handAfter());
+            var source = slots.get(s.slot());
+            if (slot.container != player.getInventory() && !s.handAfter().isEmpty()
+                    && !ItemStack.matches(s.slotAfter(), source.expected())
+                    && !ItemStack.matches(s.slotAfter(), source.initial)) stageChangesStock = true;
             stagedHands.remove(s.slot());
             if (s.staging()) stagedHands.put(s.handSlot(), s);
             else stagedHands.remove(s.handSlot());
@@ -129,28 +141,50 @@ final class ConfirmedMenuBatch {
                 changedHotbars |= 1 << slot.getContainerSlot();
             }
             sentSwaps++;
+            var next = sentSwaps < swaps.size() ? swaps.get(sentSwaps) : null;
+            boolean last = next == null || (changedHotbars & (1 << next.button())) != 0
+                    && menu.getSlot(next.slot()).container != player.getInventory();
+            expectSwap(s);
+            sendSwap(s, last);
+            if (last) break;
         }
         waitForReceipt();
     }
 
-    private void sendSwap(Swap swap, ItemStack left, ItemStack hand) {
+    private void expectSwap(Swap swap) {
         // Evidence for untouched earlier moves survives a timeout in a later stage.
-        slots.get(swap.slot()).sent(left);
-        slots.get(swap.handSlot()).sent(hand);
-        QuickShulkerClicks.sendPlannedSwap(menu, swap.slot(), swap.handSlot(), swap.button(), left, hand);
+        slots.get(swap.slot()).sent(swap.slotAfter(), swap);
+        slots.get(swap.handSlot()).sent(swap.handAfter(), swap);
+    }
+
+    private void sendSwap(Swap swap, boolean fullSync) {
+        QuickShulkerClicks.sendPlannedSwap(menu, swap.slot(), swap.handSlot(), swap.button(),
+                swap.slotAfter(), swap.handAfter(), fullSync);
     }
 
     private void waitForReceipt() {
         received = false;
+        printInventoryReceipt = null;
         refreshed = false;
         sentAt = System.nanoTime();
-        fence = requestReceipt();
+        fence = sendReceiptMarker();
     }
 
     void cancelRemaining() { cancelled = true; }
 
-    private InventorySyncPackets.SyncFence requestReceipt() {
-        QuickShulkerClicks.requestFullSync(menu);
+    /** The starting stack is usable only for a submitted swap that still owns its menu. */
+    ItemStack playerStackBeforeSentSwap(int inventorySlot) {
+        if (fence == null || !current() || !fence.inputUnchanged()) return null;
+        var state = slots.get(menu.findSlot(player.getInventory(), inventorySlot).orElse(-1));
+        if (state == null || state.sent == null) return null;
+        var actual = menu.getSlot(state.index).getItem();
+        // The next stage may already be on the wire while the client still shows its last receipt.
+        boolean known = ItemStack.matches(actual, state.initial) || ItemStack.matches(actual, state.sent)
+                || state.confirmedBeforeSend != null && ItemStack.matches(actual, state.confirmedBeforeSend);
+        return known ? state.initial : null;
+    }
+
+    private InventorySyncPackets.SyncFence sendReceiptMarker() {
         var next = InventorySyncPackets.prepareFence(listener.getConnection());
         listener.send(next.packet());
         return next;
@@ -160,10 +194,36 @@ final class ConfirmedMenuBatch {
         if (fence == null || !current() || id != menu.containerId || items.size() != menu.slots.size()) return;
         // A newer full reply may supersede a partial batch before the ordered marker arrives.
         for (var slot : slots.values()) {
-            slot.receiptMatches = ItemStack.matches(items.get(slot.index), slot.expected());
+            var receivedStack = items.get(slot.index);
+            var expected = slot.expected();
+            slot.receiptMatches = ItemStack.matches(receivedStack, expected);
+            slot.unexpected = !slot.receiptMatches && expected.isEmpty() ? receivedStack.copy() : ItemStack.EMPTY;
         }
         received = true;
         emptyCursor = cursor.isEmpty();
+        if (printInventory != null && stageChangesStock && sentSwaps == swaps.size()) {
+            printInventoryReceipt = emptyCursor && fence.inputUnchanged()
+                    && slots.values().stream().allMatch(slot -> slot.receiptMatches)
+                    ? items.stream().map(ItemStack::copy).toList() : null;
+        }
+    }
+
+    void watchPrintInventoryConflict(PrintInventorySync sync) {
+        long generation = sync.conflictGeneration();
+        if (generation >= 0) {
+            printInventory = sync;
+            printConflictGeneration = generation;
+        }
+    }
+
+    /** Called before closing an owned menu, with the final result of this batch. */
+    boolean reusePrintInventoryReceipt(Result result) {
+        if (result != Result.CONFIRMED || printInventoryReceipt == null || !current()
+                || !fence.isForConnection(listener.getConnection()) || !fence.inputUnchanged()) return false;
+        return printInventory.acceptConfirmedMenuSnapshot(printConflictGeneration, menu, printInventoryReceipt, index -> {
+            var slot = slots.get(index);
+            return slot != null && slot.confirmed && !ItemStack.matches(slot.initial, slot.sent) ? slot.initial : null;
+        });
     }
 
     Result result() {
@@ -178,7 +238,8 @@ final class ConfirmedMenuBatch {
             }
             if (elapsed >= REFRESH_AFTER_NS && !refreshed) {
                 refreshed = true;
-                requestReceipt(); // Both markers follow all swaps. A late original acknowledgement still counts.
+                QuickShulkerClicks.requestFullSync(menu);
+                sendReceiptMarker(); // Both markers follow all swaps. A late original acknowledgement still counts.
             }
             return Result.WAITING;
         }
@@ -198,18 +259,55 @@ final class ConfirmedMenuBatch {
     }
 
     private Result stopAtReceipt() {
+        Swap last = null;
+        if (fence.inputUnchanged()) {
+            for (var slot : slots.values()) {
+                for (var reverse : reverseUnexpectedWithdrawal(slot)) {
+                    if (last != null) sendSwap(last, false);
+                    last = reverse;
+                    expectSwap(last);
+                }
+            }
+        }
         // A player-to-player staging swap may have succeeded before its box move was sent.
         // Undo only a verified pair, without touching the box or undoing completed draws.
-        boolean restored = false;
         for (var s : stagedHands.values()) {
             if (!matchesConfirmed(s.slot(), s.slotAfter()) || !matchesConfirmed(s.handSlot(), s.handAfter())) continue;
-            sendSwap(s, s.handAfter(), s.slotAfter());
-            restored = true;
+            if (last != null) sendSwap(last, false);
+            last = new Swap(s.slot(), s.handSlot(), s.button(), s.handAfter(), s.slotAfter(), false);
+            expectSwap(last);
         }
-        if (!restored) return Result.CHANGED;
+        if (last == null) return Result.CHANGED;
+        sendSwap(last, true);
         recovering = true;
         waitForReceipt();
         return Result.WAITING;
+    }
+
+    private List<Swap> reverseUnexpectedWithdrawal(BatchSlot source) {
+        // A pickup can fill an empty hand ahead of the server's swap. Recover it only
+        // when the receipt still proves where the entire original box stack went.
+        var take = source.lastSwap;
+        if (take == null || take.slot() != source.index || !take.slotAfter().isEmpty() || source.unexpected.isEmpty()
+                || menu.getSlot(source.index).container == player.getInventory()
+                || !ItemStack.matches(source.initial, take.handAfter())
+                || ItemStack.isSameItemSameComponents(source.unexpected, take.handAfter())
+                || !ItemStack.matches(menu.getSlot(source.index).getItem(), source.unexpected)) return List.of();
+        var undoTake = new Swap(take.slot(), take.handSlot(), take.button(), take.handAfter(), source.unexpected, false);
+        var hand = slots.get(take.handSlot());
+        if (hand.lastSwap == take) {
+            return matchesConfirmed(take.handSlot(), take.handAfter()) ? List.of(undoTake) : List.of();
+        }
+        // The same receipt can cover a draw and its move into the backpack.
+        var stow = hand.lastSwap;
+        if (stow.handSlot() != take.handSlot() || !stow.handAfter().isEmpty()
+                || menu.getSlot(stow.slot()).container != player.getInventory()
+                || slots.get(stow.slot()).lastSwap != stow
+                || !ItemStack.matches(stow.slotAfter(), take.handAfter())
+                || !matchesConfirmed(stow.slot(), take.handAfter())
+                || !matchesConfirmed(stow.handSlot(), ItemStack.EMPTY)) return List.of();
+        var undoStow = new Swap(stow.slot(), stow.handSlot(), stow.button(), ItemStack.EMPTY, take.handAfter(), false);
+        return List.of(undoStow, undoTake);
     }
 
     boolean matchesConfirmed(int slot, ItemStack expected) {

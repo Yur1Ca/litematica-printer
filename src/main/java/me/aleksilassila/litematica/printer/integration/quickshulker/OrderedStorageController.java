@@ -2,8 +2,8 @@ package me.aleksilassila.litematica.printer.integration.quickshulker;
 
 import me.aleksilassila.litematica.printer.I18n;
 import me.aleksilassila.litematica.printer.config.Configs;
+import me.aleksilassila.litematica.printer.integration.inventory.MaterialRequest;
 import me.aleksilassila.litematica.printer.runtime.RuntimeAccess;
-import me.aleksilassila.litematica.printer.integration.inventory.WorkMaterialDemand;
 import me.aleksilassila.litematica.printer.utils.minecraft.MessageUtils;
 import me.aleksilassila.litematica.printer.utils.ConfigUtils;
 import net.minecraft.client.Minecraft;
@@ -15,16 +15,16 @@ import net.minecraft.world.item.ItemStack;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
+import java.util.function.IntFunction;
 import java.util.function.Supplier;
 
 final class OrderedStorageController {
     private int automatedContainerId = -1;
     private static final int RESTORE_TIMEOUT_TICKS = 40;
-    private static final int RECENT_USE_PROTECTION_TICKS = WorkMaterialDemand.RECENT_USE_PROTECTION_TICKS;
     private static final int IDLE_RESTORE_DELAY_TICKS = 100;
     private final Minecraft client;
     private final QuickShulkerContainerSession containerSession;
-    private final Supplier<Set<Item>> neededItems;
+    private final OrderedStoragePolicy policy;
     private final List<OrderedStorageEntry> trackedItems = new ArrayList<>();
     private final RestoreSession<OrderedStorageEntry> restoreSession = new RestoreSession<>();
     private final OrderedStorageDrain drain = new OrderedStorageDrain(this::returnsEnabled);
@@ -36,10 +36,11 @@ final class OrderedStorageController {
     private boolean stoppedOpening;
     private final OrderedOffhandReturn offhand = new OrderedOffhandReturn();
 
-    OrderedStorageController(Minecraft client, Supplier<Set<Item>> neededItems, QuickShulkerContainerSession containerSession) {
+    OrderedStorageController(Minecraft client, Supplier<Set<Item>> neededItems, Supplier<MaterialRequest> currentRequest,
+                             QuickShulkerContainerSession containerSession) {
         this.client = client;
         this.containerSession = containerSession;
-        this.neededItems = neededItems;
+        this.policy = new OrderedStoragePolicy(restoreSession, neededItems, currentRequest);
     }
 
     public void newItem(ItemStack itemStack, ItemStack sourceShulker, int sourceContainerSlot,
@@ -79,14 +80,9 @@ final class OrderedStorageController {
         if (!Configs.Placement.STORE_ORDERLY.getBooleanValue() || !Configs.Core.WORK_SWITCH.getBooleanValue()
                 || !ConfigUtils.isPrintMode() || hasPendingRestore()) return List.of();
         var candidates = OrderedStorageOrigin.availableInSource(trackedItems, player, boxSlot, box, contents);
-        return OrderedStoragePolicy.pressureBatch(player, candidates, protectedItems, currentGameTick(), neededItems);
+        return OrderedStoragePolicy.pressureBatch(player, candidates, protectedItems, currentGameTick(), policy.neededItems);
     }
 
-
-    private boolean stillNeeded(Item item) {
-        var local = blockedPrintWithdrawal ? OrderedStoragePolicy.movingDemand(neededItems.get()) : null;
-        return local == null ? WorkMaterialDemand.needs(item) : local.contains(item);
-    }
 
     void confirmSupplyReturns(List<OrderedStorageEntry> confirmed) {
         trackedItems.removeAll(confirmed);
@@ -96,6 +92,12 @@ final class OrderedStorageController {
         return Configs.Placement.STORE_ORDERLY.getBooleanValue()
                 && trackedItems.stream().anyMatch(entry -> entry.displaced.is(item));
     }
+
+    OrderedStorageEntry storedCounterpart(int boxSlot, ItemStack box, List<ItemStack> contents, int source) {
+        return OrderedStorageOrigin.storedCounterpart(trackedItems, client.player, boxSlot, box, contents, source);
+    }
+
+    boolean tracks(OrderedStorageEntry entry) { return trackedItems.contains(entry); }
 
     public void onMainHandUse(LocalPlayer player) {
         if (player == null) {
@@ -123,8 +125,8 @@ final class OrderedStorageController {
             return this.restoreSession.hasPending();
         }
         boolean afterStop = returnsAfterStop();
-        if (afterStop && !StoppedWorkReturns.manualInputIdle(client)) return this.restoreSession.hasPending();
-        if (this.restoreSession.resumePending(this::openPendingShulker)) return true;
+        if (afterStop && !this.stopped.canOpen(client)) return this.restoreSession.hasPending();
+        if (resumePendingRestore(player)) return true;
         if (afterStop) {
             if (!canContinueIdleReturn()) return false;
             return scheduleRestore(player, currentGameTick(), true, true, false);
@@ -152,19 +154,14 @@ final class OrderedStorageController {
             return false;
         }
         if (!restoreSession.hasPending() && restoreSession.shouldYieldNewRestore(currentGameTick())
-                && (!blockedPrint || OrderedStoragePolicy.movingDemand(neededItems.get()) == null)) return false;
+                && (!blockedPrint || OrderedStoragePolicy.movingDemand(policy.neededItems.get()) == null)) return false;
         return scheduleMaintenance(player, true, blockedPrint);
     }
 
     private boolean scheduleMaintenance(LocalPlayer player, boolean pressureOnly, boolean blockedPrint) {
-        OrderedStorageTracking.reconcile(this.trackedItems, player, !playerSlotsPredicted);
-        if (this.trackedItems.isEmpty()) {
-            this.restoreSession.clearPressureRecovery();
-            if (!pressureOnly) this.restoreSession.clearActivity();
-            return false;
-        }
+        OrderedStorageTracking.reconcile(trackedItems, player, !playerSlotsPredicted);
         long currentTick = client.level.getGameTime();
-        OrderedStoragePolicy.normalizeActivityTicks(this.restoreSession, this.trackedItems, currentTick);
+        if (!policy.prepareMaintenance(trackedItems, currentTick, pressureOnly)) return false;
         if (blockedPrint) {
             // A real source was found and every permitted destination is occupied and protected.
             // Empty hotbar slots outside the player's pick list cannot receive that stack.
@@ -174,16 +171,17 @@ final class OrderedStorageController {
         if (this.restoreSession.isPressureRecoveryActive() && OrderedStoragePolicy.shouldRelievePressure(pressureOnly)
                 && scheduleRestore(player, currentTick, urgent, false, false)) return true;
         // Pressure can outlast the job. Once idle, the last selected stack can also go home.
-        return !pressureOnly && canContinueIdleReturn() && scheduleRestore(player, currentTick, false, true, false);
+        return !pressureOnly && canContinueIdleReturn() && !OrderedStoragePolicy.movingPrint(player)
+                && scheduleRestore(player, currentTick, false, true, false);
     }
 
     public boolean hasPendingRestore() {
         return this.drain.active() || this.restoreSession.hasPending();
     }
 
-    boolean beginStoppedReturns(boolean pendingWithdrawal, int movingHotbarSlot) {
-        return Configs.Placement.QUICK_SHULKER.getBooleanValue() && Configs.Placement.STORE_ORDERLY.getBooleanValue()
-                && stopped.begin(client, trackedItems, pendingWithdrawal, movingHotbarSlot);
+    boolean beginStoppedReturns(boolean pendingWithdrawal, boolean canSyncPlayerMenu, IntFunction<ItemStack> beforeWithdrawal) {
+        return stopped.begin(client, trackedItems, pendingWithdrawal,
+                this.playerSlotsPredicted && canSyncPlayerMenu && !hasPendingRestore(), beforeWithdrawal);
     }
 
     boolean returnsAfterStop() {
@@ -214,6 +212,7 @@ final class OrderedStorageController {
     void cancelDrain() { this.drain.cancel(); }
 
     boolean onInventoryContent(int id, java.util.List<ItemStack> items, ItemStack cursor) {
+        this.stopped.observeInventorySnapshot(client, id, items.size(), cursor);
         if (client.player == null || !this.drain.observe(client, id,
                 client.player.containerMenu.getStateId(), items, cursor)) return false;
         if (!this.drain.active()) finishDrain();
@@ -262,7 +261,7 @@ final class OrderedStorageController {
 
         OrderedStorageEntry statistics = this.restoreSession.pending();
         this.restoreSession.stopContainerWait();
-        if (stillNeeded(statistics.itemStack.getItem())
+        if (policy.shouldKeep(player, statistics, currentGameTick(), blockedPrintWithdrawal)
                 || OrderedStoragePolicy.wouldReturnPrintReserve(player, statistics, idleBatch)) {
             this.restoreSession.clearPending();
             this.stoppedOpening = false;
@@ -283,10 +282,9 @@ final class OrderedStorageController {
     private void returnStack(AbstractContainerMenu menu, OrderedStorageEntry statistics) {
         LocalPlayer player = client.player;
         if (this.blockedPrintWithdrawal && openOrigin != null && Configs.Core.WORK_SWITCH.getBooleanValue()
-                && Configs.Print.PRINT_SORT_TARGETS.getBooleanValue() && !neededItems.get().isEmpty()) {
-            var local = OrderedStoragePolicy.movingDemand(neededItems.get());
+                && Configs.Print.PRINT_SORT_TARGETS.getBooleanValue() && !policy.neededItems.get().isEmpty()) {
             var batch = openOrigin.pressureBatch(statistics, trackedItems, player, menu, currentGameTick(),
-                    RECENT_USE_PROTECTION_TICKS, local == null ? neededItems.get() : local);
+                    OrderedStoragePolicy.RECENT_USE_PROTECTION_TICKS, OrderedStoragePolicy.batchDemand(policy.neededItems.get(), true));
             if (drain.startPressureBatch(client, menu, batch)) return;
         }
         int playerMenuSlot = !Configs.Core.WORK_SWITCH.getBooleanValue()
@@ -355,11 +353,10 @@ final class OrderedStorageController {
                 && openOrigin.confirmReturn(player, menu)) {
             boolean afterStop = returnsAfterStop();
             boolean workingBatch = this.blockedPrintWithdrawal && Configs.Core.WORK_SWITCH.getBooleanValue()
-                    && ConfigUtils.isPrintMode() && returnsEnabled() && !neededItems.get().isEmpty();
+                    && ConfigUtils.isPrintMode() && returnsEnabled() && !policy.neededItems.get().isEmpty();
             if (workingBatch || (!pressure || idleBatch || afterStop) && canContinueIdleReturn()) {
-                var local = workingBatch ? OrderedStoragePolicy.movingDemand(neededItems.get()) : null;
-                var next = openOrigin.nextReturn(trackedItems, player, menu, currentGameTick(), afterStop ? 0 : RECENT_USE_PROTECTION_TICKS,
-                        local == null ? neededItems.get() : local, !workingBatch);
+                var next = openOrigin.nextReturn(trackedItems, player, menu, currentGameTick(), afterStop ? 0 : OrderedStoragePolicy.RECENT_USE_PROTECTION_TICKS,
+                        OrderedStoragePolicy.batchDemand(policy.neededItems.get(), workingBatch), !workingBatch);
                 if (next != null) {
                     restoreSession.schedule(next);
                     returnStack(menu, next);
@@ -375,8 +372,8 @@ final class OrderedStorageController {
     private boolean canContinueIdleReturn() {
         var runtime = RuntimeAccess.currentOrNull();
         return !trackedItems.isEmpty() && returnsEnabled()
-                && neededItems.get().isEmpty() && (runtime == null || !runtime.hasPendingMaterialRequest())
-                && (returnsAfterStop() ? StoppedWorkReturns.manualInputIdle(client)
+                && policy.neededItems.get().isEmpty() && (runtime == null || !runtime.hasPendingMaterialRequest())
+                && (returnsAfterStop() ? this.stopped.canOpen(client)
                                       : currentGameTick() - restoreSession.lastActivityTick() >= IDLE_RESTORE_DELAY_TICKS)
                 && !deferUnopenedRestoreForBedrock();
     }
@@ -385,15 +382,24 @@ final class OrderedStorageController {
         return client.level == null ? 0L : client.level.getGameTime();
     }
 
+    private boolean resumePendingRestore(LocalPlayer player) {
+        if (idleBatch && restoreSession.hasPending() && !restoreSession.isWaitingForContainer() && !drain.active()
+                && OrderedStoragePolicy.movingPrint(player)) {
+            // The stack stays tracked. A submitted open or return still owns its transaction.
+            restoreSession.clearPending();
+            return false;
+        }
+        return this.restoreSession.resumePending(this::openPendingShulker);
+    }
+
     private boolean scheduleRestore(LocalPlayer player, long currentTick, boolean allowRecentlyUsed,
                                     boolean allowCurrentMainHand, boolean blockedPrint) {
-        if (this.restoreSession.resumePending(this::openPendingShulker)) return true;
-        var local = blockedPrint ? OrderedStoragePolicy.movingDemand(neededItems.get()) : null;
-        OrderedStorageEntry selected = OrderedStoragePolicy.selectRestoreCandidate(player, containerSession.availableReturns(player, trackedItems),
-                neededItems.get(), currentTick, RECENT_USE_PROTECTION_TICKS, allowRecentlyUsed || local != null,
-                allowCurrentMainHand, local == null ? WorkMaterialDemand::needs : local::contains);
-        if (selected == null) return false;
-        this.restoreSession.schedule(selected);
+        if (resumePendingRestore(player)) return true;
+        var requests = policy.neededItems.get();
+        var local = blockedPrint ? OrderedStoragePolicy.movingDemand(requests) : null;
+        var candidates = containerSession.availableReturns(player, trackedItems);
+        if (!policy.scheduleCandidate(player, candidates, requests, local, currentTick,
+                allowRecentlyUsed, allowCurrentMainHand)) return false;
         idleBatch = allowCurrentMainHand;
         this.blockedPrintWithdrawal = blockedPrint;
         openPendingShulker();
@@ -406,7 +412,7 @@ final class OrderedStorageController {
         if (!containerSession.readyToOpenReturn(client, restoreSession)) return;
         boolean afterStop = !Configs.Core.WORK_SWITCH.getBooleanValue();
         if (afterStop && !returnsAfterStop()) return;
-        if (stillNeeded(pendingRestore.itemStack.getItem())) {
+        if (policy.shouldKeep(player, pendingRestore, currentGameTick(), blockedPrintWithdrawal)) {
             this.restoreSession.clearPending();
             return;
         }

@@ -36,12 +36,14 @@ import me.aleksilassila.litematica.printer.integration.inventory.StrippableBlock
 import me.aleksilassila.litematica.printer.integration.voidwarehouse.VoidWarehouseRestockAdapter;
 import me.aleksilassila.litematica.printer.integration.voidwarehouse.VoidWarehouseReturnController;
 import net.minecraft.client.Minecraft;
+import net.minecraft.world.item.Item;
 import me.aleksilassila.litematica.printer.config.Configs;
 import me.aleksilassila.litematica.printer.render.OperationHighlights;
 import me.aleksilassila.litematica.printer.guide.guides.RailGuide;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 
 /**
  * Owns the active client runtime and is the only platform tick entry point.
@@ -193,6 +195,11 @@ public final class PrinterRuntime {
 
     public QuickShulkerAdapter quickShulkerAdapter() {
         return this.quickShulkerAdapter;
+    }
+
+    public Set<Item> takePrintSpaceWaits() {
+        return this.quickShulkerAdapter != null && Configs.Placement.QUICK_SHULKER.getBooleanValue()
+                ? this.quickShulkerAdapter.takePrintSpaceWaits() : Set.of();
     }
 
     public InventorySwitchGuard inventorySwitchGuard() {

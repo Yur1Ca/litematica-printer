@@ -37,6 +37,7 @@ final class ConfirmedInventorySwap {
 
     boolean active() { return this.containerId >= 0; }
     boolean confirmed() { return active() && this.sourceConfirmed && this.targetConfirmed; }
+    ItemStack targetBefore() { return this.sourceAfter; }
 
     void reset() {
         this.containerId = -1;

@@ -6,6 +6,7 @@ import java.util.function.BooleanSupplier;
 import me.aleksilassila.litematica.printer.integration.quickshulker.OrderedStorageEntry.WholeReturn;
 import me.aleksilassila.litematica.printer.integration.containersync.ContainerSyncPlan;
 import me.aleksilassila.litematica.printer.integration.containersync.ContainerSyncTransfer;
+import me.aleksilassila.litematica.printer.mixin.printer.litematica.InventoryUtilsAccessor;
 import net.minecraft.client.Minecraft;
 import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.inventory.ContainerInput;
@@ -38,33 +39,56 @@ final class OrderedStorageDrain {
     boolean startPressureBatch(Minecraft client, AbstractContainerMenu menu, List<OrderedStorageEntry> candidates) {
         if (candidates.size() < 2 || client.getConnection() == null || client.getConnection().getConnection() == null) return false;
         var inventory = client.player.getInventory();
-        int scratch = -1;
-        for (int index : me.aleksilassila.litematica.printer.mixin.printer.litematica.InventoryUtilsAccessor.getPICK_BLOCKABLE_SLOTS()) {
+        var scratchSlots = new ArrayList<Integer>();
+        for (int index : InventoryUtilsAccessor.getPICK_BLOCKABLE_SLOTS()) {
             if (QuickShulkerSupport.isSafeHotbarTarget(index, candidates.getFirst().originalBoxSlot, inventory.getItem(index))
-                    && me.aleksilassila.litematica.printer.mixin.printer.litematica.InventoryUtilsAccessor.canPickToSlot(inventory, index)) {
-                scratch = menu.findSlot(inventory, index).orElse(-1);
-                if (scratch >= 0) break;
+                    && InventoryUtilsAccessor.canPickToSlot(inventory, index)) {
+                menu.findSlot(inventory, index).ifPresent(scratchSlots::add);
             }
         }
-        if (scratch < 0) return false;
-        return startPressureBatch(client, menu, candidates, scratch);
+        return !scratchSlots.isEmpty() && startPressureBatch(client, menu, candidates, scratchSlots);
     }
 
-    boolean startPressureBatch(Minecraft client, AbstractContainerMenu menu, List<OrderedStorageEntry> candidates, int scratch) {
+    boolean startPressureBatch(Minecraft client, AbstractContainerMenu menu, List<OrderedStorageEntry> candidates,
+                               List<Integer> scratchSlots) {
         var inventory = client.player.getInventory();
-        var batch = new ConfirmedMenuBatch(client, menu);
         var moves = new ArrayList<WholeReturn>(candidates.size());
+        int staged = 0;
         for (var entry : candidates) {
             var move = entry.wholeReturn(inventory, menu);
             if (move == null || moves.stream().anyMatch(move::overlaps)) return false;
+            moves.add(move);
+            if (entry.playerInventorySlot >= 9) staged++;
+        }
+        var distinctScratch = staged < 2 ? List.<Integer>of() : scratchSlots.stream().distinct()
+                .filter(slot -> moves.stream().noneMatch(move -> move.playerSlot() == slot))
+                .limit(staged).toList();
+        boolean parallel = staged > 1 && distinctScratch.size() == staged;
+        var batch = new ConfirmedMenuBatch(client, menu);
+        if (parallel) {
+            int lane = 0;
+            // Disjoint hands can all be staged before any box slot receives a stack.
+            for (var move : moves) {
+                if (move.entry().playerInventorySlot < 9) continue;
+                if (!batch.stagePlayer(move.playerSlot(), distinctScratch.get(lane++))) {
+                    parallel = false;
+                    batch = new ConfirmedMenuBatch(client, menu);
+                    break;
+                }
+            }
+        }
+        int lane = 0;
+        for (var move : moves) {
+            var entry = move.entry();
             int source = move.playerSlot();
             int target = entry.sourceContainerSlot;
             if (entry.playerInventorySlot < 9) {
                 if (!batch.swap(target, source)) return false;
-            } else if (!batch.stagePlayer(source, scratch) || !batch.swap(target, scratch) || !batch.swap(source, scratch)) {
-                return false;
+            } else {
+                int scratch = parallel ? distinctScratch.get(lane++) : scratchSlots.getFirst();
+                if ((!parallel && !batch.stagePlayer(source, scratch))
+                        || !batch.swap(target, scratch) || !batch.swap(source, scratch)) return false;
             }
-            moves.add(move);
         }
         if (!batch.send()) return false;
         this.ownedMenu = menu;

@@ -48,6 +48,11 @@ public final class QuickShulkerAdapter implements InventoryProvider, RuntimeComp
 
     OrderedStorageController orderedStorage() { return this.orderedStorage; }
 
+    /** Consumes the print requests whose source was found but had no usable destination. */
+    public Set<Item> takePrintSpaceWaits() {
+        return this.requests.takePrintSpaceWaits();
+    }
+
     public boolean protectsStoredCounterpart(Item item) {
         return this.orderedStorage.protectsStoredCounterpart(item);
     }
@@ -89,9 +94,7 @@ public final class QuickShulkerAdapter implements InventoryProvider, RuntimeComp
         }
         MaterialReservation.State state = operationStarted && this.requests.hasPendingSwitchRequest()
                 ? MaterialReservation.State.PENDING : MaterialReservation.State.UNAVAILABLE;
-        if (state == MaterialReservation.State.UNAVAILABLE) {
-            this.releaseResources();
-        }
+        this.synchronizeResources();
         return new MaterialReservation(request.token(), state);
     }
 
@@ -125,8 +128,13 @@ public final class QuickShulkerAdapter implements InventoryProvider, RuntimeComp
     }
 
     @Override
-    public void guardUnopenedPrint(MaterialRequest request, java.util.function.BooleanSupplier stillReachable) {
-        this.requests.guardUnopenedPrint(request, stillReachable);
+    public boolean guardUnopenedPrint(MaterialRequest request, java.util.function.BooleanSupplier stillReachable) {
+        return this.requests.guardUnopenedPrint(request, stillReachable);
+    }
+
+    @Override
+    public boolean blocksPrinterWhilePending() {
+        return !this.requests.waitingForOpenCooldown();
     }
 
     public boolean hasPendingRequest() {
@@ -211,7 +219,7 @@ public final class QuickShulkerAdapter implements InventoryProvider, RuntimeComp
             return;
         }
         if (this.requests.isCancelling()) {
-            this.requests.finishCancellation(containerId, items.size());
+            this.requests.finishCancellation(containerId, items, carried);
             this.synchronizeResources();
             return;
         }
@@ -301,7 +309,10 @@ public final class QuickShulkerAdapter implements InventoryProvider, RuntimeComp
         // The action broker has discarded its leases at this epoch boundary.
         this.resourcesAcquired = false;
         if ("work_switch_off".equals(event.reason()) && !Configs.Core.WORK_SWITCH.getBooleanValue()) {
-            this.orderedStorage.beginStoppedReturns(this.requests.hasUnsettledWithdrawal(), this.requests.movingBorrowedSlot());
+            this.requests.cancelPendingWorkOpen();
+            boolean canSyncPlayerMenu = !this.requests.isOpenHandler() && !this.needsInventoryCleanup();
+            this.orderedStorage.beginStoppedReturns(this.requests.hasUnsettledWithdrawal(), canSyncPlayerMenu,
+                    this.requests::playerStackBeforeWithdrawal);
         } else {
             this.orderedStorage.endStoppedReturns();
         }
@@ -315,7 +326,7 @@ public final class QuickShulkerAdapter implements InventoryProvider, RuntimeComp
     }
 
     private void synchronizeResources() {
-        boolean busy = this.requests.hasPendingSwitchRequest()
+        boolean busy = this.requests.hasPendingSwitchRequest() && !this.requests.waitingForOpenCooldown()
                 || this.requests.isOpenHandler()
                 || this.orderedStorage.hasPendingRestore();
         if (busy) {

@@ -13,6 +13,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.Collection;
 import java.util.function.LongSupplier;
+import java.util.function.Predicate;
 import me.aleksilassila.litematica.printer.Reference;
 import me.aleksilassila.litematica.printer.config.Configs;
 import me.aleksilassila.litematica.printer.core.diagnostics.RuntimeTiming;
@@ -113,33 +114,143 @@ class PrintReadyResidualFastPathTest {
         }
     }
 
-    @Test void synchronousMissingMaterialKnowsItsExactMovingOrdinaryConsumerOnlyDuringDispatch() throws Exception {
+    @ParameterizedTest @ValueSource(booleans = {false, true})
+    void synchronousMissingMaterialKnowsItsExactPlacementConsumerOnlyDuringDispatch(boolean piston) throws Exception {
         try (var f = new FastPathFixture(1, new PrinterBox(BlockPos.ZERO, BlockPos.ZERO))) {
             f.client.player.tickCount = 20;
             f.client.player.xo = f.client.player.getX() - .2;
             f.client.player.zo = f.client.player.getZ();
+            f.client.player.getInventory().clearContent();
             f.client.player.getInventory().setItem(0, new ItemStack(Items.FEATHER));
             @SuppressWarnings("unchecked")
             var chunks = (Map<Long, ChunkSchematic>) field(f.scanFixture, f.scanFixture.getClass(), "chunks");
-            chunks.get(0L).getSections()[4].setBlockState(0, 0, 0, Blocks.GLASS.defaultBlockState());
+            var block = piston ? Blocks.PISTON : Blocks.GLASS;
+            var material = block.asItem();
+            chunks.get(0L).getSections()[4].setBlockState(0, 0, 0, block.defaultBlockState());
             f.onRequest = () -> {
-                assertTrue(f.handler.isExecutingOrdinaryMaterial(Items.GLASS));
-                assertFalse(f.handler.isExecutingOrdinaryMaterial(Items.STONE));
+                assertTrue(f.handler.isExecutingPlacementMaterial(material));
+                assertFalse(f.handler.isExecutingPlacementMaterial(Items.STONE));
             };
             f.scanTick.invoke(f.scanFixture, 10L);
             f.tick(10L);
             f.handler.prepareIteration();
-            assertFalse(f.handler.isExecutingOrdinaryMaterial(Items.GLASS));
+            assertFalse(f.handler.isExecutingPlacementMaterial(material));
             f.handler.runIteration(f.scope);
             assertEquals(1, f.missingRequests);
-            assertFalse(f.handler.isExecutingOrdinaryMaterial(Items.GLASS), "A remembered action cannot authorize another provider");
+            assertFalse(f.handler.isExecutingPlacementMaterial(material), "A remembered action cannot authorize another provider");
         }
     }
 
-    @Test void openOrdinaryWithdrawalFindsUnbufferedSuppliesAtTheNativeReachEdge() throws Exception {
+    @ParameterizedTest @ValueSource(strings = {"air", "piston", "pistonRetry", "pistonBuffered", "repeaterSetting",
+            "hopper", "stairs", "wetStairs", "door", "orderedLever"})
+    void openOrdinaryWithdrawalFindsUnbufferedSuppliesAtTheNativeReachEdge(String device) throws Exception {
         boolean work = Configs.Core.WORK_SWITCH.getBooleanValue();
         var mode = Configs.Core.WORK_MODE_TYPE.getOptionListValue();
         try (var f = new FastPathFixture(0, new PrinterBox(0, 0, 0, 15, 2, 15))) {
+            Configs.Core.WORK_SWITCH.setBooleanValue(true);
+            Configs.Core.WORK_MODE_TYPE.setOptionListValue(me.aleksilassila.litematica.printer.enums.PrintModeType.PRINTER);
+            Configs.Core.CHECK_PLAYER_INTERACTION_RANGE.setBooleanValue(true);
+            f.installWaterPlayer();
+            var player = f.client.player;
+            player.getInventory().setItem(40, ItemStack.EMPTY);
+            var origin = new BlockPos(8, 0, 8);
+            set(player, Entity.class, "position", new Vec3(8.5, 0, 8.5));
+            set(player, Entity.class, "blockPosition", origin);
+            player.tickCount = 20;
+            player.xo = 8.3;
+            player.zo = 8.5;
+            @SuppressWarnings("unchecked")
+            var chunks = (Map<Long, ChunkSchematic>) field(f.scanFixture, f.scanFixture.getClass(), "chunks");
+            var section = chunks.get(0L).getSections()[4];
+            boolean lever = device.equals("orderedLever");
+            var originBlock = lever ? Blocks.LEVER : Blocks.STONE;
+            section.setBlockState(8, 0, 8, originBlock.defaultBlockState());
+            section.setBlockState(13, 0, 8, Blocks.GLASS.defaultBlockState());
+            section.setBlockState(8, 1, 8, Blocks.DIRT.defaultBlockState());
+            var neighbor = switch (device) {
+                case "piston", "pistonRetry", "pistonBuffered" -> Blocks.PISTON;
+                case "repeaterSetting" -> Blocks.REPEATER;
+                case "hopper" -> Blocks.HOPPER;
+                case "stairs", "wetStairs" -> Blocks.OAK_STAIRS;
+                case "door" -> Blocks.OAK_DOOR;
+                default -> Blocks.AIR;
+            };
+            boolean guideStock = device.equals("hopper") || device.equals("stairs");
+            boolean unknown = device.equals("wetStairs") || neighbor == Blocks.OAK_DOOR;
+            if (guideStock || unknown) section.setBlockState(10, 0, 8, Blocks.PISTON.defaultBlockState());
+            var required = neighbor.defaultBlockState();
+            if (device.equals("wetStairs")) required = required.setValue(BlockStateProperties.WATERLOGGED, true);
+            if (device.equals("repeaterSetting")) {
+                @SuppressWarnings("unchecked")
+                var blocks = (Map<BlockPos, BlockState>) field(f.client.level, f.client.level.getClass(), "world");
+                blocks.put(origin.east(), required);
+                required = required.setValue(BlockStateProperties.DELAY, 2);
+            }
+            section.setBlockState(9, 0, 8, required);
+            f.scanTick.invoke(f.scanFixture, 10L);
+            f.tick(10L);
+            f.handler.prepareIteration();
+            f.targets.invalidateCandidates();
+            var queue = (me.aleksilassila.litematica.printer.handler.handlers.print.SortedSchematicTargetQueue)
+                    get(f.targets, PrintTargetScheduler.class, "sortedTargets");
+            queue.requeue(origin);
+            assertEquals(origin, f.targets.readyOrdinaryTargets(10).iterator().next());
+            assertTrue(f.handler.additionalMaterialsInOpenBox().isEmpty(), "An active withdrawal is required");
+            f.targets.waitForMaterial(origin, 10, true, new net.minecraft.world.item.Item[]{originBlock.asItem()});
+            if (lever) {
+                assertEquals(Set.of(Items.LEVER, Items.GLASS, Items.DIRT), f.handler.movingReturnDemand(Items.LEVER));
+                assertTrue(f.handler.upcomingOrdinaryMaterials().isEmpty());
+                assertTrue(f.handler.additionalMaterialsInOpenBox().isEmpty());
+                section.setBlockState(8, 0, 8, Blocks.AIR.defaultBlockState());
+                assertNull(f.handler.movingReturnDemand(Items.LEVER));
+                return;
+            }
+            boolean orderedRetry = device.equals("pistonRetry");
+            boolean orderedBuffered = device.equals("pistonBuffered");
+            if (orderedRetry) f.targets.deferUntil(origin.east(), 14L);
+            if (orderedBuffered) queue.requeue(origin.east());
+            assertEquals(orderedBuffered ? 1 : 0, queue.pendingTargetCount());
+            var glass = origin.east(5);
+            f.reads.clear();
+            f.handler.movingReturnDemand(Items.STONE);
+            int protectionReads = f.reads.getOrDefault(glass, 0);
+            assertEquals(!unknown, protectionReads > 0, "Protection can stop at the first unknown requirement");
+            assertEquals(orderedRetry || orderedBuffered || guideStock || unknown ? List.of() : List.of(Items.GLASS),
+                    f.handler.upcomingOrdinaryMaterials(), "An ordered retry still fences additional supplies");
+            assertEquals(protectionReads, f.reads.getOrDefault(glass, 0));
+            var sameBoxMaterials = switch (device) {
+                case "piston", "pistonRetry", "pistonBuffered" -> Set.of(Items.GLASS, Items.PISTON);
+                default -> Set.of(Items.GLASS);
+            };
+            assertEquals(sameBoxMaterials, Set.copyOf(f.handler.additionalMaterialsInOpenBox()),
+                    "An open box can supply same-layer placements without supplying a repeater setting change");
+            int boxReads = f.reads.getOrDefault(glass, 0);
+            assertTrue(unknown ? boxReads > protectionReads : boxReads == protectionReads,
+                    "Only a partial demand needs a scan when the box has room");
+            assertEquals(guideStock ? Set.of() : sameBoxMaterials, Set.copyOf(f.handler.additionalMaterialsInOpenBox(true)),
+                    "Reclaiming space near a guided placement does not draw speculative stock");
+            var protectedMaterials = switch (device) {
+                case "piston", "pistonRetry", "pistonBuffered" -> Set.of(Items.STONE, Items.GLASS, Items.DIRT, Items.PISTON);
+                case "repeaterSetting" -> Set.of(Items.STONE, Items.GLASS, Items.DIRT, Items.REPEATER);
+                case "hopper", "stairs" -> Set.of(Items.STONE, Items.GLASS, Items.DIRT, Items.PISTON, neighbor.asItem());
+                case "wetStairs", "door" -> null;
+                default -> Set.of(Items.STONE, Items.GLASS, Items.DIRT);
+            };
+            assertEquals(protectedMaterials, f.handler.movingReturnDemand(Items.STONE));
+            assertEquals(boxReads, f.reads.getOrDefault(glass, 0), "All later callers reuse the result");
+            assertEquals(orderedBuffered ? 1 : 0, queue.pendingTargetCount(),
+                    "Shopping must not insert predicted targets into the execution queue");
+            if (orderedRetry) assertEquals(Set.of(origin, origin.east()), Set.copyOf(f.targets.retainedTargets()));
+        } finally {
+            Configs.Core.WORK_MODE_TYPE.setOptionListValue(mode);
+            Configs.Core.WORK_SWITCH.setBooleanValue(work);
+        }
+    }
+
+    @Test void aMovingWithdrawalOffersAllNearbyMaterialsBeforeTheBoxChoosesItsBatch() throws Exception {
+        boolean work = Configs.Core.WORK_SWITCH.getBooleanValue();
+        var mode = Configs.Core.WORK_MODE_TYPE.getOptionListValue();
+        try (var f = new FastPathFixture(0, new PrinterBox(0, 0, 0, 15, 0, 15))) {
             Configs.Core.WORK_SWITCH.setBooleanValue(true);
             Configs.Core.WORK_MODE_TYPE.setOptionListValue(me.aleksilassila.litematica.printer.enums.PrintModeType.PRINTER);
             Configs.Core.CHECK_PLAYER_INTERACTION_RANGE.setBooleanValue(true);
@@ -151,25 +262,30 @@ class PrintReadyResidualFastPathTest {
             player.tickCount = 20;
             player.xo = 8.3;
             player.zo = 8.5;
+
             @SuppressWarnings("unchecked")
             var chunks = (Map<Long, ChunkSchematic>) field(f.scanFixture, f.scanFixture.getClass(), "chunks");
             var section = chunks.get(0L).getSections()[4];
             section.setBlockState(8, 0, 8, Blocks.STONE.defaultBlockState());
-            section.setBlockState(13, 0, 8, Blocks.GLASS.defaultBlockState());
-            section.setBlockState(8, 1, 8, Blocks.DIRT.defaultBlockState());
+            var palette = BuiltInRegistries.BLOCK.stream().filter(block -> {
+                String path = BuiltInRegistries.BLOCK.getKey(block).getPath();
+                return path.endsWith("_wool") || path.endsWith("_concrete");
+            }).iterator();
+            var materials = new HashSet<net.minecraft.world.item.Item>();
+            for (BlockPos pos : BlockPos.betweenClosed(new BlockPos(5, 0, 5), new BlockPos(10, 0, 10))) {
+                if (pos.equals(origin) || !palette.hasNext()) continue;
+                Block block = palette.next();
+                section.setBlockState(pos.getX(), 0, pos.getZ(), block.defaultBlockState());
+                materials.add(block.asItem());
+            }
+            assertEquals(32, materials.size());
             f.scanTick.invoke(f.scanFixture, 10L);
             f.tick(10L);
             f.handler.prepareIteration();
             f.targets.invalidateCandidates();
-            var queue = (me.aleksilassila.litematica.printer.handler.handlers.print.SortedSchematicTargetQueue)
-                    get(f.targets, PrintTargetScheduler.class, "sortedTargets");
-            queue.requeue(origin);
-            assertEquals(origin, f.targets.readyOrdinaryTargets(10).iterator().next());
             f.targets.waitForMaterial(origin, 10, true, new net.minecraft.world.item.Item[]{Items.STONE});
-            assertEquals(0, queue.pendingTargetCount());
-            assertEquals(List.of(Items.GLASS), f.handler.upcomingOrdinaryMaterials());
-            assertEquals(Set.of(Items.STONE, Items.GLASS, Items.DIRT), f.handler.movingReturnDemand(Items.STONE));
-            assertEquals(0, queue.pendingTargetCount(), "Shopping must not insert predicted targets into the execution queue");
+
+            assertEquals(materials, Set.copyOf(f.handler.upcomingOrdinaryMaterials()));
         } finally {
             Configs.Core.WORK_MODE_TYPE.setOptionListValue(mode);
             Configs.Core.WORK_SWITCH.setBooleanValue(work);
@@ -676,12 +792,13 @@ class PrintReadyResidualFastPathTest {
     }
 
     private static final class CachedPrintHandler extends PrintHandler {
+        private Predicate<BlockPos> reach = pos -> true;
         CachedPrintHandler(PrinterRuntime runtime) { super(runtime); }
         void prepareIteration() { this.updateVariables(TickContext.capture()); this.preprocess(); }
         @Override protected List<PrinterBox> getScanSourceBoxes(PrinterBox box) { return List.of(box); }
         @Override protected java.util.function.Predicate<BlockPos> createScanReachPredicate() { return this::canReachIterationPosition; }
         @Override protected java.util.function.Predicate<BlockPos> createSelectionRangePredicate() { return this::isInSelectionRange; }
-        @Override protected boolean canReachIterationPosition(BlockPos pos) { return true; }
+        @Override protected boolean canReachIterationPosition(BlockPos pos) { return this.reach.test(pos); }
         @Override protected boolean isInSelectionRange(BlockPos pos) { return true; }
         @Override protected boolean isSchematicBlock(BlockPos pos) { return true; }
     }

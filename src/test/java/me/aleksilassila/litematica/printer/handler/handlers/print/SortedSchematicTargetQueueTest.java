@@ -2,7 +2,10 @@ package me.aleksilassila.litematica.printer.handler.handlers.print;
 
 import net.minecraft.core.BlockPos;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import me.aleksilassila.litematica.printer.enums.RadiusShapeType;
+import me.aleksilassila.litematica.printer.printer.PrinterBox;
 import me.aleksilassila.litematica.printer.utils.ConfigUtils.InteractionRange;
 
 import java.util.ArrayList;
@@ -10,6 +13,7 @@ import java.util.List;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.Item;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicReference;
 import me.aleksilassila.litematica.printer.feature.print.PrintPlanner;
 import me.aleksilassila.litematica.printer.utils.minecraft.BlockUtils;
@@ -17,7 +21,9 @@ import net.minecraft.resources.Identifier;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+import me.aleksilassila.litematica.printer.handler.scan.ScanAvailability;
 import me.aleksilassila.litematica.printer.handler.scan.ScanCache;
+import me.aleksilassila.litematica.printer.handler.scan.ScanCandidateIterable;
 import me.aleksilassila.litematica.printer.handler.scan.ScanEngine;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -29,37 +35,41 @@ class SortedSchematicTargetQueueTest {
         return new MovingPrintWindow(x, y, z, dx, dz, 0, new InteractionRange(null, 64, reach));
     }
 
-    @Test void aMissingHandMaterialDoesNotClassifyTheSameMovingCandidateTwice() {
+    @Test void aMissingHandMaterialRanksEachMovingCandidateOnce() {
         net.minecraft.SharedConstants.tryDetectVersion();
         net.minecraft.server.Bootstrap.bootStrap();
-        var reads = new java.util.concurrent.atomic.AtomicInteger();
-        var positions = java.util.stream.IntStream.range(0, 128)
-                .mapToObj(i -> new BlockPos(i % 16, 0, i / 16)).toList();
+        var engine = new ScanEngine(() -> null, () -> null, new ScanCache());
+        var checks = new java.util.concurrent.atomic.AtomicInteger();
+        var queue = new SortedSchematicTargetQueue(engine, () -> Items.GLASS,
+                pos -> pos.getX() % 2 == 0 ? Items.DIRT : Items.STONE,
+                () -> false, () -> null, () -> java.util.Set.of(Items.STONE));
         var window = physicalWindow(8.5, .5, 8.5, .1, 0, 64);
-        var iterator = new MaterialBatchIterator(positions, () -> Items.GLASS, () -> null, item -> false,
-                () -> java.util.Set.of(Items.STONE), () -> window, pos -> {
-                    reads.incrementAndGet();
-                    return pos.getX() % 2 == 0 ? Items.DIRT : Items.STONE;
-                }, () -> true, pos -> true, pos -> {}, List.of(), BlockPos::compareTo);
-        assertTrue(iterator.hasNext());
-        reads.set(0);
-        assertEquals(1, iterator.next().getX());
-        assertEquals(128, reads.get());
+        queue.updateMovement(window);
+        for (int i = 0; i < 128; i++) queue.requeue(new BlockPos(i % 16, 0, i / 16));
+        assertEquals(1, queue.peekPosition(pos -> {
+            checks.incrementAndGet();
+            return true;
+        }).getX());
+        assertEquals(128, checks.get());
     }
 
-    @Test void aRemappedMovingTargetUsesTheLiveHandWhileTheReserveStillWins() {
+    @Test void aMovingTargetUsesTheLiveHandWhileTheReserveStillWins() {
         net.minecraft.SharedConstants.tryDetectVersion();
         net.minecraft.server.Bootstrap.bootStrap();
+        var engine = new ScanEngine(() -> null, () -> null, new ScanCache());
         var positions = List.of(BlockPos.ZERO, BlockPos.ZERO.east(), BlockPos.ZERO.east(2));
         var window = physicalWindow(.5, .5, .5, .1, 0, 6);
         for (boolean reserved : List.of(false, true)) {
-            Item[] materials = {Items.DIRT, Items.STONE, Items.DIRT};
-            var iterator = new MaterialBatchIterator(positions, () -> Items.GLASS, () -> Items.DIRT,
-                    item -> reserved && item == Items.GLASS, () -> java.util.Set.of(Items.STONE), () -> window,
-                    pos -> materials[pos.getX()], () -> true, pos -> true, pos -> {}, List.of(), BlockPos::compareTo);
-            assertTrue(iterator.hasNext()); // Open the segment before the world changes.
-            materials[2] = Items.GLASS;
-            assertEquals(positions.get(reserved ? 1 : 2), iterator.next());
+            Item[] materials = {Items.DIRT, Items.STONE, Items.GLASS};
+            var hand = new AtomicReference<>(Items.FEATHER);
+            var queue = new SortedSchematicTargetQueue(engine, hand::get, pos -> materials[pos.getX()],
+                    () -> true, () -> reserved ? Items.GLASS : null, () -> java.util.Set.of(Items.STONE));
+            queue.updateMovement(window);
+            positions.forEach(queue::requeue);
+            var round = queue.iterator();
+            assertTrue(round.hasNext());
+            hand.set(Items.GLASS);
+            assertEquals(positions.get(reserved ? 1 : 2), round.next());
         }
     }
 
@@ -70,7 +80,7 @@ class SortedSchematicTargetQueueTest {
         var belowFeet = new BlockPos(0, -4, 0);
         for (RadiusShapeType shape : RadiusShapeType.values()) {
             var window = new MovingPrintWindow(.5, 1.62, .5, -.1, 0, 0, new InteractionRange(shape, 4, 5.5));
-            var demand = window.localDemand(List.of(window.protectionBounds()), Items.DIRT, 0, b -> true,
+            var demand = window.localDemand(List.of(window.protectionBounds()), Items.DIRT, 0, false, b -> true,
                     pos -> pos.equals(corner) ? Items.GLASS : pos.equals(belowFeet) ? Items.STONE : Items.AIR, p -> false);
             assertEquals(shape == RadiusShapeType.CUBE, demand.protectedItems().contains(Items.GLASS));
             assertEquals(shape == RadiusShapeType.CUBE, window.inRange(corner, 0));
@@ -79,6 +89,44 @@ class SortedSchematicTargetQueueTest {
         var shortReach = new MovingPrintWindow(.5, 1.62, .5, -.1, 0, 0,
                 new InteractionRange(RadiusShapeType.CUBE, 4, 4.5));
         assertFalse(shortReach.inRange(corner, 0), "The cube must still respect physical reach");
+    }
+
+    @Test void nearbyBoxSuppliesPreferTargetsStillReachableAfterAWithdrawal() {
+        net.minecraft.SharedConstants.tryDetectVersion();
+        net.minecraft.server.Bootstrap.bootStrap();
+        var leaving = new BlockPos(5, 0, 8);
+        var ahead = new BlockPos(11, 0, 8);
+        var window = physicalWindow(8.5, 1.62, 8.5, .5, 0, 5.5);
+        var demand = window.localDemand(List.of(window.protectionBounds()), Items.DIRT, 0, false, box -> true,
+                pos -> pos.equals(leaving) ? Items.STONE : pos.equals(ahead) ? Items.GLASS : Items.AIR, pos -> false);
+
+        assertTrue(window.inRange(leaving, 3));
+        assertFalse(window.inRange(leaving, 6));
+        assertTrue(window.inRange(ahead, 6));
+        assertEquals(List.of(Items.GLASS, Items.STONE), demand.supplies());
+        assertTrue(demand.protectedItems().containsAll(List.of(Items.GLASS, Items.STONE, Items.DIRT)));
+    }
+
+    @Test void movingWithdrawalChoosesMaterialThatWillStayReachableWhileTheBoxOpens() {
+        net.minecraft.SharedConstants.tryDetectVersion();
+        net.minecraft.server.Bootstrap.bootStrap();
+        var rear = new BlockPos(5, 0, 8);
+        var front = new BlockPos(11, 0, 8);
+        var stock = new AtomicReference<Set<Item>>(Set.of());
+        var queue = new SortedSchematicTargetQueue(new ScanEngine(() -> null, () -> null, new ScanCache()),
+                () -> Items.FEATHER, pos -> pos.equals(rear) ? Items.STONE : Items.GLASS,
+                () -> true, () -> null, stock::get);
+        queue.requeue(rear);
+        queue.requeue(front);
+        var east = physicalWindow(8.5, 1.62, 8.5, .5, 0, 5.5);
+        queue.updateMovement(east);
+        assertTrue(east.inRange(rear, 3) && east.inRange(front, 3));
+        assertEquals(front, queue.peekPosition());
+        queue.updateMovement(physicalWindow(8.5, 1.62, 8.5, -.5, 0, 5.5));
+        assertEquals(rear, queue.peekPosition());
+        queue.updateMovement(east);
+        stock.set(Set.of(Items.GLASS, Items.STONE));
+        assertEquals(rear, queue.peekPosition(), "Both materials can be placed before opening a box");
     }
 
     @Test void aMovingDeliveryRanksOnceAndUsesTheCurrentHandAndDirection() {
@@ -134,6 +182,42 @@ class SortedSchematicTargetQueueTest {
         assertTrue(queue.upcomingOrdinaryMaterials((pos, item) -> true).isEmpty());
     }
 
+    @Test void theOpenSourceBoxCanMatchMaterialsRankedAfterTheFirst24WithinTheSameSegment() {
+        net.minecraft.SharedConstants.tryDetectVersion();
+        net.minecraft.server.Bootstrap.bootStrap();
+        var window = new MovingPrintWindow(.47, 1.62, .36, .1, 0, 0,
+                new InteractionRange(RadiusShapeType.SPHERE, 6, 5.5));
+        var positions = new ArrayList<BlockPos>();
+        for (var pos : BlockPos.betweenClosed(-2, 0, -2, 2, 0, 2)) positions.add(pos.immutable());
+        positions.add(new BlockPos(0, 0, 3));
+        positions.sort(java.util.Comparator.comparingDouble(window::supplyOrder));
+
+        Item blackGlass = block("black_stained_glass").asItem();
+        var boxStock = List.of(Items.CRACKED_DEEPSLATE_TILES, blackGlass, Items.DIAMOND_BLOCK);
+        var earlier = net.minecraft.core.registries.BuiltInRegistries.ITEM.stream()
+                .filter(item -> item instanceof net.minecraft.world.item.BlockItem && item != Items.AIR && !boxStock.contains(item))
+                .limit(24).toList();
+        var byPos = new java.util.HashMap<BlockPos, Item>();
+        for (int i = 0; i < earlier.size(); i++) byPos.put(positions.get(i), earlier.get(i));
+        byPos.put(positions.get(24), Items.CRACKED_DEEPSLATE_TILES);
+        byPos.put(positions.get(25), blackGlass);
+        var device = new BlockPos(0, 0, 4);
+        var later = new BlockPos(0, 0, 5);
+        byPos.put(later, Items.DIAMOND_BLOCK);
+        var queue = new SortedSchematicTargetQueue(new ScanEngine(() -> null, () -> null, new ScanCache()),
+                () -> Items.FEATHER, byPos::get);
+        positions.forEach(queue::requeue);
+        queue.requeue(device);
+        queue.requeue(later);
+        queue.updateMovement(window);
+        assertTrue(window.inRange(later, 6), "The device alone excludes this otherwise reachable source item");
+
+        var plan = queue.upcomingOrdinaryMaterials((pos, item) -> true);
+        assertEquals(earlier, plan.stream().limit(24).toList());
+        assertEquals(List.of(Items.CRACKED_DEEPSLATE_TILES, blackGlass),
+                plan.stream().filter(boxStock::contains).toList(), "The open box matches after the segment is ranked");
+    }
+
     @Test void aMaterialPlanBelongsOnlyToAnActiveOrdinaryWithdrawalOnItsOwnLayer() {
         net.minecraft.SharedConstants.tryDetectVersion();
         net.minecraft.server.Bootstrap.bootStrap();
@@ -148,8 +232,8 @@ class SortedSchematicTargetQueueTest {
         assertTrue(scheduler.upcomingOrdinaryMaterials((p, i) -> true).isEmpty());
         assertEquals(stone, scheduler.readyOrdinaryTargets(1).iterator().next());
         scheduler.waitForMaterial(stone, 1, true, new Item[]{Items.STONE});
-        assertEquals(stone, scheduler.ordinaryWithdrawalFor(Items.STONE));
-        org.junit.jupiter.api.Assertions.assertNull(scheduler.ordinaryWithdrawalFor(Items.DIRT));
+        assertEquals(stone, scheduler.withdrawalFor(Items.STONE));
+        org.junit.jupiter.api.Assertions.assertNull(scheduler.withdrawalFor(Items.DIRT));
         assertEquals(List.of(Items.GLASS), scheduler.upcomingOrdinaryMaterials((p, i) -> true));
         queue.remove(glass);
         assertTrue(scheduler.upcomingOrdinaryMaterials((p, i) -> true).isEmpty());
@@ -163,10 +247,11 @@ class SortedSchematicTargetQueueTest {
         var window = physicalWindow(.5, 1.5, .5, .25, 0, 4.5);
         var box = new me.aleksilassila.litematica.printer.printer.PrinterBox(-2, 0, -2, 2, 1, 2);
         var materials = net.minecraft.core.registries.BuiltInRegistries.ITEM.stream()
-                .filter(item -> item instanceof net.minecraft.world.item.BlockItem).limit(50).toList();
+                .filter(item -> item instanceof net.minecraft.world.item.BlockItem && !PrintPlanner.isGuideStock(item))
+                .limit(50).toList();
         java.util.function.Function<BlockPos, Item> lookup = pos -> materials.get(
                 pos.getX() + 2 + 5 * (pos.getZ() + 2) + 25 * pos.getY());
-        var demand = window.localDemand(List.of(box), Items.FEATHER, 0, ignored -> true, lookup, pos -> pos.equals(BlockPos.ZERO));
+        var demand = window.localDemand(List.of(box), Items.FEATHER, 0, false, ignored -> true, lookup, pos -> pos.equals(BlockPos.ZERO));
         var needed = demand.protectedItems();
         assertTrue(needed.containsAll(materials));
         assertTrue(needed.contains(Items.FEATHER));
@@ -174,12 +259,35 @@ class SortedSchematicTargetQueueTest {
         assertTrue(demand.supplies().contains(lookup.apply(new BlockPos(-1, 0, 0))));
         assertFalse(demand.supplies().contains(lookup.apply(BlockPos.ZERO)), "Pending placement protects its material without buying another stack");
         assertFalse(demand.supplies().contains(lookup.apply(BlockPos.ZERO.above())), "Another layer is only protected");
-        org.junit.jupiter.api.Assertions.assertNull(window.localDemand(List.of(box), Items.FEATHER, 0,
+        org.junit.jupiter.api.Assertions.assertNull(window.localDemand(List.of(box), Items.FEATHER, 0, true,
                 ignored -> false, lookup, pos -> false), "An unloaded chunk cannot relax protection");
-        org.junit.jupiter.api.Assertions.assertNull(window.localDemand(List.of(box), Items.FEATHER, 0,
-                ignored -> true, pos -> pos.equals(BlockPos.ZERO) ? null : lookup.apply(pos), pos -> false),
+        var partial = window.localDemand(List.of(box), Items.FEATHER, 0, true, ignored -> true,
+                pos -> pos.equals(BlockPos.ZERO) ? null : lookup.apply(pos), pos -> false);
+        org.junit.jupiter.api.Assertions.assertNull(partial.protectedItems(),
                 "A device with an unresolved material requirement preserves the normal protection");
+        assertTrue(partial.supplies().contains(lookup.apply(BlockPos.ZERO.east())));
+        assertFalse(partial.supplies().contains(lookup.apply(BlockPos.ZERO.above())));
         org.junit.jupiter.api.Assertions.assertNull(physicalWindow(0, 0, 0, .25, 0, 64).protectionBounds());
+    }
+
+    @Test void knownGuideMaterialsProtectStockWithoutBecomingOptionalSupplies() {
+        net.minecraft.SharedConstants.tryDetectVersion();
+        net.minecraft.server.Bootstrap.bootStrap();
+        var window = physicalWindow(.5, 1.5, .5, .25, 0, 5);
+        var box = new PrinterBox(0, 0, 0, 2, 0, 0);
+        var hopper = Blocks.HOPPER.defaultBlockState();
+        var stairs = Blocks.OAK_STAIRS.defaultBlockState();
+        var materials = List.of(PrintPlanner.guideStock(hopper), PrintPlanner.guideStock(stairs), Items.STONE);
+        var demand = window.localDemand(List.of(box), Items.DIRT, 0, false,
+                ignored -> true, pos -> materials.get(pos.getX()), pos -> false);
+        assertEquals(Set.of(Items.DIRT, Items.HOPPER, Items.OAK_STAIRS, Items.STONE), demand.protectedItems());
+        assertEquals(List.of(Items.STONE), demand.supplies());
+        assertFalse(demand.completeSupplyForecast());
+        var wetStairs = stairs.setValue(BlockStateProperties.WATERLOGGED, true);
+        var unresolved = window.localDemand(List.of(box), Items.DIRT, 0, true, ignored -> true,
+                pos -> pos.getX() == 1 ? PrintPlanner.guideStock(wetStairs) : materials.get(pos.getX()), pos -> false);
+        org.junit.jupiter.api.Assertions.assertNull(unresolved.protectedItems());
+        assertEquals(List.of(Items.STONE), unresolved.supplies());
     }
 
     private static Block block(String id) {
@@ -235,6 +343,70 @@ class SortedSchematicTargetQueueTest {
         assertFalse(due.hasNext());
     }
 
+    @Test void aCompletedDeviceRetryDoesNotClaimItsReadmittedAdjustment() {
+        net.minecraft.SharedConstants.tryDetectVersion();
+        net.minecraft.server.Bootstrap.bootStrap();
+        var engine = new ScanEngine(() -> null, () -> null, new ScanCache());
+        BlockPos device = BlockPos.ZERO, tail = device.east();
+        var queue = new SortedSchematicTargetQueue(engine, () -> Items.STONE,
+                pos -> pos.equals(device) ? null : Items.STONE);
+        var scheduler = new PrintTargetScheduler(queue, () -> {});
+        scheduler.setSortedMode(true);
+        queue.requeue(device);
+        queue.requeue(tail);
+        scheduler.sortedPositions(List.of(new PrinterBox(device, tail)), null, null, null, 0);
+
+        assertEquals(device, scheduler.readyOrdinaryTargets(10).iterator().next());
+        scheduler.waitForMaterial(device, 10, true, new Item[]{Items.REPEATER});
+        scheduler.wakeMaterials(items -> items[0] == Items.REPEATER);
+        assertEquals(device, scheduler.readyOrdinaryTargets(11).iterator().next());
+        scheduler.removeRetry(device);
+        scheduler.onResult(device, new PrintPlacementResult(true, false,
+                PrintPlacementResult.TaskEvent.SUCCESS, 8), false);
+        assertFalse(scheduler.retainedTargets().contains(device));
+
+        // The next scan admits a separate repeater adjustment at the same coordinate.
+        queue.requeue(device);
+        scheduler.sortedPositions(List.of(new PrinterBox(device, tail.east())), null, null, null, 0);
+
+        var resumed = scheduler.readyOrdinaryTargets(12).iterator();
+        assertEquals(device, resumed.next(), "The earlier retry no longer owns the adjustment");
+        assertEquals(tail, resumed.next(), "The adjustment must not stall the remaining ordinary target");
+        assertFalse(resumed.hasNext());
+    }
+
+    @Test void aNewDeviceAfterScopeChangeDoesNotEndPreparedDeliveryTickEarly() {
+        net.minecraft.SharedConstants.tryDetectVersion();
+        net.minecraft.server.Bootstrap.bootStrap();
+        var engine = new ScanEngine(() -> null, () -> null, new ScanCache());
+        BlockPos device = BlockPos.ZERO, prepared = device.east(), tail = device.east(2);
+        var queue = new SortedSchematicTargetQueue(engine, () -> Items.OAK_SLAB,
+                pos -> pos.equals(device) ? null : pos.equals(prepared) ? Items.OAK_SLAB : Items.STONE);
+        var scheduler = new PrintTargetScheduler(queue, () -> {});
+        scheduler.setSortedMode(true);
+        queue.requeue(tail);
+        scheduler.sortedPositions(List.of(new PrinterBox(device, tail)), null, null, null, 0);
+        assertTrue(scheduler.readyOrdinaryTargets(10).iterator().hasNext());
+
+        scheduler.waitForMaterial(prepared, 10, true, new Item[]{Items.OAK_SLAB});
+        scheduler.wakeMaterials(items -> items[0] == Items.OAK_SLAB);
+        scheduler.sortedPositions(List.of(new PrinterBox(device, tail.east())), null, null, null, 0);
+        queue.requeue(device);
+
+        var ready = scheduler.readyOrdinaryTargets(11);
+        var round = ready.iterator();
+        assertEquals(prepared, round.next());
+        scheduler.removeRetry(prepared);
+        scheduler.onResult(prepared, new PrintPlacementResult(true, false,
+                PrintPlacementResult.TaskEvent.SUCCESS, 8), false);
+
+        assertEquals(ScanAvailability.READY, ready.availability());
+        assertTrue(round.hasNext(), "A ready device and tail must stay available in the same tick");
+        assertEquals(device, round.next());
+        assertEquals(tail, round.next());
+        assertFalse(round.hasNext());
+    }
+
     @Test void aVisitedDeviceReadyNextTickRetainsPriorityOverTheUnfinishedTail() {
         net.minecraft.SharedConstants.tryDetectVersion();
         net.minecraft.server.Bootstrap.bootStrap();
@@ -250,6 +422,150 @@ class SortedSchematicTargetQueueTest {
         assertEquals(1, current.next().getX());
         assertEquals(device, scheduler.peekReadyTarget(11L));
         assertEquals(device, scheduler.readyOrdinaryTargets(11L).iterator().next());
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void anOrderedRetryInterruptsHeldMaterialOnlyAfterANeighborUpdate(boolean neighborUpdate) {
+        net.minecraft.SharedConstants.tryDetectVersion();
+        net.minecraft.server.Bootstrap.bootStrap();
+        var engine = new ScanEngine(() -> null, () -> null, new ScanCache());
+        var device = BlockPos.ZERO;
+        var queue = new SortedSchematicTargetQueue(engine, () -> Items.STONE,
+                pos -> pos.equals(device) ? null : Items.STONE);
+        var scheduler = new PrintTargetScheduler(queue, () -> {});
+        scheduler.setSortedMode(true);
+        var boxes = List.of(new PrinterBox(device, new BlockPos(3, 0, 3)));
+        var range = new InteractionRange(RadiusShapeType.SPHERE, 6, 5.5);
+        for (int x = 0; x < 4; x++) for (int z = 0; z < 4; z++) queue.requeue(new BlockPos(x, 0, z));
+        scheduler.sortedPositions(boxes, null, null, null, 0);
+        assertEquals(device, scheduler.readyOrdinaryTargets(10).iterator().next());
+        scheduler.deferUntil(device, 14);
+
+        var ordinary = new java.util.HashSet<BlockPos>();
+        // The unconfirmed timer expires at 14. The 15 held stone targets finish at 25.
+        int retryTick = neighborUpdate ? 13 : 26;
+        ScanCandidateIterable previous = null;
+        for (int tick = 11; tick <= (neighborUpdate ? 14 : retryTick); tick++) {
+            var window = new MovingPrintWindow(1.5 + .1 * (tick - 11), 1.62, 1.5, .1, 0, 0, range);
+            queue.updateMovement(window);
+            scheduler.retainWithin(boxes, pos -> window.inRange(pos, 0));
+            assertTrue(window.inRange(device, 0));
+            if (neighborUpdate && tick == 13) scheduler.wake(device.above());
+            var ready = scheduler.readyOrdinaryTargets(tick);
+            if (tick == retryTick) assertFalse(previous.iterator().hasNext(), "An old iterator cannot consume the retry");
+            if (!neighborUpdate && tick == 14) assertTrue(previous.isValid(), "A timer alone preserves the held batch");
+            var dispatched = ready.iterator().next();
+            previous = ready;
+            if (tick == retryTick) assertEquals(device, dispatched);
+            else assertTrue(!device.equals(dispatched) && ordinary.add(dispatched));
+            scheduler.removeRetry(dispatched);
+            scheduler.onResult(dispatched, new PrintPlacementResult(true, false,
+                    PrintPlacementResult.TaskEvent.SUCCESS, 8), false);
+        }
+        assertEquals(neighborUpdate ? 3 : 15, ordinary.size());
+    }
+
+    @Test void aDeviceThatFailsItsRetryYieldsToTheRestOfTheCurrentOrdinaryRound() {
+        net.minecraft.SharedConstants.tryDetectVersion();
+        net.minecraft.server.Bootstrap.bootStrap();
+        var engine = new ScanEngine(() -> null, () -> null, new ScanCache());
+        var device = BlockPos.ZERO;
+        var queue = new SortedSchematicTargetQueue(engine, () -> Items.STONE,
+                pos -> pos.equals(device) ? null : Items.STONE);
+        var scheduler = new PrintTargetScheduler(queue, () -> {});
+        scheduler.setSortedMode(true);
+        queue.requeue(device);
+        for (int x = 2; x <= 6; x++) queue.requeue(device.east(x));
+        assertEquals(device, scheduler.readyOrdinaryTargets(10).iterator().next());
+        scheduler.deferUntil(device, 11);
+
+        var targets = scheduler.readyOrdinaryTargets(11).iterator();
+        assertEquals(device, targets.next());
+        scheduler.removeRetry(device);
+        scheduler.deferUntil(device, 12L);
+        assertEquals(device.east(2), targets.next());
+        // A rebuilt snapshot would insert this new ordinary block before its remaining tail.
+        queue.requeue(device.east());
+        for (int tick = 12; tick <= 15; tick++) {
+            assertEquals(device.east(tick - 9), scheduler.readyOrdinaryTargets(tick).iterator().next());
+        }
+        var nextRound = scheduler.readyOrdinaryTargets(16).iterator();
+        assertEquals(device, nextRound.next());
+        scheduler.removeRetry(device);
+        assertEquals(device.east(), nextRound.next());
+    }
+
+    @Test void aMaterialBlockedDeviceOnlyInterruptsTheWarmTailWhenItsStockArrives() {
+        net.minecraft.SharedConstants.tryDetectVersion();
+        net.minecraft.server.Bootstrap.bootStrap();
+        var engine = new ScanEngine(() -> null, () -> null, new ScanCache());
+        var device = BlockPos.ZERO;
+        var queue = new SortedSchematicTargetQueue(engine, () -> Items.STONE,
+                pos -> pos.equals(device) ? null : Items.STONE);
+        var scheduler = new PrintTargetScheduler(queue, () -> {});
+        scheduler.setSortedMode(true);
+        for (int x = 0; x < 5; x++) queue.requeue(device.east(x));
+        assertEquals(device, scheduler.readyOrdinaryTargets(10).iterator().next());
+        scheduler.waitForMaterial(device, 10, false, new Item[]{Items.COMPARATOR});
+        assertEquals(device.east(), scheduler.readyOrdinaryTargets(11).iterator().next());
+
+        scheduler.wake(device.above());
+        scheduler.wakeMaterialWaits(items -> items[0] == Items.DIRT);
+        assertEquals(device.east(2), scheduler.readyOrdinaryTargets(30).iterator().next());
+        scheduler.wakeMaterialWaits(items -> items[0] == Items.COMPARATOR);
+        assertEquals(device, scheduler.readyOrdinaryTargets(31).iterator().next());
+        scheduler.removeRetry(device);
+        assertEquals(device.east(3), scheduler.readyOrdinaryTargets(32).iterator().next());
+    }
+
+    @Test void deliveringWarmWorkDoesNotRepeatThePendingRetryRankCheck() {
+        net.minecraft.SharedConstants.tryDetectVersion();
+        net.minecraft.server.Bootstrap.bootStrap();
+        var engine = new ScanEngine(() -> null, () -> null, new ScanCache());
+        var handReads = new java.util.concurrent.atomic.AtomicInteger();
+        var waiting = new BlockPos(0, 0, 7);
+        var queue = new SortedSchematicTargetQueue(engine, () -> {
+            handReads.incrementAndGet();
+            return Items.GLASS;
+        }, pos -> pos.equals(waiting) ? null : pos.getX() % 2 == 0 ? Items.DIRT : Items.STONE,
+                () -> false, () -> null, () -> java.util.Set.of(Items.STONE));
+        var scheduler = new PrintTargetScheduler(queue, () -> {});
+        scheduler.setSortedMode(true);
+        queue.updateMovement(physicalWindow(8.5, .5, 8.5, .1, 0, 64));
+        for (int i = 0; i < 112; i++) queue.requeue(new BlockPos(i % 16, 0, i / 16));
+        scheduler.waitForMaterial(waiting, 1, false, new Item[]{Items.COMPARATOR});
+
+        var positions = ScanCandidateIterable.thenBuffered(scheduler.readyOrdinaryTargets(2), () -> {
+            throw new AssertionError("Ready work must not open the cold tail");
+        }).iterator();
+        handReads.set(0);
+        assertTrue(positions.hasNext());
+        assertEquals(new BlockPos(1, 0, 0), positions.next());
+        assertTrue(handReads.get() <= 4, "Delivering a ready target repeated the material ranking: " + handReads.get());
+    }
+
+    @Test void aYieldedWithdrawalReentersTheQueueWithoutAStockOrBlockUpdate() {
+        net.minecraft.SharedConstants.tryDetectVersion();
+        net.minecraft.server.Bootstrap.bootStrap();
+        var engine = new ScanEngine(() -> null, () -> null, new ScanCache());
+        var queue = new SortedSchematicTargetQueue(engine, () -> Items.AIR, pos -> Items.STONE);
+        var scheduler = new PrintTargetScheduler(queue, () -> {});
+        scheduler.setSortedMode(true);
+        var missing = BlockPos.ZERO;
+        var other = missing.east();
+        queue.requeue(missing);
+        queue.requeue(other);
+
+        var round = scheduler.readyOrdinaryTargets(10L).iterator();
+        assertEquals(missing, round.next());
+        scheduler.onResult(missing, PrintPlacementResult.withdrawalDeferred(), false);
+        scheduler.deferUntil(missing, 11L);
+        assertEquals(other, round.next());
+        scheduler.onResult(other, new PrintPlacementResult(true, false, PrintPlacementResult.TaskEvent.SUCCESS, 8), false);
+
+        assertFalse(scheduler.readyOrdinaryTargets(10L).iterator().hasNext());
+        assertEquals(missing, scheduler.readyOrdinaryTargets(11L).iterator().next());
     }
 
     @Test void aNewlyDeliveredHandPrecedesCarriedStockAndThePreviousGroup() {
@@ -293,15 +609,17 @@ class SortedSchematicTargetQueueTest {
         assertEquals(1, round.next().getX());
     }
 
-    @Test void correctlyPlacedOrdinaryBlocksDoNotInterruptAGroupOrRemainAsRetryFences() {
+    @ParameterizedTest
+    @ValueSource(strings = {"white_concrete_powder", "redstone_torch", "redstone_wall_torch"})
+    void completedPlacementsDoNotInterruptAGroupOrRemainAsRetryFences(String blockName) {
         net.minecraft.SharedConstants.tryDetectVersion();
         net.minecraft.server.Bootstrap.bootStrap();
         var engine = new ScanEngine(() -> null, () -> null, new ScanCache());
         BlockPos glass = BlockPos.ZERO, completed = glass.east(), stone = completed.east();
-        var powder = block("white_concrete_powder").defaultBlockState();
-        var current = new AtomicReference<>(powder);
+        var goal = block(blockName).defaultBlockState();
+        var current = new AtomicReference<>(goal);
         var queue = new SortedSchematicTargetQueue(engine, () -> Items.STONE, pos -> pos.equals(completed)
-                ? PrintPlanner.batchMaterial(current.get(), powder, true) : pos.equals(glass) ? Items.GLASS : Items.STONE);
+                ? PrintPlanner.batchMaterial(current.get(), goal, true) : pos.equals(glass) ? Items.GLASS : Items.STONE);
         var scheduler = new PrintTargetScheduler(queue, () -> {});
         scheduler.setSortedMode(true);
         for (var pos : List.of(glass, completed, stone)) queue.requeue(pos);
@@ -315,8 +633,12 @@ class SortedSchematicTargetQueueTest {
         assertEquals(completed, scheduler.readyOrdinaryTargets(21).iterator().next(), "A later correction can offer the position again");
         var piston = Blocks.PISTON.defaultBlockState();
         org.junit.jupiter.api.Assertions.assertNull(PrintPlanner.batchMaterial(piston, piston, true));
-        org.junit.jupiter.api.Assertions.assertNull(PrintPlanner.batchMaterial(piston, powder, true));
-        org.junit.jupiter.api.Assertions.assertNull(PrintPlanner.batchMaterial(Blocks.AIR.defaultBlockState(), powder, false));
+        org.junit.jupiter.api.Assertions.assertNull(PrintPlanner.batchMaterial(piston, goal, true));
+        org.junit.jupiter.api.Assertions.assertNull(PrintPlanner.batchMaterial(Blocks.AIR.defaultBlockState(), goal, false));
+        if (goal.is(Blocks.REDSTONE_WALL_TORCH)) {
+            var turned = goal.cycle(BlockStateProperties.HORIZONTAL_FACING);
+            org.junit.jupiter.api.Assertions.assertNull(PrintPlanner.batchMaterial(turned, goal, true));
+        }
     }
 
     @Test void aRemovedPositionInAFiniteSnapshotCannotSplitTheRemainingMaterialRun() {
@@ -331,6 +653,50 @@ class SortedSchematicTargetQueueTest {
         assertEquals(stone, finite.next());
         assertEquals(glass, finite.next());
         assertFalse(finite.hasNext());
+    }
+
+    @Test void replacingTheMaterialAtAQueuedPositionDoesNotReviveItsOldGroupEntry() {
+        net.minecraft.SharedConstants.tryDetectVersion();
+        net.minecraft.server.Bootstrap.bootStrap();
+        for (boolean moving : List.of(false, true)) {
+            var engine = new ScanEngine(() -> null, () -> null, new ScanCache());
+            var replaced = BlockPos.ZERO;
+            var retained = replaced.east();
+            var material = new AtomicReference<Item>(Items.STONE);
+            var queue = new SortedSchematicTargetQueue(engine, () -> Items.STONE,
+                    pos -> pos.equals(replaced) ? material.get() : Items.STONE);
+            if (moving) queue.updateMovement(physicalWindow(.5, .5, .5, .1, 0, 6));
+            queue.requeue(replaced);
+            queue.requeue(retained);
+            var oldRound = queue.iterator();
+            assertTrue(oldRound.hasNext());
+
+            queue.remove(replaced);
+            material.set(Items.GLASS);
+            queue.requeue(replaced);
+
+            assertEquals(retained, oldRound.next());
+            assertFalse(oldRound.hasNext());
+            assertEquals(replaced, queue.iterator().next());
+        }
+    }
+
+    @Test void restoringAnOlderDeliveryKeepsTheMaterialOfItsReplacement() {
+        net.minecraft.SharedConstants.tryDetectVersion();
+        net.minecraft.server.Bootstrap.bootStrap();
+        var engine = new ScanEngine(() -> null, () -> null, new ScanCache());
+        var material = new AtomicReference<Item>(Items.STONE);
+        var queue = new SortedSchematicTargetQueue(engine, () -> Items.STONE, pos -> material.get());
+        var pos = BlockPos.ZERO;
+        queue.requeue(pos);
+        assertEquals(pos, queue.iterator().next());
+
+        material.set(Items.GLASS);
+        queue.requeue(pos);
+        assertTrue(queue.finishDelivery(pos, true));
+
+        assertEquals(Items.GLASS, queue.retryMaterial(pos));
+        assertEquals(1, queue.pendingTargetCount());
     }
 
     @org.junit.jupiter.params.ParameterizedTest
@@ -589,5 +955,18 @@ class SortedSchematicTargetQueueTest {
         queue.requeue(later);
         assertFalse(iterator.hasNext());
         assertEquals(later, queue.iterator().next());
+    }
+
+    @Test
+    void aRemovedCoordinateReinsertedBeforeDeliveryBelongsToTheNextSnapshot() {
+        var queue = new SortedSchematicTargetQueue(new ScanEngine(() -> null, () -> null, new ScanCache()));
+        var pos = BlockPos.ZERO;
+        queue.requeue(pos);
+        var iterator = queue.iterator();
+        queue.remove(pos);
+        queue.requeue(pos);
+
+        assertFalse(iterator.hasNext());
+        assertEquals(pos, queue.iterator().next());
     }
 }

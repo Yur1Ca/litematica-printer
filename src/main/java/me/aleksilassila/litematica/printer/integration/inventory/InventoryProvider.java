@@ -36,8 +36,8 @@ public interface InventoryProvider {
     /** A cancelled request whose server delivery may still arrive. Holds no inventory resources. */
     default @Nullable MaterialRequest unsettledDelivery() { return null; }
 
-    /** Binds the ordinary print target only while this provider is waiting to send its first request. */
-    default void guardUnopenedPrint(MaterialRequest request, java.util.function.BooleanSupplier stillReachable) { }
+    /** Binds a print target before sending. True when this first binding may continue printing while queued. */
+    default boolean guardUnopenedPrint(MaterialRequest request, java.util.function.BooleanSupplier stillReachable) { return false; }
 
     /** Whether a pending request must pause the whole printer while it owns resources. */
     default boolean blocksPrinterWhilePending() {

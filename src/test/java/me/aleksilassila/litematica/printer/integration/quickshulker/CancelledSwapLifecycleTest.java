@@ -7,6 +7,11 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import me.aleksilassila.litematica.printer.config.Configs;
 import me.aleksilassila.litematica.printer.core.runtime.*;
 import me.aleksilassila.litematica.printer.runtime.*;
+import me.aleksilassila.litematica.printer.core.action.ResourceLease;
+import me.aleksilassila.litematica.printer.integration.inventory.MaterialRequestCoordinator;
+import me.aleksilassila.litematica.printer.printer.ActionManager;
+import me.aleksilassila.litematica.printer.printer.action.ActionBroker;
+import net.minecraft.client.multiplayer.ClientLevel;
 import me.aleksilassila.litematica.printer.printer.action.ActionPort;
 import me.aleksilassila.litematica.printer.utils.mods.QuickShulkerBridge;
 import net.minecraft.client.Minecraft;
@@ -153,6 +158,46 @@ class CancelledSwapLifecycleTest {
             assertSame(replacement, f.player.containerMenu);
             assertFalse(f.player.closed);
             assertEquals(2, f.connection.packets.size());
+        }
+    }
+    @Test void sharedScopeResetWaitsForTheQuickShulkerReplyBeforeClosingItsMenu() throws Exception {
+        try (var f = new Fixture()) {
+            var runtime = RuntimeAccess.get();
+            var broker = new ActionBroker(runtime, new ActionManager());
+            set(f.client, Minecraft.class, "gameThread", Thread.currentThread());
+            set(runtime, PrinterRuntime.class, "epoch", RuntimeEpoch.INITIAL);
+            set(runtime, PrinterRuntime.class, "actionBroker", broker);
+            set(f.adapter, QuickShulkerAdapter.class, "actionBroker", broker);
+            f.client.level = QuickShulkerPacketContractTest.allocate(ClientLevel.class);
+            var scope = new RuntimeScope();
+            // Same relative registration order as PrinterRuntime, including the coordinator's
+            // second provider-reset pass; all these lifecycle components are real instances.
+            scope.register(broker);
+            scope.register(f.adapter);
+            scope.register(new MaterialRequestCoordinator(List.of(f.adapter)));
+            Configs.Core.WORK_SWITCH.setBooleanValue(false);
+            var nextEpoch = RuntimeEpoch.INITIAL.next();
+            set(runtime, PrinterRuntime.class, "epoch", nextEpoch);
+
+            scope.changeEpoch(new RuntimeEvent.EpochChanged(RuntimeEpoch.INITIAL, nextEpoch, "work_switch_off"));
+
+            assertSame(f.menu, f.player.containerMenu);
+            assertFalse(f.player.closed);
+            for (int tick = 0; tick < 300; tick++) f.adapter.tick();
+            assertSame(f.menu, f.player.containerMenu);
+            assertTrue(broker.isResourceHeld(ResourceLease.INVENTORY));
+            assertTrue(broker.isResourceHeld(ResourceLease.CONTAINER));
+            assertEquals(2, f.connection.packets.size(), "Only the original swap and its resync may be sent");
+
+            var items = List.of(ItemStack.EMPTY, new ItemStack(Items.STONE, 64));
+            f.menu.initializeContents(9, items, ItemStack.EMPTY);
+            f.adapter.onInventoryContent(f.menu.containerId, items, ItemStack.EMPTY);
+
+            assertTrue(f.player.closed);
+            assertSame(f.player.inventoryMenu, f.player.containerMenu);
+            assertFalse(broker.isResourceHeld(ResourceLease.INVENTORY));
+            assertFalse(broker.isResourceHeld(ResourceLease.CONTAINER));
+            assertEquals(64, f.player.inventory.getItem(2).getCount());
         }
     }
 }

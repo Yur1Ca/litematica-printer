@@ -2,6 +2,7 @@ package me.aleksilassila.litematica.printer.mixin.printer.mc;
 
 import me.aleksilassila.litematica.printer.render.Render2D;
 import me.aleksilassila.litematica.printer.render.HudVisibilityPolicy;
+import me.aleksilassila.litematica.printer.render.ModeSwitchOverlay;
 import me.aleksilassila.litematica.printer.utils.render.Render2DUtils;
 import me.aleksilassila.litematica.printer.config.Configs;
 import net.minecraft.client.Minecraft;
@@ -35,21 +36,15 @@ public abstract class MixinGui {
 
     private void hookRenderHud(GuiGraphicsExtractor guiGraphics, DeltaTracker deltaTracker, CallbackInfo ci) {
         Minecraft mc = Minecraft.getInstance();
-        if (mc.player == null || mc.level == null || mc.player.isSpectator()
-                || !HudVisibilityPolicy.shouldRender(
-                        Configs.Core.WORK_SWITCH.getBooleanValue(),
-                        Configs.Core.RENDER_HUD.getBooleanValue(),
-                        Configs.Core.MISSING_MATERIAL_HUD.getBooleanValue()
-                )) {
-            return;
+        if (mc.player == null || mc.level == null) return;
+        if (!mc.player.isSpectator() && HudVisibilityPolicy.shouldRender(
+                Configs.Core.WORK_SWITCH.getBooleanValue(),
+                Configs.Core.RENDER_HUD.getBooleanValue(),
+                Configs.Core.MISSING_MATERIAL_HUD.getBooleanValue())) {
+            Render2DUtils.initGuiGraphics(guiGraphics);
+            Render2D.INSTANCE.render(mc.getWindow().getGuiScaledWidth(), mc.getWindow().getGuiScaledHeight());
         }
-
-        // 初始化渲染矩阵
-        Render2DUtils.initGuiGraphics(guiGraphics);
-
-        float scaledWidth = mc.getWindow().getGuiScaledWidth();
-        float scaledHeight = mc.getWindow().getGuiScaledHeight();
-        Render2D.INSTANCE.render(scaledWidth, scaledHeight);
+        ModeSwitchOverlay.INSTANCE.render(guiGraphics, mc);
     }
     // @formatter:on
 }

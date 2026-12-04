@@ -8,6 +8,8 @@ import fi.dy.masa.malilib.hotkeys.KeybindSettings;
 import me.aleksilassila.litematica.printer.I18n;
 import me.aleksilassila.litematica.printer.config.PrinterConfigOptions;
 import me.aleksilassila.litematica.printer.config.HotkeysCallback;
+import me.aleksilassila.litematica.printer.enums.PrintModeType;
+import me.aleksilassila.litematica.printer.render.ModeSwitchOverlay;
 import me.aleksilassila.litematica.printer.utils.minecraft.MessageUtils;
 import org.jetbrains.annotations.Nullable;
 
@@ -62,7 +64,11 @@ public class HotkeyConfigBuilder extends BaseConfigBuilder<ConfigHotkey, HotkeyC
     private boolean onKeyAction(ConfigOptionList config) {
         IConfigOptionListEntry cycle = config.getOptionListValue().cycle(true);
         config.setOptionListValue(cycle);
-        MessageUtils.setOverlayMessage(config.getOptionListValue().getDisplayName());
+        if (config.getOptionListValue() instanceof PrintModeType mode) {
+            ModeSwitchOverlay.INSTANCE.show(mode);
+        } else {
+            MessageUtils.setOverlayMessage(config.getOptionListValue().getDisplayName());
+        }
         return true;
     }
 

@@ -34,6 +34,7 @@ import me.aleksilassila.litematica.printer.printer.action.Action;
 import me.aleksilassila.litematica.printer.printer.action.ActionBroker;
 import me.aleksilassila.litematica.printer.utils.InteractionUtils;
 import net.minecraft.SharedConstants;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -56,6 +57,35 @@ class PrintScanRecoveryTest {
     @BeforeAll static void bootstrap() {
         SharedConstants.tryDetectVersion();
         Bootstrap.bootStrap();
+    }
+
+    @ParameterizedTest @EnumSource(value = HudStatsManager.Mode.class, names = {"MINE", "FILL", "FLUID", "COVER"})
+    void fallbackReadsEachUnchangedPendingPositionOncePerTick(HudStatsManager.Mode mode) throws Exception {
+        try (var world = new ScanIntegrationFixture(1)) {
+            var client = ScanIntegrationFixture.allocate(Minecraft.class);
+            client.level = world.level;
+            var stats = new HudStatsManager(client, world.level::getGameTime);
+            var pos = BlockPos.ZERO;
+            var original = Blocks.STONE.defaultBlockState();
+            world.level.world.put(pos, original);
+            world.tick(10);
+            if (mode == HudStatsManager.Mode.MINE) stats.trackExpectedMineClear(mode, pos);
+            else stats.trackExpectedBlockChange(mode, pos, original);
+
+            stats.tick();
+            stats.tick();
+            assertEquals(1, world.level.readsAt(pos));
+            assertEquals(0, stats.snapshot(mode).finished());
+
+            world.level.world.put(pos, Blocks.AIR.defaultBlockState());
+            world.tick(11);
+            stats.tick();
+            assertEquals(2, world.level.readsAt(pos));
+            assertEquals(1, stats.snapshot(mode).finished());
+            world.tick(12);
+            stats.tick();
+            assertEquals(2, world.level.readsAt(pos));
+        }
     }
 
     @ParameterizedTest @CsvSource({"false,false", "false,true", "true,false", "true,true"})

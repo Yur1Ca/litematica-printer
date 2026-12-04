@@ -60,6 +60,7 @@ public class FillHandler extends FeatureModuleBase {
     private PrinterBox fillScanBox;
     private List<PrinterBox> fillScanBoxes = List.of();
     private int fillScanConfigHash;
+    private Item rejectedPlacementItem;
     private int observedFillScanConfigHash = Integer.MIN_VALUE;
     private final Set<BlockPos> retryTargets = new BoundedTargetSet(BoundedTargetSet.DEFAULT_CAPACITY, null,
             pos -> this.scanEngine.reoffer(this.getId(), pos));
@@ -76,11 +77,11 @@ public class FillHandler extends FeatureModuleBase {
         runtime.events().subscribe(event -> {
             if (event instanceof RuntimeEvent.BlockUpdated update) {
                 BlockPos pos = new BlockPos(update.x(), update.y(), update.z());
-                if (this.inFlightTargets.remove(pos)) {
-                    this.inFlightSince.remove(pos);
-                    if (this.isFillTarget(pos)) {
-                        this.retryTargets.add(pos);
-                    }
+                boolean pending = this.inFlightTargets.remove(pos);
+                if (pending) this.inFlightSince.remove(pos);
+                if (pending || this.retryTargets.contains(pos)) {
+                    if (!this.isFillTarget(pos)) this.retryTargets.remove(pos);
+                    else if (pending) this.retryTargets.add(pos);
                 }
             }
         });
@@ -135,8 +136,11 @@ public class FillHandler extends FeatureModuleBase {
             this.hudStats.recordStatus(HudStatsManager.Mode.FILL, HudStatus.LIST_NO_MATCH);
         }
         int scanConfigHash = this.getFillScanConfigHash();
-        if (this.observedFillScanConfigHash != Integer.MIN_VALUE
-                && this.observedFillScanConfigHash != scanConfigHash) {
+        boolean rejectedMaterialChanged = this.rejectedPlacementItem != null
+                && this.rejectedPlacementItem != this.player.getMainHandItem().getItem();
+        if (rejectedMaterialChanged || (this.observedFillScanConfigHash != Integer.MIN_VALUE
+                && this.observedFillScanConfigHash != scanConfigHash)) {
+            this.rejectedPlacementItem = null;
             this.clearFillTargets();
             this.scanEngine.resetOwner(NAME);
             this.requestFullScan();
@@ -155,6 +159,7 @@ public class FillHandler extends FeatureModuleBase {
         this.inFlightSince.clear();
         this.fillScanConfigHash = 0;
         this.observedFillScanConfigHash = Integer.MIN_VALUE;
+        this.rejectedPlacementItem = null;
     }
 
     @Override
@@ -171,7 +176,6 @@ public class FillHandler extends FeatureModuleBase {
         if (this.level == null) {
             return;
         }
-        this.retryTargets.removeIf(pos -> !this.isFillTarget(pos));
         long now = this.level.getGameTime();
         List<BlockPos> stale = new ArrayList<>();
         for (Map.Entry<BlockPos, Long> entry : this.inFlightSince.entrySet()) {
@@ -179,12 +183,12 @@ public class FillHandler extends FeatureModuleBase {
             if (!this.inFlightTargets.contains(pos) || !this.isFillTarget(pos)) {
                 stale.add(pos);
             } else if (now > entry.getValue()) {
-                this.inFlightTargets.remove(pos);
                 this.retryTargets.add(pos);
                 stale.add(pos);
             }
         }
         for (BlockPos pos : stale) {
+            this.inFlightTargets.remove(pos);
             this.inFlightSince.remove(pos);
         }
     }
@@ -226,12 +230,9 @@ public class FillHandler extends FeatureModuleBase {
         PrinterBox fullScanSourceBox = this.getScanSourceBox(fullInteractionBox);
         Predicate<BlockPos> selectionPredicate = this.createSelectionRangePredicate();
         Predicate<BlockPos> reachPredicate = this.createScanReachPredicate();
-        List<BlockPos> retainedTargets = this.retryTargets.stream()
-                .filter(pos -> !this.inFlightTargets.contains(pos)
-                        && reachPredicate.test(pos)
-                        && selectionPredicate.test(pos)
-                        && this.isFillTarget(pos))
-                .toList();
+        List<BlockPos> retainedTargets = StableCandidateMerge.collectRetries(this.retryTargets,
+                pos -> !this.inFlightTargets.contains(pos) && reachPredicate.test(pos) && selectionPredicate.test(pos),
+                this::isFillTarget);
         if (scanSourceBoxes.isEmpty() || fullScanSourceBoxes.isEmpty() || fullScanSourceBox == null) {
             this.clearFillTargets();
             return StableCandidateMerge.merge(retainedTargets, List.of(), this.scanEngine.targetComparator(NAME));
@@ -346,16 +347,29 @@ public class FillHandler extends FeatureModuleBase {
             setIterationConsumedEffectiveExecution(false);
             return;
         }
-        if (!handheld && !InventoryUtils.switchToItems(player, this.fillModeItemList, MaterialRequest.Source.FILL)) {
+        Item[] materials = this.fillModeItemList;
+        boolean materialReady = handheld || InventoryUtils.switchToItems(player, materials, MaterialRequest.Source.FILL);
+        if (materialReady && !handheld && materials.length > 1 && this.unsupportedFallingMaterial(blockPos) != null) {
+            // An allowed stack already in the inventory can fill this cell while sand needs a floor.
+            for (Item candidate : materials) {
+                if (candidate instanceof BlockItem block && !(block.getBlock() instanceof FallingBlock)
+                        && InventoryUtils.playerHasItemInInventory(player, candidate)) {
+                    materials = new Item[]{candidate};
+                    materialReady = InventoryUtils.switchToItems(player, materials, MaterialRequest.Source.FILL);
+                    break;
+                }
+            }
+        }
+        if (!materialReady) {
             boolean retrievalPending =
                     this.actionBroker.isResourceHeld(ResourceLease.INVENTORY);
             if (retrievalPending) {
                 this.hudStats.recordDeferred(HudStatsManager.Mode.FILL, HudStatus.WAITING_RETRIEVAL);
-                this.missingMaterials.resolve(this.fillModeItemList, null);
+                this.missingMaterials.resolve(materials, null);
             } else {
                 this.hudStats.recordDeferred(HudStatsManager.Mode.FILL, HudStatus.MISSING_FILL_MATERIAL);
                 this.missingMaterials.recordMissing(
-                        this.fillModeItemList,
+                        materials,
                         null,
                         null,
                         level.getGameTime()
@@ -372,11 +386,8 @@ public class FillHandler extends FeatureModuleBase {
             this.missingMaterials.resolve(this.fillModeItemList, null);
         }
         // Evaluate the material selected for this placement, after any inventory wait has ended.
-        if (Configs.Placement.FALLING_CHECK.getBooleanValue() &&
-                player.getMainHandItem().getItem() instanceof BlockItem item &&
-                item.getBlock() instanceof FallingBlock block &&
-                FallingBlock.isFree(level.getBlockState(blockPos.below()))
-        ) {
+        FallingBlock block = this.unsupportedFallingMaterial(blockPos);
+        if (block != null) {
             this.hudStats.recordDeferred(HudStatsManager.Mode.FILL, HudStatus.FALLING_NO_SUPPORT);
             MessageUtils.setOverlayMessage(I18n.FALLING_BLOCK_NO_SUPPORT.getName(block.getName().getString()));
             this.retryTargets.add(blockPos.immutable());
@@ -390,16 +401,41 @@ public class FillHandler extends FeatureModuleBase {
             this.retryTargets.add(blockPos.immutable());
             return;
         }
-        BlockPos clickTarget = this.placementSettings.placeInAir() ? blockPos : blockPos.relative(side);
+        boolean placeInAir = this.placementSettings.placeInAir();
+        BlockPos clickTarget = placeInAir ? blockPos : blockPos.relative(side);
         Direction clickSide = side.getOpposite();
+        ItemStack material = player.getMainHandItem();
+        BlockState clickedState = placeInAir ? currentState : this.level.getBlockState(clickTarget);
+        boolean useShift = Implementation.isInteractive(clickedState.getBlock());
+        PlayerLook look = new PlayerLook(clickSide);
+        if (material.getItem() instanceof BlockItem blockItem
+                && !(placeInAir && currentState.isAir() && blockItem.getClass() == BlockItem.class)
+                && PrinterUtils.placementInTargetCell(this.level, this.player, blockPos, clickTarget, clickSide,
+                        material, blockItem, look, useShift) == null) {
+            // An automatic click can use another support face, or another face of a stackable target.
+            Direction alternate = ConfigUtils.getFillModeFacing() == null
+                    && (!placeInAir || currentState.is(blockItem.getBlock()))
+                    ? this.getAlternateFillSide(blockPos, side, material, blockItem, placeInAir) : null;
+            if (alternate == null) {
+                this.hudStats.recordDeferred(HudStatsManager.Mode.FILL, HudStatus.NO_VALID_FACE);
+                this.rejectedPlacementItem = blockItem;
+                this.retryTargets.remove(blockPos);
+                this.setIterationConsumedEffectiveExecution(false);
+                return;
+            }
+            clickTarget = placeInAir ? blockPos : blockPos.relative(alternate);
+            clickSide = alternate.getOpposite();
+            look = new PlayerLook(clickSide);
+            useShift = Implementation.isInteractive(this.level.getBlockState(clickTarget).getBlock());
+        }
         Item[] expectedItems = handheld
-                ? new Item[]{player.getMainHandItem().getItem()}
-                : this.fillModeItemList;
+                ? new Item[]{material.getItem()}
+                : materials;
         if (!this.actionBroker.queueClick(
                 clickTarget,
                 clickSide,
                 Vec3.ZERO,
-                Implementation.isInteractive(this.level.getBlockState(clickTarget).getBlock()),
+                useShift,
                 1,
                 expectedItems,
                     ActionPort.ActionSource.FILL
@@ -410,7 +446,7 @@ public class FillHandler extends FeatureModuleBase {
             skipIteration.set(true);
             return;
         }
-        this.actionBroker.setLook(new PlayerLook(clickSide));
+        this.actionBroker.setLook(look);
         this.actionBroker.setWaitForHorizontalLook(false);
         ActionPort.SendResult sendResult = this.actionBroker.sendQueue(player);
         if (sendResult.isWaiting()) {
@@ -433,6 +469,25 @@ public class FillHandler extends FeatureModuleBase {
         this.hudStats.recordRateUnit(HudStatsManager.Mode.FILL, 1);
         this.hudStats.recordStatus(HudStatsManager.Mode.FILL, HudStatus.RUNNING);
         this.setBlockPosCooldown(blockPos, ConfigUtils.getPlaceCooldown());
+    }
+
+    private FallingBlock unsupportedFallingMaterial(BlockPos target) {
+        return Configs.Placement.FALLING_CHECK.getBooleanValue()
+                && this.player.getMainHandItem().getItem() instanceof BlockItem item
+                && item.getBlock() instanceof FallingBlock block && FallingBlock.isFree(this.level.getBlockState(target.below()))
+                ? block : null;
+    }
+
+    private Direction getAlternateFillSide(BlockPos target, Direction rejected, ItemStack material,
+                                           BlockItem blockItem, boolean placeInAir) {
+        return FillPlanner.placementSide(false, null, null, side -> {
+            if (side == rejected || (!placeInAir && !this.isValidFillPlacementSide(target, side))) return false;
+            BlockPos clicked = placeInAir ? target : target.relative(side);
+            Direction face = side.getOpposite();
+            boolean useShift = Implementation.isInteractive(this.level.getBlockState(clicked).getBlock());
+            return PrinterUtils.placementInTargetCell(this.level, this.player, target, clicked, face, material, blockItem,
+                    new PlayerLook(face), useShift) != null;
+        });
     }
 
     private Direction getFillPlacementSide(BlockPos blockPos) {

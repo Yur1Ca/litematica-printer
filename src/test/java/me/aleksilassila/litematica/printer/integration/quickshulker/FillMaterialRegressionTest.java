@@ -1,17 +1,23 @@
 //#if MC == 260100
 package me.aleksilassila.litematica.printer.integration.quickshulker;
 
+import com.google.common.collect.ImmutableList;
 import fi.dy.masa.malilib.config.IConfigOptionListEntry;
 import me.aleksilassila.litematica.printer.config.Configs;
 import me.aleksilassila.litematica.printer.config.ConfiguredPlacementSettings;
 import me.aleksilassila.litematica.printer.core.action.ResourceLease;
+import me.aleksilassila.litematica.printer.core.runtime.FeatureLifecycle;
 import me.aleksilassila.litematica.printer.core.runtime.RuntimeEpoch;
 import me.aleksilassila.litematica.printer.enums.FillBlockModeType;
 import me.aleksilassila.litematica.printer.enums.FillModeFacingType;
+import me.aleksilassila.litematica.printer.enums.WorkingModeType;
 import me.aleksilassila.litematica.printer.handler.FeatureModuleBase;
 import me.aleksilassila.litematica.printer.handler.HudStatsManager;
 import me.aleksilassila.litematica.printer.handler.HudStatus;
+import me.aleksilassila.litematica.printer.handler.InventoryAvailabilityTracker;
+import me.aleksilassila.litematica.printer.handler.TickContext;
 import me.aleksilassila.litematica.printer.handler.handlers.FillHandler;
+import me.aleksilassila.litematica.printer.handler.handlers.GuiHandler;
 import me.aleksilassila.litematica.printer.handler.scan.ScanCache;
 import me.aleksilassila.litematica.printer.handler.scan.ScanEngine;
 import me.aleksilassila.litematica.printer.integration.inventory.InventoryProvider;
@@ -19,7 +25,10 @@ import me.aleksilassila.litematica.printer.integration.inventory.MaterialRequest
 import me.aleksilassila.litematica.printer.integration.inventory.MaterialRequestCoordinator;
 import me.aleksilassila.litematica.printer.integration.inventory.MaterialReservation;
 import me.aleksilassila.litematica.printer.printer.MissingMaterialTracker;
+import me.aleksilassila.litematica.printer.printer.ActionManager;
+import me.aleksilassila.litematica.printer.printer.action.ActionBroker;
 import me.aleksilassila.litematica.printer.printer.action.ActionPort;
+import me.aleksilassila.litematica.printer.printer.action.PlacementPolicy;
 import me.aleksilassila.litematica.printer.runtime.PrinterRuntime;
 import me.aleksilassila.litematica.printer.runtime.RuntimeAccess;
 import me.aleksilassila.litematica.printer.utils.InventorySwitchGuard;
@@ -178,6 +187,25 @@ class FillMaterialRegressionTest {
         }
     }
 
+    @Test void underwaterFillCanUseLooseStoneWhenListedSandWouldFall() throws Exception {
+        try (var f = new Fixture()) {
+            f.blocklist("minecraft:sand", "minecraft:stone");
+            f.hotbar(0, Items.SAND);
+            f.hotbar(1, Items.STONE);
+            f.world.underwater = true;
+            for (boolean supported : List.of(false, true, false)) {
+                f.world.belowSupported = supported;
+                InventoryUtils.setSelectedSlot(f.player.inventory, 0);
+                int before = f.queued;
+                f.execute();
+                assertEquals(before + 1, f.queued);
+                assertEquals(supported ? Items.SAND : Items.STONE, f.player.getMainHandItem().getItem());
+                assertEquals(TARGET.north(), f.clickTarget);
+                assertNull(f.provider.lastRequest);
+            }
+        }
+    }
+
     @ParameterizedTest @ValueSource(booleans = {false, true})
     void pendingInventorySwitchCannotSubmitPlacementEvenWithAPredictedMatchingHand(boolean handAlreadyMatches)
             throws Exception {
@@ -196,6 +224,69 @@ class FillMaterialRegressionTest {
             f.execute();
             f.assertSubmission(Items.STONE);
         }
+    }
+
+    @ParameterizedTest @ValueSource(booleans = {false, true})
+    void multiModeHandheldFillWaitsForAnEarlierModulesSwitch(boolean confirmed) throws Exception {
+        boolean oldWork = Configs.Core.WORK_SWITCH.getBooleanValue();
+        boolean oldLag = Configs.Core.LAG_CHECK.getBooleanValue();
+        var oldMode = Configs.Core.WORK_MODE.getOptionListValue();
+        try (var f = new Fixture()) {
+            Configs.Core.WORK_SWITCH.setBooleanValue(true);
+            Configs.Core.WORK_MODE.setOptionListValue(WorkingModeType.MULTI);
+            Configs.Core.LAG_CHECK.setBooleanValue(false);
+            var runtime = RuntimeAccess.get();
+            set(runtime, PrinterRuntime.class, "inventoryAvailability", new InventoryAvailabilityTracker());
+            set(runtime, PrinterRuntime.class, "hudStats", f.hud);
+            set(runtime, PrinterRuntime.class, "missingMaterials", new MissingMaterialTracker());
+            set(runtime, PrinterRuntime.class, "actionBroker", new ActionBroker(() -> RuntimeEpoch.INITIAL,
+                    FeatureLifecycle::new, new ActionManager(source -> new PlacementPolicy(() -> -1, false, false))));
+            var menu = new net.minecraft.world.inventory.InventoryMenu(f.player.inventory, true, f.player);
+            set(f.player, net.minecraft.world.entity.player.Player.class, "inventoryMenu", menu);
+            f.player.containerMenu = menu;
+            f.handheld(new ItemStack(Items.STONE, 64));
+
+            var gui = alloc(ScheduledGui.class);
+            var selection = alloc(ScheduledStep.class);
+            selection.work = () -> {
+                f.switchGuard.markSwitchIfNeeded(Items.STONE);
+                if (confirmed) f.switchGuard.confirmReceipt(f.switchGuard.receipt());
+            };
+            var fill = alloc(ScheduledStep.class);
+            fill.work = () -> assertDoesNotThrow(f::execute);
+            var type = Class.forName("me.aleksilassila.litematica.printer.handler.TickScheduler");
+            var constructor = type.getDeclaredConstructor(ImmutableList.class, PrinterRuntime.class);
+            constructor.setAccessible(true);
+            var scheduler = constructor.newInstance(ImmutableList.of(gui, selection, fill), runtime);
+            var tick = type.getDeclaredMethod("tick");
+            tick.setAccessible(true);
+            tick.invoke(scheduler);
+            assertEquals(1, gui.ticks);
+            assertEquals(confirmed ? 1 : 0, f.sendAttempts);
+            if (!confirmed) {
+                f.world.tick++;
+                selection.work = () -> {};
+                tick.invoke(scheduler);
+                assertEquals(2, gui.ticks);
+                f.assertSubmission(Items.STONE);
+            }
+        } finally {
+            Configs.Core.WORK_SWITCH.setBooleanValue(oldWork);
+            Configs.Core.WORK_MODE.setOptionListValue(oldMode);
+            Configs.Core.LAG_CHECK.setBooleanValue(oldLag);
+        }
+    }
+
+    private static final class ScheduledGui extends GuiHandler {
+        int ticks;
+        ScheduledGui(PrinterRuntime runtime) { super(runtime); }
+        @Override public void tick(TickContext context) { ticks++; }
+    }
+
+    private static final class ScheduledStep extends FeatureModuleBase {
+        Runnable work;
+        ScheduledStep(PrinterRuntime runtime) { super(runtime, "test", null, null, null, false); }
+        @Override public void tick(TickContext context) { work.run(); }
     }
 
     @ParameterizedTest @ValueSource(booleans = {false, true})
@@ -250,9 +341,11 @@ class FillMaterialRegressionTest {
 
     static class FillLevel extends MiningInteractionRegressionTest.Level {
         boolean belowSupported;
+        boolean underwater;
         @Override public BlockState getBlockState(BlockPos pos) {
-            return pos.equals(TARGET.relative(Direction.NORTH)) || belowSupported && pos.equals(TARGET.below())
-                    ? Blocks.STONE.defaultBlockState() : Blocks.AIR.defaultBlockState();
+            if (pos.equals(TARGET.north()) || belowSupported && pos.equals(TARGET.below())) return Blocks.STONE.defaultBlockState();
+            return underwater && (pos.equals(TARGET) || pos.equals(TARGET.below()))
+                    ? Blocks.WATER.defaultBlockState() : Blocks.AIR.defaultBlockState();
         }
     }
 

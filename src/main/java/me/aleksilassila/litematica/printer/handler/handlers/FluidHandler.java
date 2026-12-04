@@ -21,14 +21,21 @@ import me.aleksilassila.litematica.printer.printer.PrinterBox;
 import me.aleksilassila.litematica.printer.printer.PrinterUtils;
 import me.aleksilassila.litematica.printer.utils.ConfigUtils;
 import me.aleksilassila.litematica.printer.utils.InventoryUtils;
+import me.aleksilassila.litematica.printer.utils.MaterialSelector;
 import me.aleksilassila.litematica.printer.utils.RegistryFilterResolver;
 import me.aleksilassila.litematica.printer.utils.minecraft.BlockUtils;
 import me.aleksilassila.litematica.printer.runtime.PrinterRuntime;
+import me.aleksilassila.litematica.printer.runtime.RuntimeAccess;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.world.item.BlockItem;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.FallingBlock;
+import net.minecraft.world.level.block.LiquidBlock;
 import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.material.Fluid;
-import net.minecraft.world.level.material.FluidState;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.Vec3;
 
@@ -39,6 +46,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Predicate;
 
 public class FluidHandler extends FeatureModuleBase {
@@ -51,6 +59,7 @@ public class FluidHandler extends FeatureModuleBase {
     private List<String> fluidBlocks = new ArrayList<>();
     private Set<Fluid> fluids = Set.of();
     private int observedScanConfigHash = Integer.MIN_VALUE;
+    private ItemStack rejectedFillStack;
     private final Set<BlockPos> retryTargets = new BoundedTargetSet(BoundedTargetSet.DEFAULT_CAPACITY, null,
             pos -> this.scanEngine.reoffer(this.getId(), pos));
     private final Set<BlockPos> inFlightTargets = new LinkedHashSet<>();
@@ -66,9 +75,11 @@ public class FluidHandler extends FeatureModuleBase {
         runtime.events().subscribe(event -> {
             if (event instanceof RuntimeEvent.BlockUpdated update) {
                 BlockPos pos = new BlockPos(update.x(), update.y(), update.z());
-                if (this.inFlightTargets.remove(pos)) {
-                    this.inFlightSince.remove(pos);
-                    if (this.isTargetFluid(pos)) this.retryTargets.add(pos);
+                boolean pending = this.inFlightTargets.remove(pos);
+                if (pending) this.inFlightSince.remove(pos);
+                if (pending || this.retryTargets.contains(pos)) {
+                    if (!this.isTargetFluid(pos)) this.retryTargets.remove(pos);
+                    else if (pending) this.retryTargets.add(pos);
                 }
             }
         });
@@ -111,8 +122,10 @@ public class FluidHandler extends FeatureModuleBase {
             this.hudStats.recordStatus(HudStatsManager.Mode.FLUID, HudStatus.RUNNING);
         }
         int scanConfigHash = this.getScanConfigHash();
-        if (this.observedScanConfigHash != Integer.MIN_VALUE
+        if (this.rejectedFillStack != null && !ItemStack.isSameItemSameComponents(this.rejectedFillStack, this.player.getMainHandItem())
+                || this.observedScanConfigHash != Integer.MIN_VALUE
                 && this.observedScanConfigHash != scanConfigHash) {
+            this.rejectedFillStack = null;
             this.scanEngine.resetOwner(NAME);
             this.requestFullScan();
         }
@@ -127,6 +140,7 @@ public class FluidHandler extends FeatureModuleBase {
         this.fluidBlocks = new ArrayList<>();
         this.fluids = Set.of();
         this.observedScanConfigHash = Integer.MIN_VALUE;
+        this.rejectedFillStack = null;
         this.retryTargets.clear();
         this.inFlightTargets.clear();
         this.inFlightSince.clear();
@@ -144,7 +158,6 @@ public class FluidHandler extends FeatureModuleBase {
 
     private void refreshTargetStates() {
         if (this.level == null) return;
-        this.retryTargets.removeIf(pos -> !this.isTargetFluid(pos));
         long now = this.level.getGameTime();
         List<BlockPos> stale = new ArrayList<>();
         for (Map.Entry<BlockPos, Long> entry : this.inFlightSince.entrySet()) {
@@ -152,12 +165,14 @@ public class FluidHandler extends FeatureModuleBase {
             if (!this.inFlightTargets.contains(pos) || !this.isTargetFluid(pos)) {
                 stale.add(pos);
             } else if (now > entry.getValue()) {
-                this.inFlightTargets.remove(pos);
                 this.retryTargets.add(pos);
                 stale.add(pos);
             }
         }
-        for (BlockPos pos : stale) this.inFlightSince.remove(pos);
+        for (BlockPos pos : stale) {
+            this.inFlightTargets.remove(pos);
+            this.inFlightSince.remove(pos);
+        }
     }
 
     @Override
@@ -180,12 +195,9 @@ public class FluidHandler extends FeatureModuleBase {
         List<PrinterBox> scanSourceBoxes = this.getScanSourceBoxes(playerInteractionBox);
         Predicate<BlockPos> selectionPredicate = this.createSelectionRangePredicate();
         Predicate<BlockPos> reachPredicate = this.createScanReachPredicate();
-        List<BlockPos> retainedTargets = this.retryTargets.stream()
-                .filter(pos -> !this.inFlightTargets.contains(pos)
-                        && reachPredicate.test(pos)
-                        && selectionPredicate.test(pos)
-                        && this.isTargetFluid(pos))
-                .toList();
+        List<BlockPos> retainedTargets = StableCandidateMerge.collectRetries(this.retryTargets,
+                pos -> !this.inFlightTargets.contains(pos) && reachPredicate.test(pos) && selectionPredicate.test(pos),
+                this::isTargetFluid);
         if (scanSourceBoxes.isEmpty()) {
             return StableCandidateMerge.merge(retainedTargets, List.of(), this.scanEngine.targetComparator(NAME));
         }
@@ -223,48 +235,83 @@ public class FluidHandler extends FeatureModuleBase {
             setIterationConsumedEffectiveExecution(false);
             return;
         }
-        FluidState fluidState = level.getBlockState(blockPos).getFluidState();
-        if (!this.isTargetFluid(fluidState)) {
+        if (!this.isTargetFluid(blockPos)) {
             setIterationConsumedEffectiveExecution(false);
             return;
         }
-        if (!InventoryUtils.switchToItems(player, fillItemArray, MaterialRequest.Source.FLUID)) {
-            this.hudStats.recordDeferred(HudStatsManager.Mode.FLUID, HudStatus.MISSING_FLUID_FILL_BLOCK);
-            this.missingMaterials.recordMissing(
-                    fillItemArray,
-                    null,
-                    null,
-                    level.getGameTime()
-            );
-            setIterationConsumedEffectiveExecution(false);
-            this.retryTargets.add(blockPos.immutable());
-            if (this.actionBroker.isResourceHeld(ResourceLease.INVENTORY)) {
-                skipIteration.set(true);
+        boolean placeInAir = this.placementSettings.placeInAir();
+        ItemStack held = player.getMainHandItem();
+        Item[] options = this.fillItemArray;
+        Direction clickSide = null;
+        for (Item item : options) {
+            if (held.is(item)) {
+                clickSide = this.drainFace(blockPos, held, placeInAir);
+                break;
             }
-            return;
         }
-        this.missingMaterials.resolve(fillItemArray, null);
-        BlockPos clickTarget = blockPos;
-        Direction clickSide = Direction.DOWN;
-        if (!this.placementSettings.placeInAir()) {
-            Direction placementSide = this.findPlacementSide(blockPos);
-            if (placementSide == null) {
-                this.hudStats.recordDeferred(HudStatsManager.Mode.FLUID, HudStatus.NO_VALID_FACE);
-                // This was ready when scanned but its support disappeared before execution.
-                setIterationConsumedEffectiveExecution(false);
-                this.retryTargets.add(blockPos.immutable());
+        if (clickSide == null) options = this.drainMaterials(blockPos, options, held, placeInAir);
+        AtomicBoolean missing = null;
+        while (options.length > 0) {
+            boolean selectedMaterial;
+            if (clickSide == null) {
+                var lookup = new AtomicBoolean();
+                missing = lookup;
+                selectedMaterial = MaterialSelector.switchToItems(player, options, -1, MaterialRequest.Source.FLUID,
+                        absent -> lookup.set(true), false);
+            } else {
+                selectedMaterial = InventoryUtils.switchToItems(player, options, MaterialRequest.Source.FLUID);
+            }
+            if (!selectedMaterial) {
+                if (missing != null && missing.get()) break;
+                this.deferForFluidMaterial(blockPos, options, skipIteration);
                 return;
             }
-            clickTarget = blockPos.relative(placementSide);
-            clickSide = placementSide.getOpposite();
+            ItemStack selected = player.getMainHandItem();
+            if (selected != held || clickSide == null) clickSide = this.drainFace(blockPos, selected, placeInAir);
+            if (clickSide != null) break;
+            // An inventory stack can carry different block-state components from its item default.
+            Item[] remaining = this.drainMaterials(blockPos, options, selected, placeInAir);
+            if (remaining.length >= options.length) break;
+            options = remaining;
+            held = selected;
         }
+        if (clickSide == null) {
+            if (InventoryUtils.switchToBlockStateVariant(player, this.fillItemArray,
+                    stack -> this.drainFace(blockPos, stack, placeInAir) != null)) {
+                var selected = player.getMainHandItem();
+                clickSide = this.drainFace(blockPos, selected, placeInAir);
+                options = new Item[]{selected.getItem()};
+            } else if (RuntimeAccess.get().inventorySwitchGuard().isWaiting()) {
+                this.retryTargets.add(blockPos.immutable());
+                this.setIterationConsumedEffectiveExecution(false);
+                skipIteration.set(true);
+                return;
+            }
+        }
+        if (clickSide == null) {
+            if (missing != null && missing.get()) {
+                RuntimeAccess.get().materialRequests().request(options, MaterialRequest.Source.FLUID);
+                this.deferForFluidMaterial(blockPos, options, skipIteration);
+                return;
+            }
+            var actual = player.getMainHandItem();
+            if (this.rejectedFillStack == null || !ItemStack.isSameItemSameComponents(this.rejectedFillStack, actual)) {
+                this.rejectedFillStack = actual.copy();
+            }
+            this.hudStats.recordDeferred(HudStatsManager.Mode.FLUID, HudStatus.NO_VALID_FACE);
+            this.retryTargets.remove(blockPos);
+            setIterationConsumedEffectiveExecution(false);
+            return;
+        }
+        this.missingMaterials.resolve(options, null);
+        BlockPos clickTarget = placeInAir ? blockPos : blockPos.relative(clickSide.getOpposite());
         if (!this.actionBroker.queueClick(
                 clickTarget,
                 clickSide,
                 Vec3.ZERO,
                 Implementation.isInteractive(this.level.getBlockState(clickTarget).getBlock()),
                 1,
-                fillItemArray,
+                options.length == 1 ? options : new Item[]{player.getMainHandItem().getItem()},
                 ActionPort.ActionSource.FLUID
         )) {
             this.hudStats.recordDeferred(HudStatsManager.Mode.FLUID, HudStatus.ACTION_QUEUE_BUSY);
@@ -297,45 +344,81 @@ public class FluidHandler extends FeatureModuleBase {
         this.setBlockPosCooldown(blockPos, ConfigUtils.getPlaceCooldown());
     }
 
-    private Direction findPlacementSide(BlockPos blockPos) {
-        return FluidPlanner.placementSide(side -> {
-            BlockPos neighborPos = blockPos.relative(side);
-            return PrinterUtils.canBeClicked(this.level, neighborPos)
-                    && !BlockUtils.isReplaceable(this.level.getBlockState(neighborPos));
+    private void deferForFluidMaterial(BlockPos target, Item[] materials, AtomicReference<Boolean> stop) {
+        this.hudStats.recordDeferred(HudStatsManager.Mode.FLUID, HudStatus.MISSING_FLUID_FILL_BLOCK);
+        this.missingMaterials.recordMissing(materials, null, null, this.level.getGameTime());
+        this.setIterationConsumedEffectiveExecution(false);
+        this.retryTargets.add(target.immutable());
+        if (this.actionBroker.isResourceHeld(ResourceLease.INVENTORY)) stop.set(true);
+    }
+
+    private Item[] drainMaterials(BlockPos target, Item[] options, ItemStack held, boolean placeInAir) {
+        List<Item> allowed = null;
+        for (int i = 0; i < options.length; i++) {
+            Item item = options[i];
+            // The caller has already checked the held stack and found no usable face.
+            if (held.is(item) || this.drainFace(target, item.getDefaultInstance(), placeInAir) == null) {
+                if (allowed == null) allowed = new ArrayList<>(java.util.Arrays.asList(options).subList(0, i));
+            } else if (allowed != null) {
+                allowed.add(item);
+            }
+        }
+        return allowed == null ? options : allowed.toArray(Item[]::new);
+    }
+
+    private Direction drainFace(BlockPos target, ItemStack stack, boolean placeInAir) {
+        if (!(stack.getItem() instanceof BlockItem item)) return null;
+        if (item.getBlock() instanceof FallingBlock && Configs.Placement.FALLING_CHECK.getBooleanValue()
+                && FallingBlock.isFree(this.level.getBlockState(target.below()))) return null;
+        if (placeInAir) {
+            // Sand and ordinary dry blocks can replace a liquid directly, independent of facing.
+            if (this.level.getBlockState(target).getBlock() instanceof LiquidBlock
+                    && item.getClass() == BlockItem.class && (stack.is(Items.SAND) || stack.is(Items.RED_SAND)
+                    || item.getBlock().getClass() == Block.class && item.getBlock().defaultBlockState().getFluidState().isEmpty())) {
+                return Direction.DOWN;
+            }
+            return this.drainsAt(target, target, Direction.DOWN, stack, item) ? Direction.DOWN : null;
+        }
+        Direction side = FluidPlanner.placementSide(candidate -> {
+            BlockPos support = target.relative(candidate);
+            return this.canClickSupport(support) && this.drainsAt(target, support, candidate.getOpposite(), stack, item);
         });
+        return side == null ? null : side.getOpposite();
+    }
+
+    private boolean drainsAt(BlockPos target, BlockPos clicked, Direction face, ItemStack stack, BlockItem item) {
+        boolean shift = Implementation.isInteractive(this.level.getBlockState(clicked).getBlock());
+        return PrinterUtils.placesDryInTargetCell(this.level, this.player, target, clicked, face, stack, item, null, shift);
+    }
+
+    private boolean canClickSupport(BlockPos support) {
+        return PrinterUtils.canBeClicked(this.level, support) && !BlockUtils.isReplaceable(this.level.getBlockState(support));
+    }
+
+    private Direction findPlacementSide(BlockPos target) {
+        return FluidPlanner.placementSide(side -> this.canClickSupport(target.relative(side)));
     }
 
     private boolean isTargetFluid(BlockPos blockPos) {
-        return this.level != null && this.isTargetFluid(this.level.getBlockState(blockPos).getFluidState());
+        if (this.level == null) return false;
+        BlockState state = this.level.getBlockState(blockPos);
+        // A click on a solid waterlogged block could place the fill material in the adjacent cell.
+        return BlockUtils.isReplaceable(state) && FluidPlanner.isTarget(state.getFluidState(), this.fluids,
+                Configs.Fluid.FILL_FLOWING_FLUID.getBooleanValue());
     }
 
     private boolean isReadyFluidTarget(BlockPos blockPos) {
-        if (this.level == null) {
-            return false;
-        }
-        // Only target cells the fill block can actually replace. Waterlogged non-replaceable
-        // blocks (kelp, seagrass, plants) still report a source fluid state, but a solid block
-        // cannot be placed into them: BlockPlaceContext.canPlace() fails on replaceClicked, so
-        // every scan would emit them and every attempt would be INTERACTION_REJECTED. Excluding
-        // them both avoids wasted rejected traffic and lets the scan actually complete so the
-        // module can settle into lazy scanning once all real water is filled.
-        if (!BlockUtils.isReplaceable(this.level.getBlockState(blockPos))) {
-            return false;
-        }
         if (!this.isTargetFluid(blockPos)) return false;
         boolean placeInAir = this.placementSettings.placeInAir();
         return FluidPlanner.isReady(true, true, placeInAir,
                 placeInAir || this.findPlacementSide(blockPos) != null);
     }
 
-    private boolean isTargetFluid(FluidState fluidState) {
-        return FluidPlanner.isTarget(fluidState, this.fluids, Configs.Fluid.FILL_FLOWING_FLUID.getBooleanValue());
-    }
-
     private int getScanConfigHash() {
         int result = this.fillBlocks.hashCode();
         result = 31 * result + this.fluidBlocks.hashCode();
         result = 31 * result + Boolean.hashCode(Configs.Fluid.FILL_FLOWING_FLUID.getBooleanValue());
+        result = 31 * result + Boolean.hashCode(Configs.Placement.FALLING_CHECK.getBooleanValue());
         result = 31 * result + Boolean.hashCode(this.placementSettings.placeInAir());
         return result;
     }

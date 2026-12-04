@@ -20,6 +20,7 @@ import java.util.Objects;
 public final class MaterialRequestCoordinator implements RuntimeComponent {
     private final List<InventoryProvider> providers;
     private final List<InventoryProvider> carriedBoxProviders;
+    private final List<InventoryProvider> quickShulkerProviders;
     private long nextToken = 1L;
     private long deliveredPickToken;
     private long tick;
@@ -30,7 +31,9 @@ public final class MaterialRequestCoordinator implements RuntimeComponent {
             throw new IllegalArgumentException("providers must not be empty");
         }
         this.providers = List.copyOf(providers);
-        this.carriedBoxProviders = this.providers.stream().filter(InventoryProvider::isCarriedBoxProvider).toList();
+        this.carriedBoxProviders = this.providers.stream().filter(InventoryProvider::supportsCarriedBoxFallback).toList();
+        this.quickShulkerProviders = this.carriedBoxProviders.stream()
+                .filter(provider -> provider.id().equals("quick_shulker")).toList();
     }
 
     public MaterialReservation request(Item item, MaterialRequest.Source source) {
@@ -72,8 +75,8 @@ public final class MaterialRequestCoordinator implements RuntimeComponent {
         return request(MaterialRequest.pick(this.nextToken, stack), this.providers, true);
     }
 
-    public MaterialReservation requestMissingPick(Item item, MaterialRequest.Source source) {
-        return request(MaterialRequest.single(this.nextToken, item, 1, source), this.providers, true);
+    public MaterialReservation requestMissingPick(Item item) {
+        return request(MaterialRequest.single(this.nextToken, item, 1, MaterialRequest.Source.PICK_BLOCK), this.providers, true);
     }
 
     /** An authoritative EMPTY permits local supply, including a known stack in a carried box. */
@@ -190,8 +193,6 @@ public final class MaterialRequestCoordinator implements RuntimeComponent {
                 continue;
             }
             MaterialReservation result;
-            boolean committedPick = this.active.request.source() == MaterialRequest.Source.PICK_BLOCK
-                    && provider.ownsPickDelivery(this.active.request.token());
             if (this.active.started) {
                 result = provider.status(this.active.request);
             } else {
@@ -227,12 +228,6 @@ public final class MaterialRequestCoordinator implements RuntimeComponent {
                 // operation before advancing, otherwise an unavailable material can permanently
                 // block printing even though the coordinator itself is no longer busy.
                 provider.reset();
-            }
-            if (committedPick) {
-                // TIO has no cancellation receipt. A second withdrawal could arrive as well.
-                long token = this.active.request.token();
-                this.active = null;
-                return new MaterialReservation(token, MaterialReservation.State.UNAVAILABLE);
             }
             this.active = this.active.nextProvider(this.tick);
         }

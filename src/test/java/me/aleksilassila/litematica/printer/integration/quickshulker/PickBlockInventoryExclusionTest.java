@@ -37,7 +37,7 @@ import static org.junit.jupiter.api.Assertions.*;
 class PickBlockInventoryExclusionTest {
     @BeforeAll static void bootstrap() throws Exception { CancelledSwapLifecycleTest.bootstrap(); }
 
-    static class Fixture extends TakeItOutRequestOwnershipTest.Fixture {
+    static class Fixture extends MaterialRequestFixture.Fixture {
         final ContainerSyncController sync = new ContainerSyncController(runtime);
         final net.minecraft.world.entity.EntityEquipment handEquipment = new net.minecraft.world.entity.EntityEquipment();
 
@@ -120,7 +120,7 @@ class PickBlockInventoryExclusionTest {
             assertTrue(manualEntry(entry, f),
                     "Existing inventory/hand material must not let native selection or placement bypass the lease");
             assertFalse(f.coordinator.isBusy());
-            assertTrue(f.api.sent.isEmpty());
+            assertTrue(f.external.sent.isEmpty());
             assertTrue(f.broker.isResourceHeldByOther(ResourceLease.INVENTORY, "manual_pick"));
             assertTrue(f.broker.isResourceHeld(ResourceLease.CONTAINER));
             assertTrue(f.broker.isResourceHeld(ResourceLease.MAIN_HAND));
@@ -142,13 +142,11 @@ class PickBlockInventoryExclusionTest {
 
             assertTrue(QuickShulkerBridge.handlePickBlock(f.player, Items.STONE));
             f.tick(10);
-            // This input exhausts Take It Out's lease retries and the remaining provider chain.
-            // Returning false here lets the native mod dispatch outside the shared broker.
+            // Both callbacks must leave ownership with the open container.
             assertTrue(QuickShulkerBridge.handlePickBlock(f.player, Items.STONE),
                     "UNAVAILABLE cannot allow native extraction while container synchronization owns inventory");
             assertFalse(f.coordinator.isBusy());
-            assertEquals(1, f.next.calls);
-            assertTrue(f.api.sent.isEmpty());
+            assertTrue(f.external.sent.isEmpty());
             f.assertSyncStillOwnsInventory();
 
             var inventory = f.player.inventoryMenu;

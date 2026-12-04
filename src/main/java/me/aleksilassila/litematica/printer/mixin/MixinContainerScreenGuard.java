@@ -3,7 +3,6 @@ package me.aleksilassila.litematica.printer.mixin;
 import me.aleksilassila.litematica.printer.integration.quickshulker.QuickShulkerInvocationPolicy;
 import me.aleksilassila.litematica.printer.integration.inventory.ManualEasyPlace;
 import me.aleksilassila.litematica.printer.runtime.RuntimeAccess;
-import me.aleksilassila.litematica.printer.utils.mods.ChestTrackerBridge;
 import me.aleksilassila.litematica.printer.utils.mods.ModLoadUtils;
 import me.aleksilassila.litematica.printer.utils.mods.QuickShulkerBridge;
 import net.minecraft.client.Minecraft;
@@ -11,7 +10,6 @@ import net.minecraft.client.Minecraft;
 //$$ import net.minecraft.client.gui.Gui;
 //#endif
 import net.minecraft.client.gui.screens.Screen;
-import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import org.jetbrains.annotations.Nullable;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
@@ -27,14 +25,8 @@ public abstract class MixinContainerScreenGuard {
 
     @Inject(method = "setScreen", at = @At("HEAD"), cancellable = true)
     private void suppressAutomatedQuickShulkerScreen(@Nullable Screen screen, CallbackInfo ci) {
-        boolean containerScreen = screen instanceof AbstractContainerScreen<?>;
         if (QuickShulkerBridge.shouldSuppressContainerScreen(screen)) {
             ModLoadUtils.closeScreen = QuickShulkerInvocationPolicy.consumeScreenToken(ModLoadUtils.closeScreen);
-            ci.cancel();
-            return;
-        }
-        if (containerScreen && ChestTrackerBridge.shouldSuppressContainerScreen()) {
-            ChestTrackerBridge.rememberSuppressedScreen((AbstractContainerScreen<?>) screen);
             ci.cancel();
             return;
         }

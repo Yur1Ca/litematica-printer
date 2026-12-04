@@ -124,25 +124,24 @@ class VoidWarehouseTriggerItemTest {
     }
 
     @Test
-    void onlyExplicitScreenRetrievalCanRequestTheTrigger() {
+    void noMaterialRequestAcceptsTheTrigger() {
         ItemStack trigger = named(Items.CRAFTING_TABLE, "虚空仓库");
         for (MaterialRequest.Source source : MaterialRequest.Source.values()) {
             MaterialRequest request = MaterialRequest.single(1, Items.CRAFTING_TABLE, 1, source);
-            assertEquals(source == MaterialRequest.Source.CHEST_TRACKER_SCREEN,
-                    request.acceptsStack(trigger), source.name());
+            assertFalse(request.acceptsStack(trigger), source.name());
             assertTrue(request.acceptsStack(new ItemStack(Items.CRAFTING_TABLE)), source.name());
         }
     }
 
     @Test
-    void screenRetrievalStillRequiresTheRequestedItemAndStackConstraints() {
+    void materialRequestRequiresTheRequestedItemAndStackConstraints() {
         MaterialRequest request = MaterialRequest.single(
-                1, Items.CRAFTING_TABLE, 1, MaterialRequest.Source.CHEST_TRACKER_SCREEN);
+                1, Items.CRAFTING_TABLE, 1, MaterialRequest.Source.PICK_BLOCK);
         assertFalse(request.acceptsStack(null));
         assertFalse(request.acceptsStack(ItemStack.EMPTY));
         assertFalse(request.acceptsStack(named(Items.STONE, "虚空仓库")));
         MaterialRequest shulkerOnly = new MaterialRequest(2, java.util.List.of(Items.CRAFTING_TABLE),
-                Items.CRAFTING_TABLE, 1, MaterialRequest.Source.CHEST_TRACKER_SCREEN, true);
+                Items.CRAFTING_TABLE, 1, MaterialRequest.Source.PICK_BLOCK, true);
         assertFalse(shulkerOnly.acceptsStack(named(Items.CRAFTING_TABLE, "虚空仓库")));
     }
 }

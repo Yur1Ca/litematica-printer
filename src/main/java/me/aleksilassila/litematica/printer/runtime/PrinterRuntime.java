@@ -24,8 +24,8 @@ import me.aleksilassila.litematica.printer.utils.mods.QuickShulkerBridge;
 import me.aleksilassila.litematica.printer.integration.inventory.InventoryProvider;
 import me.aleksilassila.litematica.printer.integration.inventory.MaterialRequestCoordinator;
 import me.aleksilassila.litematica.printer.integration.inventory.PlayerInventoryProvider;
-import me.aleksilassila.litematica.printer.integration.inventory.ChestTrackerAdapter;
 import me.aleksilassila.litematica.printer.integration.inventory.TakeItOutAdapter;
+import me.aleksilassila.litematica.printer.utils.mods.TakeItOutUtils;
 import me.aleksilassila.litematica.printer.integration.litematica.LitematicaAdapter;
 import me.aleksilassila.litematica.printer.integration.quickshulker.QuickShulkerAdapter;
 import me.aleksilassila.litematica.printer.integration.tweakeroo.TweakerooAdapter;
@@ -71,7 +71,6 @@ public final class PrinterRuntime {
     private final HudStatsManager hudStats;
     private final OperationHighlights operationHighlights;
     private final QuickShulkerAdapter quickShulkerAdapter;
-    private final ChestTrackerAdapter chestTrackerAdapter;
     private final InventorySwitchGuard inventorySwitchGuard;
     private final InventoryMessageCooldown inventoryMessageCooldown;
     private final LitematicaAdapter litematica;
@@ -119,8 +118,6 @@ public final class PrinterRuntime {
             if (event instanceof RuntimeEvent.InventorySynchronized) this.quickShulkerAdapter.onInventorySynchronized();
         });
         this.scope.register(this.quickShulkerAdapter);
-        this.chestTrackerAdapter = new ChestTrackerAdapter(this.actionBroker);
-        this.scope.register(this.chestTrackerAdapter);
         this.containerSync = new me.aleksilassila.litematica.printer.integration.containersync.ContainerSyncController(this);
         this.scope.register(this.containerSync);
         // 必须晚于 inventorySwitchGuard（两个 supplier 都会用到它）。
@@ -197,10 +194,6 @@ public final class PrinterRuntime {
         return this.quickShulkerAdapter;
     }
 
-    public ChestTrackerAdapter chestTrackerAdapter() {
-        return this.chestTrackerAdapter;
-    }
-
     public InventorySwitchGuard inventorySwitchGuard() {
         return this.inventorySwitchGuard;
     }
@@ -239,12 +232,11 @@ public final class PrinterRuntime {
             // AVAILABLE/PENDING provider. Changing the order changes user-visible pickup priority.
             List<InventoryProvider> providers = new ArrayList<>();
             providers.add(new PlayerInventoryProvider(Minecraft.getInstance()));
-            providers.add(new TakeItOutAdapter(this.actionBroker));
+            if (TakeItOutUtils.isLoaded()) providers.add(new TakeItOutAdapter());
             VoidWarehouseRestockAdapter warehouseRestock = new VoidWarehouseRestockAdapter(this.actionBroker);
             warehouseRestock.attachReturnController(this.warehouseReturn);
             providers.add(warehouseRestock);
             providers.add(this.quickShulkerAdapter);
-            providers.add(this.chestTrackerAdapter);
             this.materialRequests = new MaterialRequestCoordinator(List.copyOf(providers));
             this.scope.register(this.materialRequests);
         }
@@ -302,7 +294,6 @@ public final class PrinterRuntime {
             try {
                 this.containerSync.tick();
                 QuickShulkerBridge.onTick();
-                this.chestTrackerAdapter.tick();
                 if (this.materialRequests != null) {
                     this.materialRequests.tick();
                     this.quickShulkerAdapter.clearExternalRequestIfIdle(this.materialRequests.isBusy());

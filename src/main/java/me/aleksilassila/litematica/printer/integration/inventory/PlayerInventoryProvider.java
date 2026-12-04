@@ -21,7 +21,7 @@ public final class PlayerInventoryProvider implements InventoryProvider {
 
     @Override
     public boolean supports(MaterialRequest request) {
-        return request.source() != MaterialRequest.Source.TAKE_IT_OUT_PICK;
+        return true;
     }
 
     @Override

@@ -44,7 +44,6 @@ Optional integrations:
 - [Tweakeroo](https://modrinth.com/mod/tweakeroo)
 - [Quick Shulker](https://github.com/MoRanpcy/quickshulker)
 - [Take It Out](https://modrinth.com/mod/takeitout), where a compatible version is available
-- [Chest Tracker](https://github.com/ponuing/ChestTracker), on versions with a matching upstream build. There is currently no matching 26.3 release; do not load the 26.2 mod in a 26.3 client.
 - [Neko-Carpet-Addition](https://github.com/YoshinoShizuka/Neko-Carpet-Addition), for server-side Void Warehouse integration with a matching server version
 
 Dependency versions must match the Minecraft version being launched.
@@ -78,8 +77,7 @@ Dependency versions must match the Minecraft version being launched.
 - If the server forcibly closes a container during transfer, synchronization waits for a full inventory confirmation before pausing. The server handles the carried stack; vanilla may drop items that cannot fit in your inventory.
 
 - Quick Shulker material retrieval and ordered return.
-- Take It Out remote material retrieval on supported versions.
-- Chest Tracker retrieval from containers explicitly cached inside the active Litematica selection on supported versions.
+- Take It Out can handle manual pick-block and Easy Place through its own supported inputs when Printer's enabled material sources have no item.
 - Void Warehouse: retrieve missing materials from the server warehouse and optionally include its stock in the material list's available counts. The server needs a matching version of [Neko-Carpet-Addition](https://github.com/YoshinoShizuka/Neko-Carpet-Addition), with both the `voidWarehouse` and `voidWarehouseRestock` Carpet rules enabled.
 - Void Warehouse leftovers: restocking hands out whole stacks, so unused remainders are returned to the warehouse in bulk - once printing stops, and while printing whenever 3 or fewer inventory slots are free. Only items the warehouse actually supplied are returned; your own stacks are never touched.
 - Void Warehouse direct placement: in survival mode, ordinary block placements prefer stock held by the server warehouse. The server reserves one item for vanilla placement, without sending a stack through your inventory; carried materials remain available. Cancelled or failed attempts normally refund it. If a third-party hook throws after placement starts and the outcome is uncertain, that one item is charged conservatively. Requires a matching Neko-Carpet-Addition server with `voidWarehouse`, `voidWarehouseRestock` and the new `voidWarehouseDirectPlace` rule enabled. The new server rule defaults to `false`.

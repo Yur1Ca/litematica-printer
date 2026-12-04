@@ -2,7 +2,6 @@
   "required": true,
   "minVersion": "0.8",
   "package": "me.aleksilassila.litematica.printer.mixin",
-  "plugin": "me.aleksilassila.litematica.printer.mixin_plugin.ChestTrackerMixinConfigPlugin",
   "compatibilityLevel": "${compatibility_level}",
   "mixins": [
     "printer.mc.MixinBlockItem",
@@ -22,8 +21,6 @@
     "printer.mc.MixinGui",
     "printer.mc.MixinLocalPlayer",
     "printer.mc.MixinPlayerMiningEfficiency",
-    "printer.chesttracker.ItemListWidgetAccessor",
-    "printer.chesttracker.ItemListWidgetMixin",
     "printer.mc.MixinMultiPlayerGameMode"
   ],
   "injectors": {

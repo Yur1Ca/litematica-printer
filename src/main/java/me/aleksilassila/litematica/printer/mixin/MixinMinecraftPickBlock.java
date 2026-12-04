@@ -38,9 +38,9 @@ public abstract class MixinMinecraftPickBlock {
         var picked = client.level.getBlockState(pos).getCloneItemStack(client.level, pos, false);
         if (QuickShulkerBridge.handleRealPickBlock(client, picked)) {
             ci.cancel();
-        } else if (TakeItOutUtils.isLoaded()) {
-            // The shared request already consulted TIO's own switch. Its native HEAD
-            // hook sends independently even when automatic takeout is disabled.
+        } else if (TakeItOutUtils.isLoaded() && (!TakeItOutUtils.canNativePickBlock()
+                || !picked.getComponentsPatch().isEmpty() || QuickShulkerBridge.protectsStoredCounterpart(picked))) {
+            // Older native TIO hooks send without checking the server channel or item components.
             client.gameMode.handlePickItemFromBlock(pos, false);
             ci.cancel();
         }

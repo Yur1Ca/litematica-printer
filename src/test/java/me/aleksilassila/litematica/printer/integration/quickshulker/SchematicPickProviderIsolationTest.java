@@ -24,7 +24,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 /** Real input wrappers, common hook, bridge and coordinator; replace only provider transport. */
 class SchematicPickProviderIsolationTest {
-    private static final List<String> PROVIDERS = List.of("take_it_out", "void_warehouse", "quick_shulker", "chest_tracker");
+    private static final List<String> PROVIDERS = List.of("void_warehouse", "quick_shulker");
 
     @BeforeAll static void bootstrap() { InventoryRegressionTest.bootstrap(); }
 
@@ -45,9 +45,6 @@ class SchematicPickProviderIsolationTest {
             var sent = new ArrayList<MaterialRequest>();
             var providers = PROVIDERS.stream().map(id -> (InventoryProvider) new InventoryProvider() {
                 @Override public String id() { return id; }
-                @Override public boolean supports(MaterialRequest request) {
-                    return InventoryProvider.super.supports(request) || id.equals("take_it_out");
-                }
                 @Override public MaterialReservation request(MaterialRequest request) {
                     calls.add(id);
                     if (id.equals(available)) sent.add(request);
@@ -61,13 +58,9 @@ class SchematicPickProviderIsolationTest {
             var coordinator = new MaterialRequestCoordinator(providers);
             set(f.game.runtime, PrinterRuntime.class, "materialRequests", coordinator);
 
-            assertTrue(f.programmaticPick().isCancelled());
-            assertEquals(List.of("take_it_out"), calls, "TIO's own call must never enter another provider");
-            assertEquals(available.equals("take_it_out"), coordinator.isBusy());
-            if (!sent.isEmpty()) assertEquals(MaterialRequest.Source.TAKE_IT_OUT_PICK, sent.get(0).source());
-            coordinator.reset();
-            calls.clear();
-            sent.clear();
+            assertFalse(f.programmaticPick().isCancelled(), "An idle foreign hook delegates to the native mod");
+            assertTrue(calls.isEmpty(), "A foreign hook cannot enter Printer's provider chain");
+            assertFalse(coordinator.isBusy());
 
             switch (entry) {
                 case "print" -> assertEquals(MaterialReservation.State.PENDING,

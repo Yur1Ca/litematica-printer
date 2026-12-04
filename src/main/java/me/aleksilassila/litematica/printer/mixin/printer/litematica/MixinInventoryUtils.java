@@ -141,9 +141,8 @@ public class MixinInventoryUtils {
         }
         if (!userPick && mc.level == null) return;
         ItemStack stack = LitematicaUtils.schematicPickStack(mc);
-        if (!stack.isEmpty() && (userPick
-                ? QuickShulkerBridge.handleEasyPlacePickBlock(mc.player, stack)
-                : QuickShulkerBridge.handleTakeItOutPickBlock(mc.player, stack))) {
+        if (!stack.isEmpty() && (userPick && QuickShulkerBridge.handleEasyPlacePickBlock(mc.player, stack)
+                || QuickShulkerBridge.blockForeignSchematicPick(mc.player, stack))) {
             cir.setReturnValue(true);
         }
     }

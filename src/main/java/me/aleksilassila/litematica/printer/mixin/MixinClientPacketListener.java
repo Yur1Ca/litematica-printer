@@ -2,7 +2,6 @@ package me.aleksilassila.litematica.printer.mixin;
 
 import me.aleksilassila.litematica.printer.runtime.RuntimeAccess;
 import me.aleksilassila.litematica.printer.utils.mods.QuickShulkerBridge;
-import me.aleksilassila.litematica.printer.utils.mods.ChestTrackerBridge;
 import me.aleksilassila.litematica.printer.utils.minecraft.NetworkUtils;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientPacketListener;
@@ -60,12 +59,6 @@ public abstract class MixinClientPacketListener {
         }
     }
 
-    @Inject(at = @At("TAIL"), method = "handleOpenScreen")
-    private void printer$trackContainerOpen(ClientboundOpenScreenPacket packet, CallbackInfo ci) {
-        if ((Object) this != Minecraft.getInstance().getConnection()) return;
-        ChestTrackerBridge.onContainerOpen(packet.getContainerId());
-    }
-
     @Inject(at = @At("TAIL"), method = "handleContainerContent")
     public void onInventory(ClientboundContainerSetContentPacket packet, CallbackInfo ci) {
         Minecraft client = Minecraft.getInstance();
@@ -73,7 +66,6 @@ public abstract class MixinClientPacketListener {
         var items = packet.items();
         var carried = packet.carriedItem();
         if ((Object) this != client.getConnection()) return;
-        ChestTrackerBridge.onContainerContent(containerId, packet.stateId(), items, carried);
         boolean currentContainer = client.player != null && containerId == client.player.containerMenu.containerId;
         QuickShulkerBridge.onInventoryContent(containerId, items, carried);
         if (!currentContainer) return;

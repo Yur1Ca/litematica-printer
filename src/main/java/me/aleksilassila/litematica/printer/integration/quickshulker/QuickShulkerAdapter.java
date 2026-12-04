@@ -14,7 +14,8 @@ import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 
-import java.util.Collection;
+import java.util.Set;
+
 
 /** Public adapter around the Quick Shulker request and ordered-restore controllers. */
 public final class QuickShulkerAdapter implements InventoryProvider, RuntimeComponent {
@@ -38,18 +39,17 @@ public final class QuickShulkerAdapter implements InventoryProvider, RuntimeComp
     }
 
     @Override
-    public boolean isCarriedBoxProvider() { return true; }
+    public boolean supportsCarriedBoxFallback() { return true; }
 
     @Override
     public boolean supports(MaterialRequest request) {
-        return request.source() != MaterialRequest.Source.TAKE_IT_OUT_PICK;
+        return true;
     }
 
     OrderedStorageController orderedStorage() { return this.orderedStorage; }
 
-    public boolean holdsBoxForReturn(LocalPlayer player, int inventorySlot, ItemStack box) {
-        int menuSlot = inventorySlot < 9 ? 36 + inventorySlot : inventorySlot;
-        return this.orderedStorage.holdsBoxForReturn(player, menuSlot, box);
+    public boolean protectsStoredCounterpart(Item item) {
+        return this.orderedStorage.protectsStoredCounterpart(item);
     }
 
     @Override
@@ -132,24 +132,6 @@ public final class QuickShulkerAdapter implements InventoryProvider, RuntimeComp
     public boolean hasPendingRequest() {
         return Configs.Placement.QUICK_SHULKER.getBooleanValue()
                 && this.requests.hasPendingSwitchRequest();
-    }
-
-    /** Starts a nested-container extraction requested by another material provider. */
-    public boolean requestItemsDirect(Collection<Item> items) {
-        if (this.orderedStorage.isDraining() || !Configs.Placement.QUICK_SHULKER.getBooleanValue()
-                || items == null || items.isEmpty()) {
-            return false;
-        }
-        if (!Configs.Core.WORK_SWITCH.getBooleanValue()) {
-            this.allowExternalRequest();
-        }
-        if (!this.acquireResources()) {
-            return false;
-        }
-        this.requests.requestItems(items);
-        boolean started = this.requests.switchItem();
-        this.synchronizeResources();
-        return started;
     }
 
     public boolean isOpenHandler() {

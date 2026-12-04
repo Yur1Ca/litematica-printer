@@ -1,15 +1,16 @@
 package me.aleksilassila.litematica.printer.integration.inventory;
 
+import org.jetbrains.annotations.Nullable;
+
 /** Capability boundary implemented by inventory integrations. */
 public interface InventoryProvider {
     String id();
 
-    /** Can withdraw from carried boxes without requesting items from remote storage. */
-    default boolean isCarriedBoxProvider() { return false; }
+    /** May observe an existing delivery or withdraw from a carried box, without starting a remote request. */
+    default boolean supportsCarriedBoxFallback() { return false; }
 
-    /** A third-party automatic pick may use only its own transport, never other sources. */
     default boolean supports(MaterialRequest request) {
-        return request.source() != MaterialRequest.Source.TAKE_IT_OUT_PICK && !request.hasCustomComponents();
+        return !request.hasCustomComponents();
     }
 
     MaterialReservation request(MaterialRequest request);
@@ -32,8 +33,8 @@ public interface InventoryProvider {
         return false;
     }
 
-    /** An accepted external pick may still deliver after its local wait marker expires. */
-    default boolean ownsPickDelivery(long token) { return false; }
+    /** A cancelled request whose server delivery may still arrive. Holds no inventory resources. */
+    default @Nullable MaterialRequest unsettledDelivery() { return null; }
 
     /** Binds the ordinary print target only while this provider is waiting to send its first request. */
     default void guardUnopenedPrint(MaterialRequest request, java.util.function.BooleanSupplier stillReachable) { }

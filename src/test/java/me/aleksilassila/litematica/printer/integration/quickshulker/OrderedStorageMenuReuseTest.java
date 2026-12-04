@@ -69,29 +69,18 @@ class OrderedStorageMenuReuseTest {
     }
 
     @ParameterizedTest @ValueSource(ints = {6, 10})
-    void takeItOutCannotWithdrawTheReservedCounterpartOfAnOrderedSwap(int boxSlot) throws Exception {
-        try (var f = new Fixture(); var tio = new me.aleksilassila.litematica.printer.utils.mods.TakeItOutQueryFixture()) {
+    void nativePickFallbackProtectsTheCounterpartOfAnOrderedSwap(int boxSlot) throws Exception {
+        try (var f = new Fixture()) {
             f.storage.reset();
             var before = new ArrayList<>(Collections.nCopies(27, ItemStack.EMPTY));
             before.set(4, new ItemStack(Items.PISTON, 32));
-            before.set(6, new ItemStack(Items.COPPER_BLOCK, 8));
             f.player.inventory.setItem(2, new ItemStack(Items.COPPER_BLOCK, 16));
             f.borrow(before, 4, boxSlot, 2);
-            var request = MaterialRequest.single(1, Items.COPPER_BLOCK, 1, MaterialRequest.Source.PRINT);
-            var signature = new Class<?>[]{net.minecraft.world.item.Item.class, MaterialRequest.class};
-            f.player.inventory.setItem(31, QuickShulkerQueryFixture.box(ItemStack.EMPTY, new ItemStack(Items.COPPER_BLOCK)));
-            for (int n = 0; n < 2; n++) assertEquals(true, tio.call("tryRequestItem", signature, Items.COPPER_BLOCK, request));
-            assertEquals(List.of(1, 1), tio.carriedBoxSlots, "Another carried box takes priority over any remote request");
-            assertTrue(tio.singleItemRequests.isEmpty());
-            f.player.inventory.setItem(31, ItemStack.EMPTY);
-            assertEquals(true, tio.call("tryRequestItem", signature, Items.COPPER_BLOCK, request));
-            assertEquals(List.of(1, 1), tio.carriedBoxSlots);
-            assertEquals(1, tio.singleItemRequests.size(), "The TIO provider can still use its remote source");
-            assertEquals(Items.COPPER_BLOCK, new CarriedShulkerStock().find(f.player,
-                    new net.minecraft.world.item.Item[]{Items.COPPER_BLOCK}, 7, f.storage));
+
+            assertTrue(f.adapter.protectsStoredCounterpart(Items.COPPER_BLOCK));
+            assertFalse(f.adapter.protectsStoredCounterpart(Items.PISTON));
             Configs.Placement.STORE_ORDERLY.setBooleanValue(false);
-            assertEquals(true, tio.call("tryRequestItem", signature, Items.COPPER_BLOCK, request));
-            assertEquals(List.of(1, 1, 4), tio.carriedBoxSlots);
+            assertFalse(f.adapter.protectsStoredCounterpart(Items.COPPER_BLOCK));
         }
     }
 

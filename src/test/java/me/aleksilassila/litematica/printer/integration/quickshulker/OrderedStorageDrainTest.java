@@ -354,7 +354,7 @@ class OrderedStorageDrainTest {
         }
     }
 
-    @ParameterizedTest @ValueSource(strings = {"coordinator", "direct", "queued"})
+    @ParameterizedTest @ValueSource(strings = {"coordinator", "queued"})
     void manualPickRequestCannotReleaseOrReplaceAnUnconfirmedReturnDrain(String entry) throws Exception {
         try (var f = new Fixture()) {
             f.storage.restorePendingItem();
@@ -363,7 +363,6 @@ class OrderedStorageDrainTest {
             f.adapter.tick();
             var request = MaterialRequest.single(1, Items.REDSTONE_TORCH, 1, MaterialRequest.Source.PICK_BLOCK);
             if (entry.equals("coordinator")) assertEquals(MaterialReservation.State.PENDING, f.adapter.request(request).state());
-            else if (entry.equals("direct")) assertFalse(f.adapter.requestItemsDirect(List.of(Items.REDSTONE_TORCH)));
             else {
                 var requests = (QuickShulkerRequestController) get(f.adapter, QuickShulkerAdapter.class, "requests");
                 requests.requestItem(Items.REDSTONE_TORCH);

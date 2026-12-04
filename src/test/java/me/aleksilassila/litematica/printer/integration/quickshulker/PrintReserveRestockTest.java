@@ -25,7 +25,7 @@ class PrintReserveRestockTest {
         MaterialRequest request;
         int starts;
         @Override public String id() { return "carried-test-source"; }
-        @Override public boolean isCarriedBoxProvider() { return true; }
+        @Override public boolean supportsCarriedBoxFallback() { return true; }
         @Override public MaterialReservation request(MaterialRequest request) {
             starts++;
             this.request = request;

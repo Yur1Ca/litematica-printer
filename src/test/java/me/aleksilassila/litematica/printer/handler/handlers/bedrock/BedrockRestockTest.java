@@ -234,7 +234,7 @@ class BedrockRestockTest {
         }
     }
 
-    @ParameterizedTest @ValueSource(strings = {"PRINT", "PICK_BLOCK", "CHEST_TRACKER_SCREEN", "TAKE_IT_OUT_PICK"})
+    @ParameterizedTest @ValueSource(strings = {"PRINT", "PICK_BLOCK"})
     void anExistingRequestIsNotReplacedOrCancelledByBedrock(String source) throws Exception {
         try (var f = new Fixture()) {
             var manual = MaterialRequest.Source.valueOf(source);

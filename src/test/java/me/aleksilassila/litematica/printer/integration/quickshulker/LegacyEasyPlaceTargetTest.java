@@ -63,7 +63,6 @@ public class LegacyEasyPlaceTargetTest {
         final Schematic schematic = allocate(Schematic.class);
         final boolean oldFirst = Configs.Generic.EASY_PLACE_FIRST.getBooleanValue();
         final List<Item> requests = new ArrayList<>();
-        final List<Item> takeItOutRequests = new ArrayList<>();
         RayTraceWrapper selected = new RayTraceWrapper(HitType.SCHEMATIC_BLOCK, HIT);
         Entity easyPlaceCamera;
         RayTraceWrapper cameraHit;
@@ -226,7 +225,6 @@ public class LegacyEasyPlaceTargetTest {
             if (!result.isCancelled()) f.programmaticPick();
             assertSame(InteractionResult.PASS, result.getReturnValue());
             assertTrue(f.requests.isEmpty());
-            assertTrue(f.takeItOutRequests.isEmpty());
 
             f.middleClick();
             assertEquals(List.of(Items.STONE), f.requests);
@@ -340,22 +338,12 @@ public class LegacyEasyPlaceTargetTest {
             try {
                 Configs.Generic.EASY_PLACE_MODE.setBooleanValue(easyPlaceEnabled);
                 // TIO's own mouse callback invokes this shared method without a user pick hotkey.
-                assertTrue(f.programmaticPick().isCancelled(), "TIO's own request stays under inventory ownership");
+                assertFalse(f.programmaticPick().isCancelled());
                 assertTrue(f.requests.isEmpty(), "A foreign automatic pick must not fall through to the warehouse or other Printer providers");
-                assertEquals(List.of(Items.STONE), f.takeItOutRequests);
-                assertEquals(0, f.nativePicks, "Do not retry outside the guarded TIO-only request");
+                assertEquals(1, f.nativePicks);
             } finally {
                 Configs.Generic.EASY_PLACE_MODE.setBooleanValue(previous);
             }
-        }
-    }
-
-    @Test void foreignMissingMaterialRetainsTheTakeItOutSynchronizationBoundary() throws Exception {
-        try (var f = new Fixture()) {
-            f.programmaticPick();
-            assertEquals(List.of(Items.STONE), f.takeItOutRequests,
-                    "TIO's request must retain inventory ownership instead of being sent outside the broker");
-            assertTrue(f.requests.isEmpty(), "The TIO-only request cannot enter the shared fallback chain");
         }
     }
 
@@ -367,7 +355,7 @@ public class LegacyEasyPlaceTargetTest {
                 Configs.Generic.EASY_PLACE_MODE.setBooleanValue(easyPlaceEnabled);
                 for (String entry : List.of("pick_first", "pick_last", "pick_last_on_use", "easy_place")) {
                     f.requests.clear();
-                    assertTrue(f.programmaticPick().isCancelled());
+                    assertFalse(f.programmaticPick().isCancelled());
                     assertTrue(f.requests.isEmpty());
                     if (entry.equals("easy_place")) {
                         // The real use handler calls Easy Place only while its mode is enabled.
@@ -377,7 +365,7 @@ public class LegacyEasyPlaceTargetTest {
                     }
                     assertEquals(entry.equals("easy_place") && !easyPlaceEnabled ? List.of() : List.of(Items.STONE), f.requests);
                     int submitted = f.requests.size();
-                    assertTrue(f.programmaticPick().isCancelled());
+                    assertFalse(f.programmaticPick().isCancelled());
                     assertEquals(submitted, f.requests.size(), "The following ordinary right-click must not inherit authorization");
                 }
             } finally {
@@ -393,7 +381,7 @@ public class LegacyEasyPlaceTargetTest {
             var thrown = assertThrows(java.lang.reflect.InvocationTargetException.class,
                     () -> f.wrapUserPick(useKey, args -> { throw failure; }, false));
             assertSame(failure, thrown.getCause());
-            assertTrue(f.programmaticPick().isCancelled());
+            assertFalse(f.programmaticPick().isCancelled());
             assertTrue(f.requests.isEmpty());
             f.middleClick();
             assertEquals(List.of(Items.STONE), f.requests);
@@ -407,9 +395,9 @@ public class LegacyEasyPlaceTargetTest {
             assertFalse(f.userPick(false, useKey));
             assertEquals(List.of(Items.STONE), f.requests);
             assertEquals(1, f.nativePicks);
-            assertTrue(f.programmaticPick().isCancelled());
+            assertFalse(f.programmaticPick().isCancelled());
             assertEquals(List.of(Items.STONE), f.requests);
-            assertEquals(1, f.nativePicks);
+            assertEquals(2, f.nativePicks);
         }
     }
 
@@ -455,12 +443,11 @@ public class LegacyEasyPlaceTargetTest {
             return active.useRealRequests
                     && me.aleksilassila.litematica.printer.utils.mods.QuickShulkerBridge.inventoryOperationPending();
         }
-        public static boolean handleTakeItOutPickBlock(LocalPlayer player, ItemStack stack) {
+        public static boolean blockForeignSchematicPick(LocalPlayer player, ItemStack stack) {
             if (active.useRealRequests) {
-                return me.aleksilassila.litematica.printer.utils.mods.QuickShulkerBridge.handleTakeItOutPickBlock(player, stack);
+                return me.aleksilassila.litematica.printer.utils.mods.QuickShulkerBridge.blockForeignSchematicPick(player, stack);
             }
-            active.takeItOutRequests.add(stack.getItem());
-            return true;
+            return false;
         }
         public static boolean handleEasyPlacePickBlock(LocalPlayer player, ItemStack stack) {
             assertSame(active.game.player, player);

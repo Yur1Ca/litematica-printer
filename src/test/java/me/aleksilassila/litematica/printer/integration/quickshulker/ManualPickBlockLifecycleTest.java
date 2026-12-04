@@ -105,7 +105,7 @@ class ManualPickBlockLifecycleTest {
             player.containerMenu = player.inventoryMenu;
             client.gameMode = mode;
             CancelledSwapLifecycleTest.set(runtime, PrinterRuntime.class, "materialRequests",
-                    new MaterialRequestCoordinator(List.of(new PlayerInventoryProvider(client), takeItOut, next)));
+                    new MaterialRequestCoordinator(List.of(new PlayerInventoryProvider(client), external, next)));
         }
         boolean pick(ItemStack stack) {
             stock.readsOfUnrelatedSlot = 0;
@@ -133,7 +133,7 @@ class ManualPickBlockLifecycleTest {
             assertEquals(List.of(f.mode.lastSentSlot), f.sentHotbarSlots());
             assertEquals(source == 4 ? 0 : 1, f.mode.swaps);
             if (source != 4) assertEquals(source == Inventory.SLOT_OFFHAND ? InventoryMenu.SHIELD_SLOT : source, f.mode.source);
-            assertTrue(f.api.sent.isEmpty());
+            assertTrue(f.external.sent.isEmpty());
             assertEquals(0, f.next.calls);
         }
     }
@@ -154,7 +154,7 @@ class ManualPickBlockLifecycleTest {
     @ParameterizedTest @ValueSource(booleans = {false, true})
     void missingRealPickChecksLooseStockOnceAndHonorsTheProviderSwitch(boolean enabled) throws Exception {
         try (var f = new RealPick()) {
-            f.api.enabled = enabled;
+            f.external.enabled = enabled;
             Configs.Placement.QUICK_SHULKER.setBooleanValue(false);
             var stone = new ItemStack(Items.STONE);
             assertEquals(enabled, f.pick(stone));
@@ -165,30 +165,31 @@ class ManualPickBlockLifecycleTest {
                 assertTrue(f.pick(new ItemStack(Items.DIRT)));
                 assertEquals(1, f.stock.searches);
             }
-            assertEquals(enabled ? List.of(Items.STONE) : List.of(), f.api.sent);
+            assertEquals(enabled ? List.of(Items.STONE) : List.of(), f.external.sent);
             assertEquals(enabled ? 0 : 1, f.next.calls);
             assertEquals(0, f.mode.swaps);
         }
     }
 
     @ParameterizedTest @ValueSource(booleans = {false, true})
-    void missingOrdinaryPickScansOnceThenChecksForDeliveryOnLaterTicks(boolean fromTakeItOut) throws Exception {
+    void missingOrdinaryPickScansOnceThenChecksForDeliveryOnLaterTicks(boolean realPick) throws Exception {
         try (var f = new RealPick()) {
             var stone = new ItemStack(Items.STONE);
             f.stock.readsOfUnrelatedSlot = 0;
-            assertTrue(fromTakeItOut ? QuickShulkerBridge.handleTakeItOutPickBlock(f.player, stone)
+            assertTrue(realPick ? f.pick(stone)
                     : easyPlace(stone).isCancelled());
-            assertEquals(1, f.stock.readsOfUnrelatedSlot, "Only the input checks loose stock before dispatch");
+            assertEquals(realPick ? 0 : 1, f.stock.readsOfUnrelatedSlot, "Only the input checks loose stock before dispatch");
             var requests = f.runtime.materialRequests();
             long token = requests.activeToken();
             assertNotEquals(0, token);
             requests.tick();
-            assertEquals(2, f.stock.readsOfUnrelatedSlot, "An outstanding request must check fresh inventory");
+            assertEquals(token, requests.activeToken());
+            if (!realPick) assertEquals(2, f.stock.readsOfUnrelatedSlot, "An outstanding request must check fresh inventory");
             f.stock.setItem(2, stone);
             requests.tick();
             assertFalse(requests.isBusy());
-            assertEquals(!fromTakeItOut, requests.wasPickDelivered(token));
-            assertEquals(List.of(Items.STONE), f.api.sent);
+            assertTrue(requests.wasPickDelivered(token));
+            assertEquals(List.of(Items.STONE), f.external.sent);
         }
     }
 
@@ -206,7 +207,6 @@ class ManualPickBlockLifecycleTest {
             var requests = f.runtime.materialRequests();
             long token = requests.activeToken();
             assertNotEquals(0, token);
-            f.api.pending = ItemStack.EMPTY;
             for (int i = 0; i < 3; i++) requests.tick();
             assertEquals(token, requests.activeToken());
             assertTrue(f.pick(wanted));
@@ -214,7 +214,7 @@ class ManualPickBlockLifecycleTest {
             requests.tick();
             assertTrue(requests.wasPickDelivered(token));
             assertEquals(2, f.stock.getSelectedSlot());
-            assertEquals(List.of(wanted.getItem()), f.api.sent);
+            assertEquals(List.of(wanted.getItem()), f.external.sent);
             assertEquals(0, f.next.calls);
         }
     }
@@ -228,7 +228,7 @@ class ManualPickBlockLifecycleTest {
             assertSame(cursor, f.player.inventoryMenu.getCarried());
             assertEquals(0, f.stock.searches);
             assertEquals(0, f.mode.swaps);
-            assertTrue(f.api.sent.isEmpty());
+            assertTrue(f.external.sent.isEmpty());
         }
     }
 
@@ -242,7 +242,7 @@ class ManualPickBlockLifecycleTest {
             var callback = easyPlace(new ItemStack(Items.STONE));
             assertTrue(callback.isCancelled(), "Do not run native picking or placement while acquisition is pending");
             assertSame(InteractionResult.FAIL, callback.getReturnValue());
-            assertEquals(List.of(Items.STONE), f.api.sent);
+            assertEquals(List.of(Items.STONE), f.external.sent);
             long token = f.coordinator.activeToken();
             Configs.Core.WORK_SWITCH.setBooleanValue(false);
             Configs.Core.PRINT.setBooleanValue(false);
@@ -253,9 +253,8 @@ class ManualPickBlockLifecycleTest {
                 assertEquals(token, f.coordinator.activeToken(), "Feature cancellation must not replace a manual token");
                 assertTrue(f.broker.isResourceHeld(ResourceLease.INVENTORY));
             }
-            assertEquals(List.of(Items.STONE), f.api.sent, "Repeated Easy Place must not duplicate the external request");
+            assertEquals(List.of(Items.STONE), f.external.sent, "Repeated Easy Place must not duplicate the external request");
             f.player.inventory.setItem(2, new ItemStack(Items.STONE, 16));
-            f.api.pending = ItemStack.EMPTY;
             f.coordinator.tick();
             assertFalse(easyPlace(new ItemStack(Items.STONE)).isCancelled(), "Arrival returns control to native Easy Place");
             assertFalse(f.coordinator.isBusy());
@@ -277,7 +276,7 @@ class ManualPickBlockLifecycleTest {
                 assertTrue(consumed);
                 f.coordinator.tick();
             }
-            assertTrue(f.api.sent.isEmpty());
+            assertTrue(f.external.sent.isEmpty());
             f.assertSyncStillOwnsInventory();
         }
     }
@@ -292,7 +291,7 @@ class ManualPickBlockLifecycleTest {
             assertFalse(f.broker.isResourceHeld(ResourceLease.INVENTORY));
             assertTrue(easyPlace(new ItemStack(Items.DIRT)).isCancelled());
             assertNotEquals(previous, f.coordinator.activeToken());
-            assertEquals(List.of(Items.STONE, Items.DIRT), f.api.sent);
+            assertEquals(List.of(Items.STONE, Items.DIRT), f.external.sent);
         }
     }
 }

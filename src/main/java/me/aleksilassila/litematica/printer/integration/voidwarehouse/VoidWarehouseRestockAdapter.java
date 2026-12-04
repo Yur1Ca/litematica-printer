@@ -24,11 +24,7 @@ import java.util.Map;
 /**
  * 把服务端 carpet-Neko-Addition 的虚空仓库接进打印机的补货责任链。
  *
- * <h2>它取代的是什么</h2>
- * <p>原版打印机缺料时会按顺序拜托 Take It Out（世界容器）、QuickShulker（背包潜影盒）、
- * Chest Tracker（记忆里的箱子）去要货。这些来源的共同点是：<b>发的都是玩家自己攒下的物资</b>。
- * 虚空仓库则是服务端的一笔独立库存。把它挂在 Take It Out 之后、快捷潜影盒之前，
- * 语义就是「确实有地方拿就先拿真的，都拿不到才动用仓库」。</p>
+ * <p>虚空仓库是服务端的一笔独立库存。缺料时先查玩家背包，再查虚空仓库和快捷潜影盒。</p>
  *
  * <h2>一次请求的时间线</h2>
  * <ol>
@@ -395,15 +391,11 @@ public final class VoidWarehouseRestockAdapter implements InventoryProvider {
      * （有界面开着）时直接 {@code return} 不发货，所以界面一开就不退、一关就退，
      * 看起来像「东西凭空没了」。</p>
      *
-     * <p>另外两个补货适配器（{@code TakeItOutAdapter} / {@code ChestTrackerAdapter}）
-     * 都按 {@code source} 分流，这里必须一致，否则同一个中键在三条补货路线上有三种语义。</p>
-     *
      * <p>抽成静态方法是为了让这条边界在单测里咬死（{@code VoidWarehouseReturnLedgerTest}）——
-     * 玩家取物来源不属于打印耗材，包括受限的 TIO 自动取物。</p>
+     * 玩家取物来源不属于打印耗材。</p>
      */
     static boolean booksAsLeftover(MaterialRequest.Source source) {
-        return source != MaterialRequest.Source.PICK_BLOCK
-                && source != MaterialRequest.Source.TAKE_IT_OUT_PICK;
+        return source != MaterialRequest.Source.PICK_BLOCK;
     }
 
     /** 主背包 + 快捷栏里某种物品的件数（与服务端的 36 格口径一致）。 */

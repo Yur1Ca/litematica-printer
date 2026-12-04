@@ -246,12 +246,6 @@ public class Configs extends ConfigBuilders implements IConfigHandler {
                 .setVisible(ModLoadUtils::isTweakerooLoaded)
                 .build();
 
-        // Chest Tracker 远程取物开关
-        public static final ConfigBooleanHotkeyed REMOTE_TAKE = booleanHotkey("remoteTake")
-                .defaultValue(false)
-                .setVisible(ModLoadUtils::isChestTrackerLoaded)
-                .build();
-
         // 虚空仓库补货：缺料时向服务端的 carpet-Neko-Addition 要一组材料
         public static final ConfigBoolean VOID_WAREHOUSE_RESTOCK = bool("voidWarehouseRestock")
                 .defaultValue(false)
@@ -284,8 +278,7 @@ public class Configs extends ConfigBuilders implements IConfigHandler {
                 VOID_WAREHOUSE_RESTOCK,
                 VOID_WAREHOUSE_DIRECT_PLACE,
                 VOID_WAREHOUSE_RETURN,
-                VOID_WAREHOUSE_MATERIAL_LIST,
-                REMOTE_TAKE
+                VOID_WAREHOUSE_MATERIAL_LIST
         );
     }
 
@@ -803,17 +796,6 @@ public class Configs extends ConfigBuilders implements IConfigHandler {
                 .setVisible(Core::isMultiMode) // 仅多模式时显示
                 .build();
 
-        // 选区容器缓存
-        public static final ConfigHotkey CACHE_SELECTION_CONTAINERS = hotkey("cacheSelectionContainers")
-                .defaultStorageString("")
-                .setVisible(ModLoadUtils::isChestTrackerLoaded)
-                .build();
-
-        public static final ConfigHotkey CLEAR_CONTAINER_CACHE = hotkey("clearContainerCache")
-                .defaultStorageString("")
-                .setVisible(ModLoadUtils::isChestTrackerLoaded)
-                .build();
-
         public static final ImmutableList<IConfigBase> OPTIONS = ImmutableList.of(
                 OPEN_SCREEN,                  // 打开设置菜单
                 SYNC_INVENTORY,
@@ -827,9 +809,7 @@ public class Configs extends ConfigBuilders implements IConfigHandler {
                 Core.FILL,                    // 填充
                 Core.FLUID,                  // 排流体
                 Core.COVER,                  // 铺盖
-                BEDROCK,                       // 破基岩
-                CACHE_SELECTION_CONTAINERS,
-                CLEAR_CONTAINER_CACHE
+                BEDROCK                        // 破基岩
         );
     }
 

@@ -54,7 +54,7 @@ class ForeignPickInventoryGuardTest {
             assertFalse(coordinator.isBusy());
             assertEquals(0L, coordinator.activeToken());
             assertEquals(nextToken, get(coordinator, MaterialRequestCoordinator.class, "nextToken"));
-            assertTrue(api.sent.isEmpty());
+            assertTrue(external.sent.isEmpty());
             assertEquals(0, next.calls);
         }
 
@@ -151,7 +151,7 @@ class ForeignPickInventoryGuardTest {
 
             assertEquals(activeToken, f.coordinator.activeToken());
             assertEquals(nextToken, get(f.coordinator, MaterialRequestCoordinator.class, "nextToken"));
-            assertEquals(List.of(Items.STONE), f.api.sent);
+            assertEquals(List.of(Items.STONE), f.external.sent);
             assertEquals(0, f.next.calls);
             assertTrue(f.broker.isResourceHeld(ResourceLease.INVENTORY));
             assertTrue(f.broker.isResourceHeld(ResourceLease.CONTAINER));
@@ -175,7 +175,7 @@ class ForeignPickInventoryGuardTest {
 
             for (int call = 0; call < 20; call++) {
                 assertTrue(me.aleksilassila.litematica.printer.utils.mods.QuickShulkerBridge
-                        .handleTakeItOutPickBlock(f.player, new ItemStack(Items.STONE)));
+                        .blockForeignSchematicPick(f.player, new ItemStack(Items.STONE)));
             }
 
             assertEquals(token, requests.activeToken());
@@ -185,15 +185,15 @@ class ForeignPickInventoryGuardTest {
         }
     }
 
-    @Test void aRejectedForeignRequestCannotRetryThroughTheUnguardedNativeHook() throws Exception {
+    @Test void idleForeignRequestReachesNativeWithoutAnyPrinterProvider() throws Exception {
         try (var f = new Fixture()) {
             var requests = new MaterialRequestCoordinator(List.of(f.next));
             set(f.runtime, me.aleksilassila.litematica.printer.runtime.PrinterRuntime.class, "materialRequests", requests);
-            assertTrue(me.aleksilassila.litematica.printer.utils.mods.QuickShulkerBridge
-                    .handleTakeItOutPickBlock(f.player, new ItemStack(Items.STONE)));
+            assertFalse(me.aleksilassila.litematica.printer.utils.mods.QuickShulkerBridge
+                    .blockForeignSchematicPick(f.player, new ItemStack(Items.STONE)));
             assertFalse(requests.isBusy());
             assertEquals(0, f.next.calls);
-            assertTrue(f.api.sent.isEmpty());
+            assertTrue(f.external.sent.isEmpty());
         }
     }
 }

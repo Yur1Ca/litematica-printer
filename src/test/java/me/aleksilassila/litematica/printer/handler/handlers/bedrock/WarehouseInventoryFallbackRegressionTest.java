@@ -481,7 +481,7 @@ class WarehouseInventoryFallbackRegressionTest {
                 }
             }, new InventoryProvider() {
                 @Override public String id() { return "quick_shulker"; }
-                @Override public boolean isCarriedBoxProvider() { return true; }
+                @Override public boolean supportsCarriedBoxFallback() { return true; }
                 @Override public MaterialReservation request(MaterialRequest request) {
                     if (!Configs.Placement.QUICK_SHULKER.getBooleanValue()) {
                         return new MaterialReservation(request.token(), MaterialReservation.State.UNAVAILABLE);

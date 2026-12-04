@@ -116,22 +116,6 @@ dependencies {
         }
     }
 
-    val chestTrackerUrl = propStrOrNull("chesttracker")
-    if (chestTrackerUrl?.startsWith("http") == true) {
-        val chestTrackerFile = downloadDependencyMod(chestTrackerUrl)
-        if (chestTrackerFile != null && chestTrackerFile.exists()) {
-            add(modImplementation, files(chestTrackerFile))
-        }
-    }
-
-    val chestTrackerCompileOnlyUrl = propStrOrNull("chesttracker_compile_only")
-    if (chestTrackerCompileOnlyUrl?.startsWith("http") == true) {
-        val chestTrackerFile = downloadDependencyMod(chestTrackerCompileOnlyUrl)
-        if (chestTrackerFile != null && chestTrackerFile.exists()) {
-            compileOnly(files(chestTrackerFile))
-        }
-    }
-
     add(modImplementation, "me.fallenbreath:conditional-mixin-fabric:0.6.4")
 }
 

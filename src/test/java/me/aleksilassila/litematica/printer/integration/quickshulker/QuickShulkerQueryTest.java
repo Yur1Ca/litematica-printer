@@ -2,7 +2,11 @@
 package me.aleksilassila.litematica.printer.integration.quickshulker;
 
 import java.util.List;
-import me.aleksilassila.litematica.printer.integration.inventory.ChestTrackerAdapter;
+import java.util.EnumSet;
+import me.aleksilassila.litematica.printer.config.Configs;
+import me.aleksilassila.litematica.printer.core.action.ResourceLease;
+import me.aleksilassila.litematica.printer.core.runtime.RuntimeEpoch;
+import me.aleksilassila.litematica.printer.integration.inventory.InventoryProvider;
 import me.aleksilassila.litematica.printer.integration.inventory.MaterialRequest;
 import me.aleksilassila.litematica.printer.integration.inventory.MaterialReservation;
 import me.aleksilassila.litematica.printer.integration.inventory.PlayerInventoryProvider;
@@ -187,9 +191,8 @@ class QuickShulkerQueryTest {
             var pick = MaterialRequest.pick(1, wanted);
             var inventory = new PlayerInventoryProvider(f.client);
             assertTrue(inventory.supports(pick));
-            assertFalse(new ChestTrackerAdapter(null).supports(pick));
             assertFalse(new VoidWarehouseRestockAdapter(null).supports(pick));
-            assertFalse(new TakeItOutAdapter(null).supports(pick));
+            assertFalse(new TakeItOutAdapter().supports(pick));
             assertTrue(new QuickShulkerAdapter(null).supports(pick));
             f.inventory(20, wrong);
             assertEquals(MaterialReservation.State.UNAVAILABLE, inventory.request(pick).state());

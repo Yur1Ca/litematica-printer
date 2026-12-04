@@ -2,11 +2,29 @@
 package me.aleksilassila.litematica.printer.integration.quickshulker;
 
 import me.aleksilassila.litematica.printer.config.Configs;
-import me.aleksilassila.litematica.printer.integration.inventory.ChestTrackerAdapter;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.ConcurrentLinkedQueue;
+import me.aleksilassila.litematica.printer.core.runtime.RuntimeEpoch;
+import me.aleksilassila.litematica.printer.printer.ActionManager;
+import me.aleksilassila.litematica.printer.printer.action.ActionBroker;
+import me.aleksilassila.litematica.printer.runtime.PrinterRuntime;
+import me.aleksilassila.litematica.printer.runtime.RuntimeAccess;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.Gui;
+import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.client.gui.screens.inventory.ContainerScreen;
 import net.minecraft.client.gui.screens.PauseScreen;
+import net.minecraft.util.thread.BlockableEventLoop;
+import net.minecraft.world.SimpleContainer;
+import net.minecraft.world.entity.EntityEquipment;
+import net.minecraft.world.entity.player.Abilities;
+import net.minecraft.world.entity.player.Inventory;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.inventory.ChestMenu;
+import net.minecraft.world.inventory.InventoryMenu;
 import net.minecraft.world.inventory.MenuType;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -21,19 +39,67 @@ import static org.junit.jupiter.api.Assertions.*;
 class QuickShulkerDeferredScreenTest {
     @BeforeAll static void bootstrap() { InventoryRegressionTest.bootstrap(); }
 
-    static class Fixture extends ChestTrackerTransferRegressionTest.Fixture {
+    static class Client extends Minecraft {
+        Client() { super(null); }
+        @Override public void setScreen(Screen screen) {
+            try {
+                var guard = new me.aleksilassila.litematica.printer.mixin.MixinContainerScreenGuard() { };
+                var method = guard.getClass().getSuperclass().getDeclaredMethod("suppressAutomatedQuickShulkerScreen",
+                        Screen.class, org.spongepowered.asm.mixin.injection.callback.CallbackInfo.class);
+                method.setAccessible(true);
+                var callback = new org.spongepowered.asm.mixin.injection.callback.CallbackInfo("setScreen", true);
+                method.invoke(guard, screen, callback);
+                if (!callback.isCancelled()) this.screen = screen;
+            } catch (ReflectiveOperationException e) { throw new AssertionError(e); }
+        }
+    }
+
+    static class Level extends QuickShulkerPacketContractTest.AuditLevel {
+        @Override public long getGameTime() { return 0; }
+    }
+
+    static class Fixture implements AutoCloseable {
+        final Object oldClient = get(null, Minecraft.class, "instance");
+        final Object oldRuntime = get(null, RuntimeAccess.class, "current");
+        final Minecraft client = allocate(Client.class);
+        final OrderedStorageDrainTest.Player player = allocate(OrderedStorageDrainTest.Player.class);
+        final Connection connection = allocate(Connection.class);
+        final PrinterRuntime runtime = allocate(PrinterRuntime.class);
+        final ActionBroker broker = new ActionBroker(runtime, new ActionManager());
+        final ChestMenu menu;
         final boolean oldWork = Configs.Core.WORK_SWITCH.getBooleanValue();
         final boolean oldQuick = Configs.Placement.QUICK_SHULKER.getBooleanValue();
-        final QuickShulkerRequestController requests = (QuickShulkerRequestController) get(
-                runtime.quickShulkerAdapter(), QuickShulkerAdapter.class, "requests");
-        final QuickShulkerContainerSession session = (QuickShulkerContainerSession) get(
-                requests, QuickShulkerRequestController.class, "containerSession");
+        final QuickShulkerRequestController requests;
+        final QuickShulkerContainerSession session;
         final ContainerScreen screen = allocate(ContainerScreen.class);
 
         Fixture(boolean orderly) throws Exception {
+            player.auditLevel = allocate(Level.class);
+            player.inventory = new Inventory(player, new EntityEquipment());
+            set(player, Player.class, "abilities", new Abilities());
+            set(player, Player.class, "inventoryMenu", new InventoryMenu(player.inventory, true, player));
+            connection.packets = new ArrayList<>();
+            set(player, net.minecraft.client.player.LocalPlayer.class, "connection", connection);
+            menu = ChestMenu.threeRows(7, player.inventory, new SimpleContainer(27));
+            menu.slots.get(0).set(new ItemStack(Items.STONE, 64));
+            player.containerMenu = menu;
+            client.player = player;
+            client.level = player.auditLevel;
+            client.gameMode = allocate(OrderedStorageDrainTest.GameMode.class);
+            set(client, Minecraft.class, "gui", allocate(Gui.class));
+            set(client, Minecraft.class, "gameThread", Thread.currentThread());
+            set(client, BlockableEventLoop.class, "pendingRunnables", new ConcurrentLinkedQueue<>());
+            set(null, Minecraft.class, "instance", client);
+            set(runtime, PrinterRuntime.class, "epoch", RuntimeEpoch.INITIAL);
+            set(runtime, PrinterRuntime.class, "actionBroker", broker);
+            var adapter = new QuickShulkerAdapter(broker);
+            set(runtime, PrinterRuntime.class, "quickShulkerAdapter", adapter);
+            RuntimeAccess.install(runtime);
+
+            requests = (QuickShulkerRequestController) get(adapter, QuickShulkerAdapter.class, "requests");
+            session = (QuickShulkerContainerSession) get(requests, QuickShulkerRequestController.class, "containerSession");
             Configs.Core.WORK_SWITCH.setBooleanValue(true);
             Configs.Placement.QUICK_SHULKER.setBooleanValue(true);
-            set(chest, ChestTrackerAdapter.class, "suppressContainerScreen", false);
             set(screen, AbstractContainerScreen.class, "menu", menu);
             var box = QuickShulkerQueryFixture.box(new ItemStack(Items.STONE, 64));
             session.begin(box, true);
@@ -49,10 +115,15 @@ class QuickShulkerDeferredScreenTest {
             }
             requests.onContainerOpen(7, MenuType.GENERIC_9x3);
         }
+        List<ItemStack> snapshot(AbstractContainerMenu target) {
+            return target.slots.stream().map(slot -> slot.getItem().copy()).toList();
+        }
+
         @Override public void close() throws Exception {
             Configs.Core.WORK_SWITCH.setBooleanValue(oldWork);
             Configs.Placement.QUICK_SHULKER.setBooleanValue(oldQuick);
-            super.close();
+            set(null, Minecraft.class, "instance", oldClient);
+            set(null, RuntimeAccess.class, "current", oldRuntime);
         }
     }
 

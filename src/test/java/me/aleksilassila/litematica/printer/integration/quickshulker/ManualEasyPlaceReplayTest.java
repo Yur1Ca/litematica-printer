@@ -58,6 +58,8 @@ public class ManualEasyPlaceReplayTest {
         int nativeAttempts;
         int placements;
         boolean held;
+        boolean nativeTakeItOut;
+        ItemStack awaitingStack = ItemStack.EMPTY;
 
         Fixture(boolean modern) throws Exception {
             active = this;
@@ -82,6 +84,14 @@ public class ManualEasyPlaceReplayTest {
             return (boolean) hooks.getMethod("withInput", Supplier.class).invoke(null, (Supplier<Boolean>) () -> gate(TARGET));
         }
 
+        boolean nativeClick(ItemStack marker) throws Exception {
+            return (boolean) hooks.getMethod("withInput", Supplier.class).invoke(null, (Supplier<Boolean>) () -> {
+                if (gate(TARGET)) return true;
+                awaitingStack = marker;
+                return false;
+            });
+        }
+
         boolean gate(BlockPos pos) {
             try {
                 return (boolean) intercept.invoke(null, client, pos, state, new ItemStack(Items.STONE), modern);
@@ -92,7 +102,6 @@ public class ManualEasyPlaceReplayTest {
 
         void arrive() {
             player.inventory.setItem(2, new ItemStack(Items.STONE, 8));
-            api.pending = ItemStack.EMPTY;
             coordinator.tick();
         }
 
@@ -119,7 +128,7 @@ public class ManualEasyPlaceReplayTest {
             f.clientTick();
             assertEquals(1, f.placements);
             assertEquals(1, f.nativeAttempts);
-            assertEquals(List.of(Items.STONE), f.api.sent);
+            assertEquals(List.of(Items.STONE), f.external.sent);
         }
     }
 
@@ -133,11 +142,70 @@ public class ManualEasyPlaceReplayTest {
             f.clientTick();
             assertTrue(f.gate(TARGET));
             f.clientTick();
-            assertEquals(List.of(Items.STONE), f.api.sent);
+            assertEquals(List.of(Items.STONE), f.external.sent);
             assertEquals(1, f.nativeAttempts);
             assertEquals(1, f.placements);
             f.hooks.getMethod("releaseUse").invoke(null);
             assertFalse(f.gate(TARGET));
+        }
+    }
+
+    @ParameterizedTest @ValueSource(booleans = {false, true})
+    void nativeDeliveryReplaysOnePhysicalClick(boolean held) throws Exception {
+        try (var f = new Fixture(false)) {
+            f.useUnavailableProviders();
+            f.nativeTakeItOut = true;
+            f.held = held;
+            assertFalse(f.nativeClick(new ItemStack(Items.STONE)));
+            if (!held) f.hooks.getMethod("releaseUse").invoke(null);
+            f.clientTick();
+            assertEquals(0, f.placements);
+
+            f.arrive();
+            // The native slot hook clears its marker after applying the received stack.
+            f.awaitingStack = ItemStack.EMPTY;
+            if (held) assertTrue(f.gate(TARGET), "The native held callback cannot place ahead of replay");
+            f.clientTick();
+            if (held) assertTrue(f.gate(TARGET), "The next held callback cannot place a second time");
+            f.clientTick();
+            assertEquals(1, f.placements);
+            assertEquals(1, f.nativeAttempts);
+        }
+    }
+
+    @ParameterizedTest @ValueSource(strings = {"existing", "different", "components", "received_components", "no_request",
+            "replaced", "cancel", "screen", "turn", "failed"})
+    void unrelatedOrCancelledNativeDeliveryCannotReplay(String change) throws Exception {
+        try (var f = new Fixture(false)) {
+            f.useUnavailableProviders();
+            f.nativeTakeItOut = true;
+            var nativeRequest = new ItemStack(Items.STONE);
+            switch (change) {
+                case "existing" -> f.awaitingStack = new ItemStack(Items.STONE);
+                case "different" -> nativeRequest = new ItemStack(Items.DIRT);
+                case "components" -> nativeRequest.set(DataComponents.CUSTOM_NAME, Component.literal("Other stone"));
+                case "no_request" -> nativeRequest = ItemStack.EMPTY;
+            }
+            assertFalse(f.nativeClick(nativeRequest));
+            switch (change) {
+                case "replaced" -> {
+                    f.awaitingStack = new ItemStack(Items.STONE);
+                    f.clientTick();
+                }
+                case "cancel" -> f.hooks.getMethod("cancel").invoke(null);
+                case "screen" -> f.client.screen = allocate(PauseScreen.class);
+                case "turn" -> f.player.setYRot(90);
+            }
+            f.awaitingStack = ItemStack.EMPTY;
+            if (change.equals("failed")) f.clientTick();
+            if (change.equals("received_components")) {
+                var altered = new ItemStack(Items.STONE, 8);
+                altered.set(DataComponents.CUSTOM_NAME, Component.literal("Other stone"));
+                f.player.inventory.setItem(2, altered);
+            } else { f.arrive(); }
+            f.clientTick();
+            assertEquals(0, f.placements);
+            assertFalse((boolean) f.hooks.getMethod("waiting").invoke(null));
         }
     }
 
@@ -157,7 +225,7 @@ public class ManualEasyPlaceReplayTest {
             if (!change.equals("failed")) f.arrive();
             f.clientTick();
             assertEquals(0, f.placements);
-            assertEquals(List.of(Items.STONE), f.api.sent);
+            assertEquals(List.of(Items.STONE), f.external.sent);
             assertFalse((boolean) f.hooks.getMethod("waiting").invoke(null));
         }
     }
@@ -184,6 +252,8 @@ public class ManualEasyPlaceReplayTest {
     public static final class Native {
         public static WorldSchematic getSchematicWorld() { return active.schematic; }
         public static boolean useHeld(Minecraft client) { return active.held; }
+        public static boolean isLoaded() { return active.nativeTakeItOut; }
+        public static ItemStack getAwaitingStack() { return active.awaitingStack; }
         public static boolean callEasyPlaceIsTooFast() { return false; }
         public static double getValidBlockRange(Minecraft client) { return 5; }
         public static RayTraceWrapper getGenericTrace(Level level, Entity camera, double reach, boolean range, boolean fluids, boolean visible) { return null; }
@@ -207,9 +277,10 @@ public class ManualEasyPlaceReplayTest {
                 var node = new ClassNode();
                 new ClassReader(in).accept(node, 0);
                 for (var method : node.methods) for (var instruction : method.instructions) {
-                    if (instruction instanceof MethodInsnNode call && List.of("getSchematicWorld", "useHeld",
-                            "callEasyPlaceIsTooFast", "getValidBlockRange", "getGenericTrace", "getFurthestSchematicWorldTraceBeforeVanilla",
-                            "callGetTargetPosition", "handleEasyPlaceWithMessage", "handleEasyPlace").contains(call.name)) {
+                    if (instruction instanceof MethodInsnNode call && (call.owner.endsWith("/TakeItOutUtils")
+                            || List.of("getSchematicWorld", "useHeld", "callEasyPlaceIsTooFast", "getValidBlockRange", "getGenericTrace",
+                                    "getFurthestSchematicWorldTraceBeforeVanilla", "callGetTargetPosition", "handleEasyPlaceWithMessage",
+                                    "handleEasyPlace").contains(call.name))) {
                         call.owner = Type.getInternalName(Native.class);
                         call.itf = false;
                     }

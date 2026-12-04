@@ -60,7 +60,7 @@ class VoidWarehouseRestockRegressionTest {
         public void requestInventorySync() { syncs++; }
     }
 
-    static class Fixture extends TakeItOutRequestOwnershipTest.Fixture {
+    static class Fixture extends MaterialRequestFixture.Fixture {
         final Class<?> warehouseType = new RestockTestLoader().loadClass(VoidWarehouseRestockAdapter.class.getName());
         final Network network = new Network();
         final InventoryProvider warehouse = (InventoryProvider) warehouseType

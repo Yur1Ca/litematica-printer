@@ -20,9 +20,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * 手上一空，看起来像「刚拿到的东西凭空没了」。</p>
  *
  * <p>根因不是算错了数，而是<b>分母没分</b>：同一个补货适配器对「打印要料」和
- * 「玩家自己要一件东西」用了同一本账。另外两个适配器
- * （{@code TakeItOutAdapter} / {@code ChestTrackerAdapter}）早就按 {@code source} 分流，
- * 只有这里漏了。</p>
+ * 「玩家自己要一件东西」用了同一本账。</p>
  *
  * <h2>为什么值得单独一个测试类</h2>
  * <p>这条判定的真实验证成本很高：要到真服务端里中键取物、再开一次仓库界面、
@@ -42,8 +40,6 @@ class VoidWarehouseReturnLedgerTest {
                 VoidWarehouseRestockAdapter.booksAsLeftover(Source.PICK_BLOCK),
                 "pick block 取到的物品是玩家自己要用的，不能记进余料返还账本"
         );
-        assertFalse(VoidWarehouseRestockAdapter.booksAsLeftover(Source.TAKE_IT_OUT_PICK),
-                "TIO 自动取物也属于玩家取物，不能混进仓库余料返还账本");
     }
 
     /**
@@ -56,7 +52,7 @@ class VoidWarehouseReturnLedgerTest {
     @Test
     void everyPrintingSourceIsBooked() {
         for (Source source : Source.values()) {
-            if (source == Source.PICK_BLOCK || source == Source.TAKE_IT_OUT_PICK) {
+            if (source == Source.PICK_BLOCK) {
                 continue;
             }
             assertTrue(
@@ -90,7 +86,6 @@ class VoidWarehouseReturnLedgerTest {
                         Source.MINE,
                         Source.COVER,
                         Source.BEDROCK,
-                        Source.CHEST_TRACKER_SCREEN,
                         Source.OTHER
                 ),
                 booked,

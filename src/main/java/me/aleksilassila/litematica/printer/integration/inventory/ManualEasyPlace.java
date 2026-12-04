@@ -15,6 +15,7 @@ import me.aleksilassila.litematica.printer.utils.InventoryUtils;
 import me.aleksilassila.litematica.printer.utils.mods.ModLoadUtils;
 import me.aleksilassila.litematica.printer.utils.mods.QuickCraftUtils;
 import me.aleksilassila.litematica.printer.utils.mods.QuickShulkerBridge;
+import me.aleksilassila.litematica.printer.utils.mods.TakeItOutUtils;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.player.LocalPlayer;
@@ -29,6 +30,8 @@ import net.minecraft.world.phys.Vec3;
 public final class ManualEasyPlace {
     private static final boolean LEGACY_HEAD = ModLoadUtils.isLoadMod("takeitout") || ModLoadUtils.isLoadMod("quickcraft");
     private static boolean userInput;
+    private static boolean mayObserveNativeRequest;
+    private static Target nativeCandidate;
     private static Target pending;
     private static Target replay;
     private static Target held;
@@ -38,16 +41,28 @@ public final class ManualEasyPlace {
     public static boolean requiresLegacyHead() { return LEGACY_HEAD; }
 
     public static <T> T withInput(Supplier<T> action) {
-        boolean previous = userInput;
+        if (userInput) return action.get();
         userInput = true;
         try {
-            return action.get();
+            mayObserveNativeRequest = TakeItOutUtils.isLoaded() && TakeItOutUtils.getAwaitingStack().isEmpty();
+            T result = action.get();
+            if (nativeCandidate != null && pending == null) {
+                var marker = TakeItOutUtils.getAwaitingStack();
+                if (ItemStack.isSameItemSameComponents(marker, nativeCandidate.stack)) {
+                    nativeCandidate.nativeRequest = marker;
+                    pending = nativeCandidate;
+                }
+            }
+            return result;
         } finally {
-            userInput = previous;
+            nativeCandidate = null;
+            mayObserveNativeRequest = false;
+            userInput = false;
         }
     }
 
     public static void cancel() {
+        nativeCandidate = null;
         pending = null;
         held = null;
     }
@@ -65,9 +80,15 @@ public final class ManualEasyPlace {
             if (userInput) cancel();
         }
         if (!QuickShulkerBridge.handleEasyPlacePickBlock(client.player, stack)) {
+            var player = client.player;
+            if (player == null || player.getAbilities().instabuild || player.isSpectator()) return false;
             // TIO's legacy HEAD fallback can request by item ID. A different pattern is not a substitute.
-            return client.player != null && !client.player.getAbilities().instabuild && !client.player.isSpectator()
-                    && !stack.getComponentsPatch().isEmpty() && InventoryUtils.findLooseSlot(client.player, stack) < 0;
+            if (!stack.getComponentsPatch().isEmpty()) return InventoryUtils.findLooseSlot(player, stack) < 0;
+            if (!modern && mayObserveNativeRequest && pending == null && !stack.isEmpty()) {
+                var schematic = SchematicWorldHandler.getSchematicWorld();
+                if (schematic != null) nativeCandidate = new Target(client, schematic, pos, expected, stack, false, 0);
+            }
+            return false;
         }
         if (userInput && pending == null) {
             var requests = RuntimeAccess.get().materialRequests();
@@ -88,19 +109,30 @@ public final class ManualEasyPlace {
             cancel();
             return;
         }
-        var requests = RuntimeAccess.get().materialRequests();
-        if (requests.activeToken() == target.token) return;
-        if (!requests.wasPickDelivered(target.token)) {
-            retire(client, target);
-            return;
+        boolean nativePick = target.nativeRequest != null;
+        if (nativePick) {
+            var marker = TakeItOutUtils.getAwaitingStack();
+            if (marker == target.nativeRequest) return;
+            // TIO clears a successful pickup after the received stack is present in the inventory.
+            if (!marker.isEmpty() || InventoryUtils.findLooseSlot(client.player, target.stack) < 0) {
+                retire(client, target);
+                return;
+            }
+        } else {
+            var requests = RuntimeAccess.get().materialRequests();
+            if (requests.activeToken() == target.token) return;
+            if (!requests.wasPickDelivered(target.token)) {
+                retire(client, target);
+                return;
+            }
         }
         // A provider may confirm inventory while its window or hand lease is still closing.
         if (client.player.containerMenu != client.player.inventoryMenu || QuickShulkerBridge.inventoryOperationPending()
                 || EasyPlaceUtilsAccessor.callEasyPlaceIsTooFast()) return;
         retire(client, target);
-        boolean hasMaterial = target.stack.getComponentsPatch().isEmpty()
+        boolean hasMaterial = nativePick || (target.stack.getComponentsPatch().isEmpty()
                 ? InventoryUtils.playerHasItemInInventory(client.player, target.stack.getItem())
-                : InventoryUtils.findLooseSlot(client.player, target.stack) >= 0;
+                : InventoryUtils.findLooseSlot(client.player, target.stack) >= 0);
         if (!hasMaterial
                 || target.schematic.getBlockState(target.pos) != target.expected) return;
         // QuickCraft may intercept the legacy wrapper before doEasyPlaceAction; validate its ray first.
@@ -148,6 +180,7 @@ public final class ManualEasyPlace {
         final boolean modern;
         final long token;
         final Entity camera;
+        ItemStack nativeRequest;
         Vec3 eye;
         float yaw;
         float pitch;

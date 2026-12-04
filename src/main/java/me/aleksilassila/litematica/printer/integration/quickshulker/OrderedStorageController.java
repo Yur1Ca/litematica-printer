@@ -92,10 +92,9 @@ final class OrderedStorageController {
         trackedItems.removeAll(confirmed);
     }
 
-    boolean holdsBoxForReturn(LocalPlayer player, int menuSlot, ItemStack box) {
-        if (containerSession.pendingWrite(player, menuSlot) != null) return true;
-        if (!Configs.Placement.STORE_ORDERLY.getBooleanValue()) return false;
-        return OrderedStorageOrigin.referencesBox(trackedItems, menuSlot, box);
+    boolean protectsStoredCounterpart(Item item) {
+        return Configs.Placement.STORE_ORDERLY.getBooleanValue()
+                && trackedItems.stream().anyMatch(entry -> entry.displaced.is(item));
     }
 
     public void onMainHandUse(LocalPlayer player) {

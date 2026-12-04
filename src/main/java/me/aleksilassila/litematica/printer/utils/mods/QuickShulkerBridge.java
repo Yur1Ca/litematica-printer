@@ -47,11 +47,10 @@ public final class QuickShulkerBridge {
 
     /** Submits one ordered provider request for vanilla or Litematica pick-block. */
     public static boolean handlePickBlock(LocalPlayer player, Item item) {
-        return handleMissingPickBlock(player, item, MaterialRequest.Source.PICK_BLOCK, null);
+        return handleMissingPickBlock(player, item, null);
     }
 
-    private static boolean handleMissingPickBlock(LocalPlayer player, Item item, MaterialRequest.Source source,
-                                                  ItemStack exactStack) {
+    private static boolean handleMissingPickBlock(LocalPlayer player, Item item, ItemStack exactStack) {
         Minecraft client = Minecraft.getInstance();
         if (player == null || item == null || item == Items.AIR
                 || client.gameMode == null
@@ -61,16 +60,14 @@ public final class QuickShulkerBridge {
                 )) {
             return false;
         }
-        if (player.containerMenu != player.inventoryMenu) {
-            return source == MaterialRequest.Source.TAKE_IT_OUT_PICK || inventoryOperationPending();
-        }
+        if (TakeItOutUtils.isAwaitingStack()) return true;
+        if (player.containerMenu != player.inventoryMenu) return inventoryOperationPending();
         if (exactStack != null ? player.getInventory().findSlotMatchingItem(exactStack) >= 0
                 : InventoryUtils.playerHasItemInInventory(player, item)) {
-            // Native selection can change the hotbar even without requesting missing material.
             return inventoryOperationPending();
         }
 
-        return requestMissingPick(item, source, exactStack);
+        return requestMissingPick(item, exactStack);
     }
 
     public static boolean handleRealPickBlock(Minecraft client, ItemStack picked) {
@@ -79,41 +76,39 @@ public final class QuickShulkerBridge {
         var player = client.player;
         if (player.containerMenu != player.inventoryMenu || !player.inventoryMenu.getCarried().isEmpty()) return true;
         if (InventoryUtils.pickBlockToHand(client, picked)) return true;
-        return requestMissingPick(picked.getItem(), MaterialRequest.Source.PICK_BLOCK, picked);
+        return requestMissingPick(picked.getItem(), picked);
     }
 
-    private static boolean requestMissingPick(Item item, MaterialRequest.Source source, ItemStack stack) {
+    private static boolean requestMissingPick(Item item, ItemStack stack) {
         var runtime = RuntimeAccess.get();
         var requests = runtime.materialRequests();
         boolean alreadyPending = requests.isBusy();
-        if (source == MaterialRequest.Source.PICK_BLOCK && Configs.Placement.QUICK_SHULKER.getBooleanValue()) {
+        if (Configs.Placement.QUICK_SHULKER.getBooleanValue()) {
             runtime.quickShulkerAdapter().allowExternalRequest();
         }
 
         MaterialReservation reservation = stack != null
-                ? requests.requestMissingPick(stack) : requests.requestMissingPick(item, source);
-        // Do not retry an unavailable TIO-only request through TIO's unguarded native hook.
-        return source == MaterialRequest.Source.TAKE_IT_OUT_PICK
-                || alreadyPending
+                ? requests.requestMissingPick(stack) : requests.requestMissingPick(item);
+        return alreadyPending
                 || PickBlockRequestPolicy.shouldConsume(reservation.state())
                 || inventoryOperationPending();
     }
 
-    public static boolean handleTakeItOutPickBlock(LocalPlayer player, ItemStack stack) {
-        if (player == null || stack == null || stack.isEmpty()) return false;
-        // A foreign input must not poll or replace another source's pending request, even
-        // during a lease-free wait. Runtime ticks remain responsible for its progress.
-        if (RuntimeAccess.get().materialRequests().isBusy()) return true;
-        if (!stack.getComponentsPatch().isEmpty()) {
-            return inventoryOperationPending() || player.getInventory().findSlotMatchingItem(stack) < 0;
-        }
-        return handleMissingPickBlock(player, stack.getItem(), MaterialRequest.Source.TAKE_IT_OUT_PICK, null);
+    public static boolean blockForeignSchematicPick(LocalPlayer player, ItemStack stack) {
+        if (inventoryOperationPending() || RuntimeAccess.get().hasPendingMaterialRequest()
+                || player.containerMenu != player.inventoryMenu) return true;
+        if (!stack.getComponentsPatch().isEmpty() && player.getInventory().findSlotMatchingItem(stack) < 0) return true;
+        return protectsStoredCounterpart(stack);
+    }
+
+    public static boolean protectsStoredCounterpart(ItemStack stack) {
+        return TakeItOutUtils.isLoaded() && RuntimeAccess.get().quickShulkerAdapter().protectsStoredCounterpart(stack.getItem());
     }
 
     /** Guards native selection without turning a foreign input into a material request. */
     public static boolean inventoryOperationPending() {
         var broker = RuntimeAccess.get().actionBroker();
-        return broker.isResourceHeld(ResourceLease.INVENTORY)
+        return TakeItOutUtils.isAwaitingStack() || broker.isResourceHeld(ResourceLease.INVENTORY)
                 || broker.isResourceHeld(ResourceLease.CONTAINER)
                 || broker.isResourceHeld(ResourceLease.MAIN_HAND);
     }
@@ -122,7 +117,7 @@ public final class QuickShulkerBridge {
         if (player == null || stack == null || stack.isEmpty()) {
             return false;
         }
-        return handleMissingPickBlock(player, stack.getItem(), MaterialRequest.Source.PICK_BLOCK,
+        return handleMissingPickBlock(player, stack.getItem(),
                 stack.getComponentsPatch().isEmpty() ? null : stack);
     }
 

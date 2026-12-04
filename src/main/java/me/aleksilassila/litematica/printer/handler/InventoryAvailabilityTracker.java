@@ -15,7 +15,6 @@ import net.minecraft.world.item.component.ItemContainerContents;
 import me.aleksilassila.litematica.printer.core.runtime.RuntimeComponent;
 import me.aleksilassila.litematica.printer.core.runtime.RuntimeEvent;
 import me.aleksilassila.litematica.printer.runtime.RuntimeAccess;
-import me.aleksilassila.litematica.printer.utils.mods.TakeItOutUtils;
 
 import java.util.Arrays;
 import java.util.Collections;
@@ -80,16 +79,8 @@ public final class InventoryAvailabilityTracker implements RuntimeComponent {
             }
         }
         if (trackAvailability) {
-            // Take It Out throttles this request internally (500 ms and one in-flight payload),
-            // so polling here keeps the render-only view fresh without sending a packet every tick.
-            TakeItOutUtils.requestAvailableItemsRefresh();
-            // Quick Shulker and Take It Out may have accepted the material request while the
-            // resulting stack is still travelling through their external inventory flow.
+            // An accepted request can be in flight before its items appear in the inventory.
             this.availableItems.addAll(RuntimeAccess.get().materialRequests().activeItems());
-            // Take It Out keeps linked-container contents outside the player inventory. Include
-            // its positive-count cache entries so Render Only Holding Items reflects material that
-            // can actually be fetched through the enabled integration.
-            this.availableItems.addAll(TakeItOutUtils.getAvailableItems());
         }
         if (this.initialized) {
             this.recordGains();

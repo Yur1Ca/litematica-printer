@@ -44,7 +44,6 @@ Litematica Printer — Hana 是一个客户端 Fabric 模组，为 Litematica �
 - [Tweakeroo](https://modrinth.com/mod/tweakeroo)
 - [Quick Shulker](https://github.com/MoRanpcy/quickshulker)
 - [Take It Out](https://modrinth.com/mod/takeitout)，需要有兼容当前 Minecraft 的版本
-- [Chest Tracker](https://github.com/ponuing/ChestTracker)，仅用于有对应版本构建的 Minecraft；目前没有匹配 26.3 的发布版，不要在 26.3 客户端加载 26.2 版本的模组
 - [Neko-Carpet-Addition](https://github.com/YoshinoShizuka/Neko-Carpet-Addition)，服务端虚空仓库联动，需要匹配当前服务端版本
 
 所有前置模组都需要选择与当前 Minecraft 版本匹配的版本。
@@ -78,8 +77,7 @@ Litematica Printer — Hana 是一个客户端 Fabric 模组，为 Litematica �
 - 搬运中被服务器强制关箱时，会等待完整库存确认后暂停。鼠标物品由服务器处理，背包放不下时原版可能产生掉落物。
 
 - Quick Shulker 自动取料与有序存回。
-- 在受支持版本中使用 Take It Out 远程取物。
-- 在受支持版本中，仅从明确加入当前 Litematica 投影选区缓存的 Chest Tracker 容器远程取物。
+- 当打印机已启用的来源缺料时，由 Take It Out 通过其原生入口处理支持的中键取物和轻松放置。
 - 虚空仓库：缺料时从服务端仓库补货，并可将仓库库存计入材料列表的“已有数量”。需要服务端安装对应版本的 [Neko-Carpet-Addition](https://github.com/YoshinoShizuka/Neko-Carpet-Addition)，同时开启 `voidWarehouse` 和 `voidWarehouseRestock` 两条 Carpet 规则。
 - 虚空仓库余料返还：补货发的是整组材料，用不完的零头会整批退回仓库 —— 收工时退一次，打印途中空槽只剩 3 个或更少时也会退。只退仓库确实给过的那部分，玩家自己的存量一格不动。
 - 虚空仓库直接放置：生存模式下，普通方块优先使用服务端仓库库存；服务端预扣一件材料并按原版流程放置，不用先向背包补一组，也不用预留背包空槽，玩家背包里已有的材料会保留。正常取消或放置失败会退料；进入放置后若第三方钩子抛异常、结果不明，会保守结算这一件材料。需要服务端安装配套的 Neko-Carpet-Addition，并同时开启 `voidWarehouse`、`voidWarehouseRestock` 和新增的 `voidWarehouseDirectPlace` 规则；新增服务端规则默认 `false`。

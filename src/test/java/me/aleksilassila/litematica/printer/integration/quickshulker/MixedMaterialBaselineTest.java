@@ -34,7 +34,7 @@ class MixedMaterialBaselineTest {
                 assertEquals(token, f.coordinator.activeToken());
                 assertTrue(f.broker.isResourceHeld(ResourceLease.INVENTORY));
             }
-            assertEquals(List.of(Items.STONE), f.api.sent);
+            assertEquals(List.of(Items.STONE), f.external.sent);
             // This fixture covers owner cancellation and manual entry while disabled. The real
             // total-switch initialization callback is exercised separately by WorkSwitchBaselineTest.
             Configs.Core.WORK_SWITCH.setBooleanValue(false);
@@ -42,15 +42,15 @@ class MixedMaterialBaselineTest {
             f.player.inventory.setItem(2, new ItemStack(Items.STONE, 16)); // late inventory arrival
             f.tick(100);
             assertFalse(f.coordinator.isBusy());
-            assertEquals(List.of(Items.STONE), f.api.sent);
+            assertEquals(List.of(Items.STONE), f.external.sent);
             assertTrue(QuickShulkerBridge.handlePickBlock(f.player, Items.DIAMOND));
             assertNotEquals(token, f.coordinator.activeToken());
-            assertEquals(List.of(Items.STONE, Items.DIAMOND), f.api.sent);
+            assertEquals(List.of(Items.STONE, Items.DIAMOND), f.external.sent);
             f.resetScope("client_scope_changed");
             assertFalse(f.coordinator.isBusy());
             assertFalse(f.broker.isResourceHeld(ResourceLease.INVENTORY));
             f.tick(100);
-            assertEquals(List.of(Items.STONE, Items.DIAMOND), f.api.sent);
+            assertEquals(List.of(Items.STONE, Items.DIAMOND), f.external.sent);
         }
     }
 }

@@ -262,8 +262,16 @@ public class InventoryUtils {
         var runtime = RuntimeAccess.currentOrNull();
         boolean swapped = source.container == inventory && source.getContainerSlot() != handSlot
                 && ItemStack.matches(beforeHand, source.getItem()) && ItemStack.matches(beforeSource, inventory.getItem(handSlot));
-        if (swapped && runtime != null && runtime.quickShulkerAdapter() != null) {
-            runtime.quickShulkerAdapter().onPrinterInventorySwap(source.getContainerSlot(), beforeSource, handSlot, beforeHand);
+        if (swapped && runtime != null) {
+            var guard = runtime.inventorySwitchGuard();
+            if (guard != null) {
+                var modules = runtime.modules();
+                boolean printing = modules != null && modules.print().isExecutingPlacement();
+                guard.printInventory().recordSwap(source.getContainerSlot(), beforeHand, handSlot, beforeSource, printing);
+            }
+            if (runtime.quickShulkerAdapter() != null) {
+                runtime.quickShulkerAdapter().onPrinterInventorySwap(source.getContainerSlot(), beforeSource, handSlot, beforeHand);
+            }
         }
         return swapped;
     }

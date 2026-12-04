@@ -33,6 +33,7 @@ public final class InventorySyncPackets {
         // input-generation check. Its ordered reply ordinal still proves that
         // the preceding full snapshot was applied before this marker reply.
         public boolean complete() { return this.ticket.complete(); }
+        public boolean inputUnchanged() { return !this.ticket.invalidated(); }
     }
 
     /** Returns null while another menu or a carried stack owns the player's inventory. */

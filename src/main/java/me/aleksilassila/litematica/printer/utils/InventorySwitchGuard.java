@@ -13,6 +13,7 @@ public final class InventorySwitchGuard {
     private static final int MAX_SETTLE_TICKS = 4;
     private final Minecraft client;
     private final LongSupplier tickClock;
+    private final PrintInventorySync printInventory;
     private Item pendingItem;
     private int pendingDamage = -1;
     private ItemStack selectedTool;
@@ -23,7 +24,10 @@ public final class InventorySwitchGuard {
     public InventorySwitchGuard(Minecraft client, LongSupplier tickClock) {
         this.client = client;
         this.tickClock = tickClock;
+        this.printInventory = new PrintInventorySync(client);
     }
+
+    public PrintInventorySync printInventory() { return this.printInventory; }
 
     public void reset() {
         clear();

@@ -97,6 +97,7 @@ public final class PrinterRuntime {
         this.scope.register(this.actionBroker);
         this.inventorySwitchGuard = new InventorySwitchGuard(client, this::currentTick);
         this.scope.register(new InventorySwitchRuntime(this.inventorySwitchGuard));
+        this.events.subscribe(this.inventorySwitchGuard.printInventory()::onRuntimeEvent);
         this.tweakeroo = new TweakerooAdapter();
         this.toolSwitchService = new ToolSwitchService(client, this.tweakeroo, this.inventorySwitchGuard);
         this.events.subscribe(this.toolSwitchService::onRuntimeEvent);
@@ -292,6 +293,7 @@ public final class PrinterRuntime {
             this.cooldownUtils.tick();
             long materialStart = this.timing.start();
             try {
+                this.inventorySwitchGuard.printInventory().tick();
                 this.containerSync.tick();
                 QuickShulkerBridge.onTick();
                 if (this.materialRequests != null) {

@@ -113,6 +113,21 @@ class MaterialSelectorBaselineTest {
         }
     }
 
+    @ParameterizedTest @ValueSource(booleans = {false, true})
+    void provenSurplusInTheSelectedStackDoesNotScanTheBackpack(boolean matching) throws Exception {
+        try (var f = new MaterialSelectionFixture()) {
+            f.inventory.setItem(0, new ItemStack(Items.STONE, 16));
+            var fallback = new ItemStack(Items.STONE);
+            f.inventory.backpackReads = 0;
+
+            assertTrue(matching ? f.matching(stack -> stack.is(Items.STONE), fallback, 1)
+                    : f.items(new Item[]{Items.STONE}, 1));
+            assertEquals(0, f.inventory.backpackReads);
+            assertTrue(f.traffic.isEmpty());
+            assertTrue(f.requests.isEmpty());
+        }
+    }
+
     @Test void reserveDoesNotRestrictUnlimitedEmptyDamageableOrCreativeStacks() throws Exception {
         try (var f = new MaterialSelectionFixture()) {
             assertEquals(0, f.surplus(null, null, 0));

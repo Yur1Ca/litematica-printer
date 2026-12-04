@@ -288,6 +288,8 @@ public class PrintHandler extends FeatureModuleBase {
         return this.executingOrdinaryMaterial(item) && MovingPrintWindow.of(this.player) != null;
     }
 
+    public boolean isExecutingPlacement() { return this.executingPlacement; }
+
     private boolean executingOrdinaryMaterial(Item item) {
         return this.executingPlacement && item != null && this.printTaskAction == null && this.action != null
                 && this.action.getClass() == Action.class && this.ctx != null && this.ctx.currentState.isAir()

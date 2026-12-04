@@ -51,7 +51,8 @@ public final class MaterialSelector {
                     // 「虚空仓库」触发物不能当建材：右键它会被服务端接管成「开界面」，
                     // 方块永远放不下，于是每 tick 重试一次（按 Esc 也退不出这个循环）。
                     && !VoidWarehouseTriggerItem.isTrigger(mainHandStack)
-                    && getConsumableSurplus(player, mainHandStack, null, reserveCount) > 0) {
+                    && (mainHandStack.getCount() > reserveCount
+                        || getConsumableSurplus(player, mainHandStack, null, reserveCount) > 0)) {
                 return true;
             }
         }
@@ -111,7 +112,7 @@ public final class MaterialSelector {
         // selection returns, and the next call must observe server updates even in the same tick.
         int surplus = -1;
         if (usable.test(mainHandStack)) {
-            if (!requiresReserve(player, mainHandStack, reserveCount)) return true;
+            if (mainHandStack.getCount() > reserveCount || !requiresReserve(player, mainHandStack, reserveCount)) return true;
             surplus = getConsumableSurplus(player, mainHandStack, usable, reserveCount);
             if (surplus > 0) return true;
         }

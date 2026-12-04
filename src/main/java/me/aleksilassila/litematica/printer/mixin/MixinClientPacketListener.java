@@ -7,6 +7,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientPacketListener;
 import net.minecraft.network.protocol.game.ClientboundContainerSetContentPacket;
 import net.minecraft.network.protocol.game.ClientboundContainerSetSlotPacket;
+import net.minecraft.network.protocol.game.ClientboundSetPlayerInventoryPacket;
 import net.minecraft.network.protocol.game.ClientboundBlockUpdatePacket;
 import net.minecraft.network.protocol.game.ClientboundSectionBlocksUpdatePacket;
 import me.aleksilassila.litematica.printer.integration.quickshulker.QuickShulkerDiagnostics;
@@ -66,15 +67,25 @@ public abstract class MixinClientPacketListener {
         var items = packet.items();
         var carried = packet.carriedItem();
         if ((Object) this != client.getConnection()) return;
+        var runtime = RuntimeAccess.get();
+        runtime.inventorySwitchGuard().printInventory().observeContent(containerId, items, carried);
         boolean currentContainer = client.player != null && containerId == client.player.containerMenu.containerId;
         QuickShulkerBridge.onInventoryContent(containerId, items, carried);
         if (!currentContainer) return;
-        RuntimeAccess.get().containerSync().content(containerId, packet.stateId(), items, carried);
+        runtime.containerSync().content(containerId, packet.stateId(), items, carried);
     }
     @Inject(at = @At("TAIL"), method = "handleContainerSetSlot")
     private void printer$confirmQuickShulkerSlot(ClientboundContainerSetSlotPacket packet, CallbackInfo ci) {
         if ((Object) this != Minecraft.getInstance().getConnection()) return;
+        RuntimeAccess.get().inventorySwitchGuard().printInventory()
+                .observeMenuSlot(packet.getContainerId(), packet.getSlot(), packet.getItem());
         QuickShulkerBridge.onSlotUpdate(packet.getContainerId(), packet.getSlot(), packet.getItem());
+    }
+
+    @Inject(at = @At("TAIL"), method = "handleSetPlayerInventory")
+    private void printer$observePlayerInventorySlot(ClientboundSetPlayerInventoryPacket packet, CallbackInfo ci) {
+        if ((Object) this != Minecraft.getInstance().getConnection()) return;
+        RuntimeAccess.get().inventorySwitchGuard().printInventory().observeInventorySlot(packet.slot(), packet.contents());
     }
 
     @Inject(at = @At("TAIL"), method = "handleContainerSetData")
@@ -97,8 +108,11 @@ public abstract class MixinClientPacketListener {
         me.aleksilassila.litematica.printer.integration.quickshulker.InventoryRecoveryFence.received(
                 connection);
         var runtime = RuntimeAccess.currentOrNull();
-        if (runtime != null) runtime.events().publish(
-                new me.aleksilassila.litematica.printer.core.runtime.RuntimeEvent.InventorySynchronized(connection));
+        if (runtime != null) {
+            runtime.events().publish(
+                    new me.aleksilassila.litematica.printer.core.runtime.RuntimeEvent.InventorySynchronized(connection));
+            runtime.inventorySwitchGuard().printInventory().runRecoveryContinuation();
+        }
     }
     @Inject(at = @At("TAIL"), method = "handleSetCursorItem")
     private void printer$trackCursor(ClientboundSetCursorItemPacket packet, CallbackInfo ci) {

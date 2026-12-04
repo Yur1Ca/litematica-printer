@@ -190,17 +190,19 @@ public final class MiningInteractionController {
         if (fast) {
             if (!this.toolSwitchService.reserveForBreak(pos, state)) return BlockBreakResult.BLOCKED;
             boolean delayed = delayedConfirmation(false);
+            boolean localRemoval = !player.getAbilities().instabuild && progress >= 1.0F && !delayed;
             if (this.port.isDestroying()) this.resetDestroyState(player, this.port.destroyPos());
             this.feedback.resetHitSound();
             this.feedback.playHitSound(player, level, state, pos, true);
-            if (progress >= 0.7F) {
+            // Native destroyBlock already plays the break sound through the level event.
+            if (progress >= 0.7F && !localRemoval) {
                 this.feedback.playBreakSound(pos, state);
             }
             if (delayed) this.queuePendingDestroy(pos, true, true);
             else if (!player.getAbilities().instabuild && progress < 1.0F) this.queuePendingDestroy(pos, false, true);
             this.sendStart(pos, direction, true);
             if (!player.getAbilities().instabuild) {
-                if (progress >= 1.0F && !delayed) {
+                if (localRemoval) {
                     NetworkUtils.sendPacket(sequence -> {
                         this.port.destroyBlock(pos);
                         return this.port.actionPacket(Action.STOP_DESTROY_BLOCK, pos, direction, sequence);
@@ -301,16 +303,19 @@ public final class MiningInteractionController {
             float threshold = completionThreshold(forceDelayedDestroy);
             if (this.port.destroyProgress() >= threshold
                     && this.stopProgress(delta, state, player, level, pos, miningFeedback) * (elapsed + 1L) >= threshold) {
-                if (miningFeedback || !localRemoval) this.feedback.playBreakSound(pos, state);
+                // In multi mode the server may still finish a slow STOP using the current tool.
+                boolean waitForServer = miningFeedback && ConfigUtils.isMultiMode();
+                boolean predictRemoval = localRemoval && !waitForServer;
+                if (!predictRemoval) this.feedback.playBreakSound(pos, state);
                 NetworkUtils.sendPacket(sequence -> {
-                    if (delayedConfirmation) this.queuePendingDestroy(pos, localPrediction, miningFeedback);
-                    if (localRemoval) this.port.destroyBlock(pos);
+                    if (waitForServer || delayedConfirmation) this.queuePendingDestroy(pos, localPrediction && !waitForServer, miningFeedback);
+                    if (predictRemoval) this.port.destroyBlock(pos);
                     this.resetDestroyState(player, pos);
                     return this.port.actionPacket(Action.STOP_DESTROY_BLOCK, pos, direction, sequence);
                 });
                 if (localEffects) level.destroyBlockProgress(player.getId(), pos, -1);
                 this.feedback.resetHitSound();
-                return BlockBreakResult.COMPLETED;
+                return waitForServer ? BlockBreakResult.COMPLETED_WAIT : BlockBreakResult.COMPLETED;
             }
             this.logProgress(pos, "in_progress");
             return BlockBreakResult.IN_PROGRESS;
@@ -329,7 +334,7 @@ public final class MiningInteractionController {
         if (!this.suppressFastBreak && progress >= threshold
                 && this.stopProgress(progress, state, player, level, pos, miningFeedback) >= threshold) {
             if (!this.toolSwitchService.reserveForBreak(pos, state)) return BlockBreakResult.BLOCKED;
-            if (miningFeedback || !localRemoval) this.feedback.playBreakSound(pos, state);
+            if (!localRemoval) this.feedback.playBreakSound(pos, state);
             this.sendStart(pos, direction, miningFeedback);
             NetworkUtils.sendPacket(sequence -> {
                 if (delayedConfirmation) this.queuePendingDestroy(pos, localPrediction, miningFeedback);

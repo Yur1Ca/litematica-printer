@@ -23,6 +23,8 @@ import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.component.ItemContainerContents;
+import net.minecraft.world.item.component.BlockItemStateProperties;
+import net.minecraft.world.level.block.SlabBlock;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -31,6 +33,32 @@ import static org.junit.jupiter.api.Assertions.*;
 import static me.aleksilassila.litematica.printer.integration.quickshulker.QuickShulkerQueryFixture.box;
 
 class QuickShulkerQueryTest {
+    @ParameterizedTest @ValueSource(booleans = {false, true})
+    void anExactTrenchRequestSkipsTheWrongBoxAndInnerSlot(boolean exactPatchIsEmpty) throws Exception {
+        boolean quick = Configs.Placement.QUICK_SHULKER.getBooleanValue();
+        try (var f = new QuickShulkerQueryFixture(true, true)) {
+            Configs.Placement.QUICK_SHULKER.setBooleanValue(true);
+            var unsuitable = new ItemStack(Items.OAK_SLAB, 32);
+            var suitable = new ItemStack(Items.OAK_SLAB, 16);
+            (exactPatchIsEmpty ? unsuitable : suitable).set(DataComponents.BLOCK_STATE,
+                    BlockItemStateProperties.EMPTY.with(SlabBlock.WATERLOGGED, exactPatchIsEmpty));
+            var contents = new java.util.ArrayList<>(java.util.Collections.nCopies(27, ItemStack.EMPTY));
+            contents.set(4, unsuitable);
+            contents.set(11, suitable);
+            f.slot(9, box(unsuitable));
+            f.slot(10, box(contents.toArray(ItemStack[]::new)));
+            f.openSucceeds = true;
+            var request = new MaterialRequest(1L, List.of(Items.OAK_SLAB), Items.OAK_SLAB, 1,
+                    MaterialRequest.Source.MINE, false, suitable.getComponentsPatch());
+            assertTrue(f.request(request, 0));
+            assertEquals(List.of(10), f.attempts);
+            assertTrue(f.receiveContents(Items.OAK_SLAB, contents));
+            assertEquals(List.of(11), f.clickedSource);
+        } finally {
+            Configs.Placement.QUICK_SHULKER.setBooleanValue(quick);
+        }
+    }
+
     @ParameterizedTest
     @ValueSource(booleans = {false, true})
     void delayedPrintRechecksItsTargetBeforeOpening(boolean stillReachable) throws Exception {

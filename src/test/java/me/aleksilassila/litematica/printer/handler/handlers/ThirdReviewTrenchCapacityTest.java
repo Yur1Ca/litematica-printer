@@ -48,7 +48,7 @@ class ThirdReviewTrenchCapacityTest {
     @Test void readyTargetsBackpressureButDeferredTargetsCanMakeRoom() throws Exception {
         TrenchFillState state = fullState();
         assertEquals(0, allowance(state, 1L, pos -> true, pos -> false));
-        for (BlockPos pos : positions(0, 80)) state.deferForMaterial(pos, 21L);
+        for (BlockPos pos : positions(0, 80)) state.deferForInventory(pos, 21L);
         assertEquals(64, allowance(state, 1L, pos -> true, pos -> false));
         retain(state, positions(2000, 64), 1L, pos -> true, pos -> false);
         assertTrue(state.hasFillTarget(new BlockPos(100, 0, 0)), "An untried ready target must not be evicted");

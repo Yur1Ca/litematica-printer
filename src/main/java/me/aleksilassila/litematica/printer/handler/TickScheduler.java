@@ -7,6 +7,7 @@ import me.aleksilassila.litematica.printer.core.runtime.RuntimeEvent;
 import me.aleksilassila.litematica.printer.handler.handlers.GuiHandler;
 import me.aleksilassila.litematica.printer.handler.handlers.MineDebugLog;
 import me.aleksilassila.litematica.printer.core.action.ResourceLease;
+import me.aleksilassila.litematica.printer.utils.ConfigUtils;
 import net.minecraft.client.Minecraft;
 import me.aleksilassila.litematica.printer.runtime.PrinterRuntime;
 
@@ -42,9 +43,6 @@ final class TickScheduler implements RuntimeComponent {
             this.advancePendingLookQueue(mc);
         }
         TickContext context = TickContext.capture();
-        if (!inventoryBusy && !lagPaused) {
-            this.resume();
-        }
         for (FeatureModuleBase handler : this.modules) {
             if (handler instanceof GuiHandler) {
                 handler.tick(context);
@@ -54,18 +52,23 @@ final class TickScheduler implements RuntimeComponent {
             return;
         }
         int actionableCount = Math.max(0, this.modules.size() - 1);
-        if (actionableCount == 0) {
-            return;
-        }
-        int startIndex = this.roundRobinOffset % actionableCount;
-        this.roundRobinOffset = (this.roundRobinOffset + 1) % actionableCount;
-        for (int offset = 0; offset < actionableCount; offset++) {
-            FeatureModuleBase handler = this.modules.get(1 + (startIndex + offset) % actionableCount);
-            if (this.pauseForHandlerPrecheck(handler)) {
-                return;
+        if (actionableCount > 0) {
+            int startIndex = this.roundRobinOffset % actionableCount;
+            this.roundRobinOffset = (this.roundRobinOffset + 1) % actionableCount;
+            boolean multiMode = ConfigUtils.isMultiMode();
+            boolean ranEnabledModule = false;
+            for (int offset = 0; offset < actionableCount; offset++) {
+                FeatureModuleBase module = this.modules.get(1 + (startIndex + offset) % actionableCount);
+                if (multiMode && module.isConfigAllowExecute()) {
+                    // A preceding feature may have started a hand switch or opened a container this tick.
+                    if (ranEnabledModule && this.pauseForInventoryState("between_modules")) return;
+                    ranEnabledModule = true;
+                }
+                module.tick(context);
             }
-            handler.tick(context);
         }
+        if (this.runtime.actionBroker().isWaitingForLook()) this.pause("send_queue_wait_modify_look");
+        else this.resume();
     }
 
     int getPacketTick() {
@@ -133,11 +136,9 @@ final class TickScheduler implements RuntimeComponent {
     }
 
     private void advancePendingLookQueue(Minecraft mc) {
-        if (!this.runtime.actionBroker().isWaitingForLook()) {
-            return;
+        if (this.runtime.actionBroker().isWaitingForLook()) {
+            this.runtime.actionBroker().sendQueue(mc.player);
         }
-        this.pause("send_queue_wait_modify_look");
-        this.runtime.actionBroker().sendQueue(mc.player);
     }
 
     private boolean pauseForLagCheck() {
@@ -149,13 +150,6 @@ final class TickScheduler implements RuntimeComponent {
             return true;
         }
         this.packetTick++;
-        return false;
-    }
-
-    private boolean pauseForHandlerPrecheck(FeatureModuleBase handler) {
-        if (this.runtime.actionBroker().isResourceHeldByOther(ResourceLease.LOOK, handler.getId())) {
-            this.pause("action_wait_modify_look handler=" + handler.getId());
-        }
         return false;
     }
 

@@ -149,7 +149,12 @@ final class MineCandidateRefreshFixture implements AutoCloseable {
 
     static final class CountingInventory extends Inventory {
         int mainListReads;
+        MiningInteractionRegressionTest.Player selectedHand;
         CountingInventory(Player player) { super(player, new EntityEquipment()); }
+        @Override public void setSelectedSlot(int slot) {
+            super.setSelectedSlot(slot);
+            if (selectedHand != null) selectedHand.held = getItem(slot);
+        }
         @Override public NonNullList<ItemStack> getNonEquipmentItems() {
             this.mainListReads++;
             return super.getNonEquipmentItems();
@@ -157,6 +162,9 @@ final class MineCandidateRefreshFixture implements AutoCloseable {
     }
 
     static final class CountingLevel extends MiningInteractionRegressionTest.Level {
+        @Override public net.minecraft.world.level.material.FluidState getFluidState(BlockPos pos) {
+            return getBlockState(pos).getFluidState();
+        }
         LevelChunkSection section;
         int trenchReads;
         Set<BlockPos> observedReads;

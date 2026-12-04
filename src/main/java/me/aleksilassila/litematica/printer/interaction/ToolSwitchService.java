@@ -91,7 +91,7 @@ public final class ToolSwitchService {
             return ToolPreparationResult.BLOCKED_BY_DURABILITY;
         }
         int afterSlot = InventoryUtils.getSelectedSlot(player.getInventory());
-        if (beforeSlot != afterSlot || stackFingerprintChanged(before, player.getMainHandItem())) {
+        if (beforeSlot != afterSlot || !ItemStack.matches(before, player.getMainHandItem())) {
             return this.recordToolSwitch(player, toolSlot, mineTarget && beforeSlot != afterSlot && toolSlot == afterSlot);
         }
         return ToolPreparationResult.READY;
@@ -360,12 +360,4 @@ public final class ToolSwitchService {
         this.durabilityGuard.reset();
     }
 
-    private static boolean stackFingerprintChanged(ItemStack before, ItemStack after) {
-        if (before.isEmpty() || after.isEmpty()) {
-            return before.isEmpty() != after.isEmpty();
-        }
-        return before.getItem() != after.getItem()
-                || before.getDamageValue() != after.getDamageValue()
-                || before.getCount() != after.getCount();
-    }
 }

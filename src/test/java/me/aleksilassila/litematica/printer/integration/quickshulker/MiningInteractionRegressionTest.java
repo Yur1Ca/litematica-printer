@@ -90,7 +90,11 @@ class MiningInteractionRegressionTest {
     }
     static class Sounds extends SoundManager {
         Sounds() { super(null); }
-        @Override public SoundEngine.PlayResult play(SoundInstance sound) { return null; }
+        List<SoundInstance> played;
+        @Override public SoundEngine.PlayResult play(SoundInstance sound) {
+            played.add(sound);
+            return null;
+        }
     }
     static class Tutorial extends net.minecraft.client.tutorial.Tutorial {
         Tutorial() { super(null, null); }
@@ -255,7 +259,9 @@ class MiningInteractionRegressionTest {
             set(client.gameMode, MultiPlayerGameMode.class, "minecraft", client);
             set(client.gameMode, MultiPlayerGameMode.class, "connection", connection);
             set(client.gameMode, MultiPlayerGameMode.class, "localPlayerMode", net.minecraft.world.level.GameType.SURVIVAL);
-            set(client, Minecraft.class, "soundManager", alloc(Sounds.class));
+            Sounds sounds = alloc(Sounds.class);
+            sounds.played = new ArrayList<>();
+            set(client, Minecraft.class, "soundManager", sounds);
             set(client, Minecraft.class, "tutorial", alloc(Tutorial.class));
             set(null, Minecraft.class, "instance", client);
             set(null, NetworkUtils.class, "client", client);
@@ -539,6 +545,30 @@ class MiningInteractionRegressionTest {
             assertFalse(f.controller.isPendingDelayedDestroy(TARGET));
             assertEquals(BlockBreakResult.COMPLETED, f.mine());
             assertEquals(2, f.connection.packets.size());
+        }
+    }
+
+    @ParameterizedTest
+    @CsvSource({"1.2, false, 1", "0.2, false, 1", "0.8, false, 0", "1.2, true, 0", "0.2, true, 0"})
+    void onlyBreaksWithoutLocalRemovalPlayAnExplicitBreakSound(float delta, boolean delayed, int localDestroys)
+            throws Exception {
+        try (var f = new Fixture(delta, delayed)) {
+            var soundType = f.level.state.getSoundType();
+            BlockBreakResult result = f.mine();
+            for (int tick = 1; tick <= 5 && f.connection.packets.size() < 2; tick++) {
+                f.level.tick = tick;
+                result = f.mine();
+            }
+
+            assertEquals(List.of(ServerboundPlayerActionPacket.Action.START_DESTROY_BLOCK,
+                    ServerboundPlayerActionPacket.Action.STOP_DESTROY_BLOCK), actions(f));
+            assertEquals(localDestroys, f.port.localDestroys);
+            assertEquals(localDestroys == 1, f.level.state.isAir());
+            assertNotEquals(BlockBreakResult.FAILED, result);
+            var played = ((Sounds) f.client.getSoundManager()).played;
+            assertTrue(played.stream().anyMatch(sound -> sound.getIdentifier().equals(soundType.getHitSound().location())));
+            assertEquals(1 - localDestroys, played.stream()
+                    .filter(sound -> sound.getIdentifier().equals(soundType.getBreakSound().location())).count());
         }
     }
 

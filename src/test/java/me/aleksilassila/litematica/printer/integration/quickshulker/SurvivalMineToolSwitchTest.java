@@ -230,6 +230,45 @@ class SurvivalMineToolSwitchTest {
         }
     }
 
+    @Test void aMainInventorySwapBetweenSameTypeToolsStillWaitsForTheNewEnchantments() throws Exception {
+        try (var reserve = new ReserveSetting(0);
+             var f = new MineSelectionRefreshTest.Fixture(false);
+             var optional = new OptionalToolBindings(false);
+             var tool = new ToolFixture(f, false, AttributePlayer.class)) {
+            var transport = tool.enableCalibrationTransport();
+            var plain = prepareProtectedMining(f, tool, 200, true, false);
+            var enchanted = plain.copy();
+            var efficiency = VanillaRegistries.createLookup().lookupOrThrow(Registries.ENCHANTMENT).getOrThrow(Enchantments.EFFICIENCY);
+            enchanted.enchant(efficiency, 5);
+            f.candidates.setSlot(0, ItemStack.EMPTY);
+            f.candidates.setSlot(2, plain);
+            f.candidates.selectSlot(2);
+            f.candidates.setSlot(10, enchanted);
+            advanceMiningTick(f, tool, 0);
+            f.candidates.beginTick();
+            f.callToolSession("beginTick");
+            f.iterate(TARGET);
+            f.dispatch();
+
+            assertTrue(firstEvent(tool.connection.traffic, "swap:10:") >= 0, () -> tool.connection.traffic.toString());
+            assertEquals(2, InventoryUtils.getSelectedSlot(tool.player.inventory), "The SWAP used the already selected hotbar slot");
+            assertTrue(ItemStack.matches(enchanted, tool.player.getMainHandItem()));
+            assertTrue(tool.guard.isWaiting());
+            assertTrue(f.actions().isEmpty(), "The local enchantment change must not bypass the main-inventory switch guard");
+
+            advanceMiningTick(f, tool, 1);
+            f.continueActive();
+            f.dispatch();
+            assertEquals(List.of(START_DESTROY_BLOCK), f.actions());
+            assertTrue(ItemStack.matches(enchanted, tool.connection.stacksAtStart.getFirst()));
+            transport.acknowledgeMiningAction(tool.connection.packets.getFirst().getSequence());
+            advanceMiningTick(f, tool, 2);
+            f.continueActive();
+            f.dispatch();
+            assertEquals(List.of(START_DESTROY_BLOCK, STOP_DESTROY_BLOCK), f.actions());
+        }
+    }
+
     @ParameterizedTest @CsvSource({"1,true", "10,false"})
     void returningToTheSamePickaxeAfterUsingAShovelCannotBorrowItsOldSyncedEfficiency(int shovelSlot, boolean acknowledge) throws Exception {
         var dirt = BuiltInRegistries.BLOCK.wrapAsHolder(Blocks.DIRT);
@@ -450,6 +489,53 @@ class SurvivalMineToolSwitchTest {
                     .map(ServerboundPlayerActionPacket::getPos).toList());
         } finally {
             bindTags.invoke(wood, oldTags);
+        }
+    }
+
+    @ParameterizedTest
+    @CsvSource({"1,1", "2,2", "0,3"})
+    void resumedShovelSharesTheCurrentTicksBreakBudget(int limit, int firstTickBreaks) throws Exception {
+        var snow = BuiltInRegistries.BLOCK.wrapAsHolder(Blocks.SNOW_BLOCK);
+        var oldTags = snow.tags().toList();
+        var bindTags = net.minecraft.core.Holder.Reference.class.getDeclaredMethod("bindTags", java.util.Collection.class);
+        bindTags.setAccessible(true);
+        try (var reserve = new ReserveSetting(20);
+             var f = new MineSelectionRefreshTest.Fixture(false);
+             var optional = new OptionalToolBindings(false);
+             var tool = new ToolFixture(f)) {
+            bindTags.invoke(snow, List.of(net.minecraft.tags.BlockTags.MINEABLE_WITH_SHOVEL));
+            var pickaxe = prepareProtectedMining(f, tool, 200, true, false);
+            var efficiency = VanillaRegistries.createLookup().lookupOrThrow(Registries.ENCHANTMENT).getOrThrow(Enchantments.EFFICIENCY);
+            pickaxe.enchant(efficiency, 5);
+            f.candidates.setSlot(1, new ItemStack(Items.DIAMOND_SHOVEL));
+            Configs.Break.BREAK_BLOCKS_PER_TICK.setIntegerValue(limit);
+            var order = List.of(TARGET, TARGET.east(), TARGET.east(2));
+            f.bounds(TARGET, order.getLast());
+            for (var pos : order) f.candidates.state(pos, Blocks.SNOW_BLOCK.defaultBlockState());
+
+            advanceMiningTick(f, tool, 0);
+            f.candidates.beginTick();
+            handlerCall(f, "preprocess", new Class<?>[0]);
+            for (var pos : order) f.iterate(pos);
+            f.dispatch();
+            assertTrue(tool.player.getMainHandItem().is(Items.DIAMOND_SHOVEL));
+            assertTrue(tool.guard.isWaiting());
+            assertTrue(tool.connection.packets.isEmpty(), "Selecting the shovel did not dispatch a break");
+
+            for (int tick = 1; tick <= 3; tick++) {
+                advanceMiningTick(f, tool, tick);
+                f.candidates.beginTick();
+                handlerCall(f, "preprocess", new Class<?>[0]);
+                if ((boolean) handlerCall(f, "canIterate", new Class<?>[0])) f.dispatch();
+                var expected = order.subList(0, Math.min(order.size(), tick * firstTickBreaks));
+                for (var action : List.of(ServerboundPlayerActionPacket.Action.START_DESTROY_BLOCK,
+                        ServerboundPlayerActionPacket.Action.STOP_DESTROY_BLOCK)) {
+                    assertEquals(expected, tool.connection.packets.stream().filter(packet -> packet.getAction() == action)
+                            .map(ServerboundPlayerActionPacket::getPos).toList(), action + " at tick " + tick);
+                }
+            }
+        } finally {
+            bindTags.invoke(snow, oldTags);
         }
     }
 
@@ -1760,9 +1846,11 @@ class SurvivalMineToolSwitchTest {
     public static final class PickSlots {
         public static List<Integer> getPICK_BLOCKABLE_SLOTS() { return List.of(2); }
         public static int getEmptyPickBlockableHotbarSlot(Inventory inventory) {
-            assertTrue(inventory.getItem(2).isEmpty(), "The configured inventory destination starts empty");
-            return 2;
+            return inventory.getItem(2).isEmpty() ? 2 : -1;
         }
+        public static int getNextPickSlotIndex() { return 0; }
+        public static void setNextPickSlotIndex(int index) { assertEquals(0, index); }
+        public static boolean canPickToSlot(Inventory inventory, int slot) { return slot == 2; }
     }
 
     public static final class EasyPlace {
@@ -1772,6 +1860,7 @@ class SurvivalMineToolSwitchTest {
     private static final class ToolLoader extends ClassLoader {
         private static final String PREFIX = "me.aleksilassila.litematica.printer.";
         private static final Set<String> ISOLATED = Set.of("utils.InventoryUtils", "utils.ToolInventorySelector",
+                "integration.litematica.LitematicaPickSlotAdapter",
                 "interaction.ToolSwitchService", "interaction.MiningInteractionController", "interaction.MiningFeedback",
                 "interaction.HeldToolMiningProgress");
         ToolLoader() { super(SurvivalMineToolSwitchTest.class.getClassLoader()); }

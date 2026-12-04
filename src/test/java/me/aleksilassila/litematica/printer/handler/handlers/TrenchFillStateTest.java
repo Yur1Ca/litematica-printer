@@ -147,7 +147,7 @@ class TrenchFillStateTest {
 
         assertEquals(List.of(near), state.readyFillTargets(10L, ignored -> true,
                 pos -> pos.equals(near)));
-        assertEquals(List.of(), state.readyBreakTargets(pos -> pos.equals(near)));
+        assertEquals(List.of(), state.readyBreakTargets(10L, pos -> pos.equals(near)));
     }
 
     @Test

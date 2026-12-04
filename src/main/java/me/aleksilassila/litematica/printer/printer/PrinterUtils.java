@@ -13,6 +13,7 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.SlabType;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.component.DataComponents;
 import net.minecraft.world.level.block.state.properties.Property;
 import net.minecraft.core.Direction;
 import net.minecraft.world.phys.Vec3;
@@ -58,6 +59,19 @@ public class PrinterUtils {
         if (!context.canPlace()) return null;
         var placement = item.updatePlacementContext(context);
         return placement != null && placement.getClickedPos().equals(target) ? placement : null;
+    }
+
+    public static boolean placesDryInTargetCell(ClientLevel level, LocalPlayer player, BlockPos target, BlockPos clicked,
+            Direction face, ItemStack material, BlockItem item, @Nullable PlayerLook look, boolean useShift) {
+        var placement = placementInTargetCell(level, player, target, clicked, face, material, item, look, useShift);
+        if (placement == null) return false;
+        var state = item.getBlock().getStateForPlacement(placement);
+        if (state == null) return false;
+        // Plain BlockItem checks survival before applying the stack's state components.
+        // Specialized items such as scaffolding have their own placement rules.
+        if (item.getClass() == BlockItem.class && !state.canSurvive(level, target)) return false;
+        var properties = material.get(DataComponents.BLOCK_STATE);
+        return (properties == null ? state : properties.apply(state)).getFluidState().isEmpty();
     }
 
     public static VoxelShape getOutlineShape(ClientLevel world, BlockPos pos) {

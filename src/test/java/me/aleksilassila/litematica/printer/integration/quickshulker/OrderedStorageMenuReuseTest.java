@@ -25,7 +25,10 @@ import net.minecraft.world.inventory.ShulkerBoxMenu;
 import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.item.component.BlockItemStateProperties;
 import net.minecraft.world.item.component.ItemContainerContents;
+import net.minecraft.world.level.block.SlabBlock;
+import net.minecraft.world.phys.Vec3;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -39,6 +42,165 @@ class OrderedStorageMenuReuseTest {
     private enum Replacement { REMOVED, DIFFERENT_COLOR, DIFFERENT_CONTENTS }
 
     @BeforeAll static void bootstrap() { InventoryRegressionTest.bootstrap(); }
+
+    @ParameterizedTest @ValueSource(booleans = {false, true})
+    void aTrenchVariantReturnsToItsOriginalSlot(boolean exactPatchIsEmpty) throws Exception {
+        var workMode = Configs.Core.WORK_MODE.getOptionListValue();
+        var mode = Configs.Core.WORK_MODE_TYPE.getOptionListValue();
+        try (var f = new Fixture()) {
+            Configs.Core.WORK_MODE.setOptionListValue(WorkingModeType.SINGLE);
+            Configs.Core.WORK_MODE_TYPE.setOptionListValue(PrintModeType.MINE);
+            f.storage.reset();
+            f.player.inventory.clearContent();
+            f.player.containerMenu = f.player.inventoryMenu;
+            var unsuitable = new ItemStack(Items.OAK_SLAB, 32);
+            var suitable = new ItemStack(Items.OAK_SLAB, 16);
+            (exactPatchIsEmpty ? unsuitable : suitable).set(DataComponents.BLOCK_STATE,
+                    BlockItemStateProperties.EMPTY.with(SlabBlock.WATERLOGGED, exactPatchIsEmpty));
+            var before = new ArrayList<>(Collections.nCopies(27, ItemStack.EMPTY));
+            before.set(4, unsuitable);
+            before.set(11, suitable);
+            int hotbar = 2;
+            f.borrow(before, 11, 10, hotbar);
+            assertEquals(1, f.tracked().size());
+            assertEquals(11, f.tracked().getFirst().sourceContainerSlot);
+
+            f.player.inventory.getItem(hotbar).shrink(1);
+            f.level.tick = 10;
+            f.storage.onMainHandUse(f.player, false);
+            f.level.tick += 101;
+            f.adapter.tick();
+            f.opened = new ShulkerBoxMenu(8, f.player.inventory);
+            f.opened.getSlot(4).set(unsuitable.copy());
+            f.player.containerMenu = f.opened;
+            f.adapter.onContainerOpen(8, MenuType.SHULKER_BOX);
+            f.reply(f.opened, 1, f.snapshot(), ItemStack.EMPTY);
+            f.confirmSwap(11, hotbar);
+            var contents = fi.dy.masa.malilib.util.InventoryUtils.getStoredItems(f.player.inventory.getItem(10), 27);
+            assertTrue(ItemStack.matches(unsuitable, contents.get(4)));
+            var remainder = suitable.copyWithCount(15);
+            assertTrue(ItemStack.matches(remainder, contents.get(11)));
+            assertTrue(f.tracked().isEmpty());
+        } finally {
+            Configs.Core.WORK_MODE_TYPE.setOptionListValue(mode);
+            Configs.Core.WORK_MODE.setOptionListValue(workMode);
+        }
+    }
+
+    @Test void pressureBatchChecksEachRemainderOnceAndKeepsTheSamePriority() throws Exception {
+        try (var f = new MaterialSelectionFixture()) {
+            var entries = new ArrayList<OrderedStorageEntry>();
+            var borrowed = new ItemStack(Items.DIRT, 16);
+            for (int slot : new int[] {8, 0, 6, 1, 4, 3, 5, 2, 7, 9}) {
+                var stack = slot == 1 ? new ItemStack(Items.STONE, 16) : borrowed.copy();
+                if (slot != 9) f.player.getInventory().setItem(slot, stack);
+                long lastUse = slot == 7 ? 190 : slot == 6 ? 30 : 10;
+                entries.add(new OrderedStorageEntry(stack, ItemStack.EMPTY, slot, 10, slot, lastUse));
+            }
+            var visits = new AtomicInteger();
+            var candidates = new AbstractList<OrderedStorageEntry>() {
+                @Override public int size() { return entries.size(); }
+                @Override public OrderedStorageEntry get(int index) {
+                    visits.incrementAndGet();
+                    return entries.get(index);
+                }
+                @Override public OrderedStorageEntry remove(int index) { return entries.remove(index); }
+            };
+            int initialCount = candidates.size();
+
+            var picked = OrderedStoragePolicy.pressureBatch(f.player, candidates, Set.of(Items.STONE), 200, Set::of);
+
+            assertEquals(List.of(2, 3, 4, 5, 8), picked.stream().map(entry -> entry.playerInventorySlot).toList());
+            assertEquals(initialCount, visits.get(), "Each candidate is visited once");
+        }
+    }
+
+    @Test void openedPressureBoxChecksEachRemainingDestinationOnce() throws Exception {
+        try (var f = new Fixture()) {
+            f.storage.reset();
+            f.player.inventory.clearContent();
+            f.player.containerMenu = f.player.inventoryMenu;
+            var contents = new ArrayList<>(Collections.nCopies(27, ItemStack.EMPTY));
+            contents.set(4, new ItemStack(Items.PISTON, 32));
+            contents.set(18, new ItemStack(Items.REDSTONE_TORCH, 16));
+            contents.set(22, new ItemStack(Items.GLASS, 16));
+            f.borrow(contents, 4, 10, 2);
+            contents.set(4, ItemStack.EMPTY);
+            f.borrow(contents, 18, 10, 3);
+            contents.set(18, ItemStack.EMPTY);
+            f.borrow(contents, 22, 10, 4);
+
+            var entries = f.tracked();
+            var first = entries.getFirst();
+            assertNotNull(first.origin);
+            assertEquals(3, entries.size());
+            assertTrue(entries.stream().allMatch(entry -> entry.origin == first.origin));
+            var menu = new ShulkerBoxMenu(5, f.player.inventory);
+            var last = menu.getSlot(22);
+            var visits = new AtomicInteger();
+            menu.slots.set(22, new Slot(last.container, last.getContainerSlot(), last.x, last.y) {
+                @Override public boolean mayPlace(ItemStack stack) {
+                    visits.incrementAndGet();
+                    return last.mayPlace(stack);
+                }
+            });
+
+            assertEquals(entries, first.origin.pressureBatch(first, entries, f.player, menu, 200, 40, Set.of()));
+            assertEquals(1, visits.get());
+        }
+    }
+
+    @ParameterizedTest @ValueSource(booleans = {false, true})
+    void movingPrintKeepsIdleRemaindersAvailable(boolean queuedBeforeMoving) throws Exception {
+        var mode = Configs.Core.WORK_MODE_TYPE.getOptionListValue();
+        var working = Configs.Core.WORK_MODE.getOptionListValue();
+        try (var f = new Fixture()) {
+            Configs.Core.WORK_MODE_TYPE.setOptionListValue(PrintModeType.PRINTER);
+            Configs.Core.WORK_MODE.setOptionListValue(WorkingModeType.SINGLE);
+            f.arrangeTwoBorrowedStacks(Source.SAME_BOX, false);
+            f.level.tick = 200;
+            var position = new Vec3(0.5, 65, 20.5);
+            CancelledSwapLifecycleTest.set(f.player, Entity.class, "position", position);
+            f.player.tickCount = 20;
+            f.player.xo = position.x;
+            f.player.yo = position.y;
+            f.player.zo = position.z;
+            if (queuedBeforeMoving) {
+                ModLoadUtils.closeScreen = 1;
+                assertTrue(f.storage.maintainOrderlyStorage());
+                assertTrue(f.storage.hasPendingRestore());
+                assertFalse(f.storage.isWaitingForRestoreContainer());
+                ModLoadUtils.closeScreen = 0;
+            }
+            f.player.zo = position.z + 0.216;
+
+            f.adapter.tick();
+            assertTrue(f.connection.packets.isEmpty(), "Moving print must not open a box for an idle return");
+            assertFalse(f.storage.hasPendingRestore());
+            assertFalse(f.broker.isResourceHeld(ResourceLease.INVENTORY));
+            assertEquals(2, f.tracked().size());
+
+            f.player.zo = position.z;
+            f.player.yo = position.y - 0.25;
+            f.adapter.tick();
+            assertTrue(f.connection.packets.isEmpty(), "Vertical movement also postpones the idle return");
+
+            f.player.yo = position.y;
+            f.adapter.tick();
+            assertEquals(10, f.click(0).slotNum(), "Ordinary idle returns resume when the player stops moving");
+            f.player.zo = position.z + 2;
+            f.adapter.tick();
+            assertTrue(f.storage.isWaitingForRestoreContainer(), "Moving again preserves the sent open");
+            f.acceptReturnMenu();
+            f.confirmSwap(4, 2);
+            f.confirmSwap(18, 3);
+            assertTrue(f.player.closed);
+            assertTrue(f.tracked().isEmpty());
+        } finally {
+            Configs.Core.WORK_MODE.setOptionListValue(working);
+            Configs.Core.WORK_MODE_TYPE.setOptionListValue(mode);
+        }
+    }
 
     @Test void idleReturnKeepsTheLastLoosePrintReserveWhileWorkIsOn() throws Exception {
         var mode = Configs.Core.WORK_MODE_TYPE.getOptionListValue();

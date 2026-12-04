@@ -359,6 +359,19 @@ public class InventoryUtils {
         return false;
     }
 
+    /** Search local stacks when block-state components can change how a rejected material places. */
+    public static boolean switchToBlockStateVariant(LocalPlayer player, Item[] allowed, Predicate<ItemStack> canPlace) {
+        ItemStack rejected = player.getMainHandItem();
+        return switchToMatchingStack(player, stack -> {
+            if ((!stack.has(DataComponents.BLOCK_STATE) && !rejected.has(DataComponents.BLOCK_STATE))
+                    || ItemStack.isSameItemSameComponents(stack, rejected)) return false;
+            for (Item item : allowed) {
+                if (stack.is(item)) return canPlace.test(stack);
+            }
+            return false;
+        }, ItemStack.EMPTY);
+    }
+
     public static boolean switchToMatchingStack(
             LocalPlayer player,
             Predicate<ItemStack> predicate,

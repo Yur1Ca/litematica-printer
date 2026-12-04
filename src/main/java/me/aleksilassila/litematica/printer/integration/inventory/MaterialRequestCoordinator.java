@@ -89,6 +89,13 @@ public final class MaterialRequestCoordinator implements RuntimeComponent {
         return request(request, this.carriedBoxProviders, false, reservePlayer);
     }
 
+    public MaterialReservation requestTrenchVariant(ItemStack stack) {
+        Item item = stack.getItem();
+        var request = new MaterialRequest(this.nextToken, List.of(item), item, 1, MaterialRequest.Source.MINE,
+                false, stack.getComponentsPatch());
+        return request(request, this.quickShulkerProviders, false);
+    }
+
     private MaterialReservation request(List<Item> acceptedItems, Item preferredItem, int minimumCount,
                                         MaterialRequest.Source source, boolean emptyShulkerOnly) {
         return request(new MaterialRequest(this.nextToken, acceptedItems, preferredItem, minimumCount,

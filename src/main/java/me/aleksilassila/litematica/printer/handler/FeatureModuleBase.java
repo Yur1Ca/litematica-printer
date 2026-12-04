@@ -51,7 +51,7 @@ public abstract class FeatureModuleBase extends ConfigUtils implements RuntimeCo
     protected final HudStatsManager hudStats;
     protected final MissingMaterialTracker missingMaterials;
     protected final LitematicaAdapter litematica;
-    final InventoryAvailabilityTracker inventoryAvailability;
+    protected final InventoryAvailabilityTracker inventoryAvailability;
     @Nullable
     final PrintModeType printMode;
     @Nullable
@@ -255,6 +255,9 @@ public abstract class FeatureModuleBase extends ConfigUtils implements RuntimeCo
 
     /** Retains a consumed candidate whose timer or input owner has not become ready yet. */
     protected void onIterationDeferred(BlockPos pos) {
+    }
+
+    protected void onIterationOutsideReach(BlockPos pos) {
     }
 
     protected void onRuntimeReset() {

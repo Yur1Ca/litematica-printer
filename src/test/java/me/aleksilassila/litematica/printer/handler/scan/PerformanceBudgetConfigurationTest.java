@@ -29,20 +29,20 @@ class PerformanceBudgetConfigurationTest {
         ScanBudget budget = new ScanBudget(clock::get);
         budget.beginTick(1);
         clock.set(1_500_000L);
-        budget.record("mine", new ScanMetricsAccumulator(), 0L);
-        assertTrue(budget.isExceeded("print", clock.get()));
-        var iteration = budget.openSlice("print", new ScanMetricsAccumulator());
+        budget.record(new ScanMetricsAccumulator(), 0L);
+        assertTrue(budget.isExceeded(clock.get()));
+        var iteration = budget.openSlice(new ScanMetricsAccumulator());
         clock.addAndGet(750_000L);
         assertFalse(iteration.isExceeded(0L));
         clock.addAndGet(250_000L);
         assertTrue(iteration.isExceeded(0L));
         iteration.finish(0L);
-        assertTrue(budget.openSlice("fill", new ScanMetricsAccumulator()).isExceeded(0L));
+        assertTrue(budget.openSlice(new ScanMetricsAccumulator()).isExceeded(0L));
 
         Configs.Core.WORK_PER_TICK.setIntegerValue(16384);
         assertEquals(4_000_000L, ScanWorkSlice.configuredTimeLimitNanos());
-        assertFalse(budget.isExceeded("print", clock.get()));
-        assertFalse(budget.openSlice("fill", new ScanMetricsAccumulator()).isExceeded(0L));
+        assertFalse(budget.isExceeded(clock.get()));
+        assertFalse(budget.openSlice(new ScanMetricsAccumulator()).isExceeded(0L));
     }
 
     @Test void configuredStepAndCandidateLimitsAreSeparateSharedAndResetOnlyNextTick() {
@@ -52,15 +52,36 @@ class PerformanceBudgetConfigurationTest {
         budget.beginTick(1);
         for (int i = 0; i < 256; i++) assertTrue(budget.tryAdvance());
         assertFalse(budget.tryAdvance());
-        var iteration = budget.openSlice("print", new ScanMetricsAccumulator());
+        var iteration = budget.openSlice(new ScanMetricsAccumulator());
         for (int i = 0; i < 256; i++) assertTrue(iteration.tryAdvance());
         assertFalse(iteration.tryAdvance());
-        assertFalse(budget.openSlice("mine", new ScanMetricsAccumulator()).tryAdvance());
+        assertFalse(budget.openSlice(new ScanMetricsAccumulator()).tryAdvance());
         budget.beginTick(1);
         assertFalse(budget.tryAdvance());
         budget.beginTick(2);
         assertTrue(budget.tryAdvance());
-        assertTrue(budget.openSlice("mine", new ScanMetricsAccumulator()).tryAdvance());
+        assertTrue(budget.openSlice(new ScanMetricsAccumulator()).tryAdvance());
+    }
+
+    @Test void aLargeWorkloadKeepsItsCountWithoutAllowingLongClientThreadSlices() {
+        Configs.Core.WORK_PER_TICK.setIntegerValue(131072);
+        AtomicLong clock = new AtomicLong();
+        ScanBudget budget = new ScanBudget(clock::get);
+        budget.beginTick(1);
+        var metrics = new ScanMetricsAccumulator();
+        var iteration = budget.openSlice(metrics);
+        for (int i = 0; i < 32_768; i++) {
+            assertTrue(budget.tryAdvance());
+            assertTrue(iteration.tryAdvance());
+        }
+        clock.set(4_000_000L);
+        assertTrue(budget.isExceeded(0L));
+        assertTrue(iteration.isTimeExceeded(0L));
+        iteration.finish(0L);
+
+        budget.beginTick(2);
+        assertFalse(budget.isExceeded(clock.get()));
+        assertFalse(budget.openSlice(metrics).isExceeded(0L));
     }
 
     @Test void changingWorkloadDoesNotChangeTheAutomaticBoundedFactCache() throws Exception {

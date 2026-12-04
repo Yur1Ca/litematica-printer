@@ -242,7 +242,7 @@
   "litematica-printer.config.printerRenderOnlyHoldingItems": "Render Only Available Blocks",
   "litematica-printer.config.printerRenderOnlyHoldingItems.desc": "Only render schematic blocks whose items are in the inventory, including shulker box contents.",
   "litematica-printer.config.workPerTick": "Work per Tick",
-  "litematica-printer.config.workPerTick.desc": "Maximum positions scanned and ready targets checked per tick. Each has a separate allowance shared across modes. Raising the value also gives scanning and target checks more time. It helps when either limit is reached. Tool mining speed, action limits and intervals still apply.",
+  "litematica-printer.config.workPerTick.desc": "Maximum positions scanned and ready targets checked per tick. Each has a separate allowance shared across modes. Scanning and target checks also have separate per-tick time limits. It helps when either limit is reached. Tool mining speed, action limits and intervals still apply.",
   "litematica-printer.config.printerIteratorShape": "Work Area Shape",
   "litematica-printer.config.printerIteratorShape.desc": "Defines which positions are in the work area without changing construction order.\n§dCube§r: Each axis is within Work Radius of the player block position.\n§dSphere§r: Block centers are within Work Radius of the eyes by straight-line distance.\n§dOctahedron§r: The sum of axis distances from the player block position is at most Work Radius.\nWhen interaction-range checking is enabled, this area is intersected with actual interaction reach.",
   "litematica-printer.config.printerLagCheck": "Lag Detection",

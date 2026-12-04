@@ -9,6 +9,7 @@ import fi.dy.masa.litematica.selection.AreaSelectionSimple;
 import fi.dy.masa.litematica.selection.Box;
 import fi.dy.masa.litematica.selection.SelectionManager;
 import fi.dy.masa.litematica.selection.SelectionMode;
+import fi.dy.masa.malilib.config.options.ConfigOptionList;
 import me.aleksilassila.litematica.printer.enums.SelectionType;
 import me.aleksilassila.litematica.printer.integration.litematica.LitematicaAdapter;
 import me.aleksilassila.litematica.printer.printer.PrinterBox;
@@ -123,7 +124,7 @@ class ModuleSelectionScopeTest {
         try (var fixture = new SelectionFixture(true)) {
             placements.clear();
             fi.dy.masa.litematica.config.Configs.Visuals.ENABLE_RENDERING.setBooleanValue(true);
-            var placement = oneBlockPlacement();
+            var placement = oneBlockPlacement(FIRST);
             placements.add(placement);
             List<PrinterBox> original = fixture.scope.boxes(INTERACTION_BOX);
             assertEquals(List.of(new PrinterBox(FIRST)), original);
@@ -162,6 +163,62 @@ class ModuleSelectionScopeTest {
         );
     }
 
+    //#if MC == 260100
+    @Test
+    void renderLayerIsReadOnceForAllSchematicSubregions() throws Exception {
+        class CountedRange extends fi.dy.masa.malilib.util.LayerRange {
+            int reads;
+
+            CountedRange() {
+                super(null);
+                this.axis = net.minecraft.core.Direction.Axis.Y;
+                this.layerMode = fi.dy.masa.malilib.util.LayerMode.SINGLE_LAYER;
+                this.layerSingle = 64;
+            }
+
+            void useLayer(int y) { this.layerSingle = y; }
+
+            @Override public fi.dy.masa.malilib.util.IntBoundingBox getClampedArea(int minX, int minY, int minZ,
+                                                                              int maxX, int maxY, int maxZ) {
+                this.reads++;
+                return super.getClampedArea(minX, minY, minZ, maxX, maxY, maxZ);
+            }
+        }
+        var placements = DataManager.getSchematicPlacementManager().getAllSchematicsPlacements();
+        var previousPlacements = List.copyOf(placements);
+        var layers = field(DataManager.class, "renderRange");
+        boolean rendering = fi.dy.masa.litematica.config.Configs.Visuals.ENABLE_RENDERING.getBooleanValue();
+        var data = DataManager.getInstance();
+        var previousLayers = layers.get(data);
+        var range = new CountedRange();
+        var selection = new ConfigOptionList("layered_test", SelectionType.LITEMATICA_RENDER_LAYER);
+        var upper = new BlockPos(7, 65, 1);
+        try (var fixture = new SelectionFixture(true, selection)) {
+            fi.dy.masa.litematica.config.Configs.Visuals.ENABLE_RENDERING.setBooleanValue(true);
+            layers.set(data, range);
+            placements.clear();
+            for (BlockPos pos : List.of(FIRST, SECOND, upper, new BlockPos(19, 64, 0))) {
+                placements.add(oneBlockPlacement(pos));
+            }
+            assertEquals(List.of(new PrinterBox(FIRST), new PrinterBox(SECOND)), fixture.scope.boxes(INTERACTION_BOX));
+            assertEquals(1, range.reads);
+
+            range.useLayer(65);
+            assertEquals(List.of(new PrinterBox(upper)), fixture.scope.boxes(INTERACTION_BOX));
+            assertEquals(2, range.reads);
+
+            range.useLayer(101);
+            assertTrue(fixture.scope.boxes(INTERACTION_BOX).isEmpty());
+            assertEquals(3, range.reads);
+        } finally {
+            placements.clear();
+            placements.addAll(previousPlacements);
+            layers.set(data, previousLayers);
+            fi.dy.masa.litematica.config.Configs.Visuals.ENABLE_RENDERING.setBooleanValue(rendering);
+        }
+    }
+    //#endif
+
     private static PrinterBox sameInteractionBox() {
         return new PrinterBox(-16, 0, -16, 16, 100, 16);
     }
@@ -173,7 +230,7 @@ class ModuleSelectionScopeTest {
     }
 
     @SuppressWarnings("unchecked")
-    private static SchematicPlacement oneBlockPlacement() throws Exception {
+    private static SchematicPlacement oneBlockPlacement(BlockPos origin) throws Exception {
         // The one-argument in-memory constructor takes File on older versions and Path on newer ones.
         var constructor = Arrays.stream(LitematicaSchematic.class.getDeclaredConstructors())
                 .filter(candidate -> candidate.getParameterCount() == 1).findFirst().orElseThrow();
@@ -183,7 +240,7 @@ class ModuleSelectionScopeTest {
                 .put("test", BlockPos.ZERO);
         ((Map<String, BlockPos>) field(LitematicaSchematic.class, "subRegionSizes").get(schematic))
                 .put("test", new BlockPos(1, 1, 1));
-        return SchematicPlacement.createTemporary(schematic, FIRST);
+        return SchematicPlacement.createTemporary(schematic, origin);
     }
 
     private static final class SelectionFixture implements AutoCloseable {
@@ -202,6 +259,10 @@ class ModuleSelectionScopeTest {
         }
 
         SelectionFixture(boolean schematic) throws Exception {
+            this(schematic, null);
+        }
+
+        SelectionFixture(boolean schematic, ConfigOptionList selection) throws Exception {
             var instance = DataManager.class.getDeclaredMethod("getInstance");
             instance.setAccessible(true);
             this.data = (DataManager) instance.invoke(null);
@@ -216,7 +277,7 @@ class ModuleSelectionScopeTest {
                     .allocateInstance(SelectionModule.class);
             owner.schematic = schematic;
             field(FeatureModuleBase.class, "litematica").set(owner, new LitematicaAdapter());
-            this.scope = new ModuleSelectionScope(owner, null);
+            this.scope = new ModuleSelectionScope(owner, selection);
             this.selectSimpleArea(FIRST);
             field(SelectionManager.class, "mode").set(this.manager, SelectionMode.SIMPLE);
         }

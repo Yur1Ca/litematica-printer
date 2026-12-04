@@ -27,18 +27,74 @@ import static org.junit.jupiter.api.Assertions.*;
 class ConstructionPositionCursorTest {
     @BeforeAll static void bootstrap() { SharedConstants.tryDetectVersion(); Bootstrap.bootStrap(); }
 
+    @Test void overlapFollowsTheUnvisitedPartOfEachLazyCursorPiece() {
+        var boxes = List.of(rawBox(-18, -2, -3, 22, 2, 3), rawBox(14, 0, -4, 18, 3, 4));
+        var scanRegion = region(14, 0, 0, 8);
+        var windows = List.of(rawBox(14, 0, 0, 20, 0, 0), rawBox(7, -2, -2, 15, -1, 3),
+                rawBox(14, 0, -3, 19, 0, -3), rawBox(22, 2, 3, 24, 3, 5), rawBox(17, 0, 0, 22, 2, 4));
+        for (boolean descending : List.of(false, true)) {
+            var rotated = new ConstructionOrder(15, 0, 0, descending).withCompleteStartRow();
+            for (ConstructionOrder order : List.of(new ConstructionOrder(0, 0, descending), rotated)) {
+                var reference = drain(new ConstructionPositionCursor(boxes, scanRegion, order));
+                var cursor = new ConstructionPositionCursor(boxes, scanRegion, order);
+                var target = new BlockPos.MutableBlockPos();
+                for (int step = 0; step <= reference.size(); step++) {
+                    if (step % 11 == 0 || step == reference.size()) {
+                        var remaining = reference.subList(step, reference.size());
+                        for (var window : windows) {
+                            assertEquals(remaining.stream().anyMatch(window::contains),
+                                    cursor.mayOverlap(List.of(window)), "step " + step + " window " + window);
+                        }
+                    }
+                    if (step < reference.size()) {
+                        assertEquals(PositionCursor.PollResult.AVAILABLE, cursor.poll(target));
+                    }
+                }
+            }
+        }
+    }
+
+    @Test void skippingExcludedRowsPreservesTheOrderedSuffixAndChunkRechecksInsideTheWindow() {
+        var boxes = List.of(rawBox(-18, -2, -3, 22, 2, 3), rawBox(14, 0, -4, 18, 3, 4));
+        var scanRegion = region(12, 0, 0, 18);
+        var window = rawBox(-6, 0, -1, 20, 1, 1);
+        var changed = rawBox(9, 0, -1, 17, 1, 1);
+        for (boolean descending : List.of(false, true)) {
+            var rotated = new ConstructionOrder(15, 0, -1, descending).withCompleteStartRow();
+            for (var order : List.of(new ConstructionOrder(0, 0, descending), rotated)) {
+                var reference = new ConstructionPositionCursor(boxes, scanRegion, order);
+                var moved = new ConstructionPositionCursor(boxes, scanRegion, order);
+                var target = new BlockPos.MutableBlockPos();
+                for (var cursor : List.of(reference, moved)) {
+                    for (int i = 0; i < 21; i++) cursor.poll(target);
+                    cursor.skipSection();
+                    cursor.addBox(changed);
+                }
+                var expected = drain(reference).stream().filter(window::contains).toList();
+                var actual = new ArrayList<BlockPos>();
+                while (moved.poll(target, window) == PositionCursor.PollResult.AVAILABLE) {
+                    if (window.contains(target)) actual.add(target.immutable());
+                }
+                assertFalse(expected.isEmpty());
+                assertEquals(expected, actual);
+            }
+        }
+    }
+
     @Test void ownerStartsAtTheNearestThreeDimensionalPointAndKeepsTheOriginalLayerDirection() throws Exception {
         List<PrinterBox> boxes = List.of(rawBox(0, 0, 0, 4, 2, 0));
         for (boolean descending : List.of(false, true)) {
             ConstructionOrder order = ownerOrder(boxes, boxes.getFirst(), descending);
             var cursor = new ConstructionPositionCursor(boxes, region(2, 1, 0, 100), order);
             List<BlockPos> actual = drain(cursor);
-            assertEquals(List.of(new BlockPos(2, 1, 0), new BlockPos(3, 1, 0), new BlockPos(4, 1, 0),
-                    new BlockPos(0, descending ? 0 : 2, 0), new BlockPos(1, descending ? 0 : 2, 0)),
-                    actual.subList(0, 5));
+            assertEquals(List.of(new BlockPos(2, 1, 0), new BlockPos(3, 1, 0), new BlockPos(4, 1, 0)),
+                    actual.subList(0, 3));
+            int nextY = descending ? 0 : 1;
+            assertEquals(List.of(new BlockPos(0, nextY, 0), new BlockPos(1, nextY, 0)), actual.subList(3, 5));
             assertEquals(15, actual.size());
             assertEquals(15, new HashSet<>(actual).size());
-            assertEquals(List.of(new BlockPos(0, 1, 0), new BlockPos(1, 1, 0)), actual.subList(13, 15));
+            assertEquals(descending ? List.of(new BlockPos(0, 1, 0), new BlockPos(1, 1, 0))
+                    : List.of(new BlockPos(3, 0, 0), new BlockPos(4, 0, 0)), actual.subList(13, 15));
         }
     }
 
@@ -52,6 +108,23 @@ class ConstructionPositionCursorTest {
             assertEquals(expected.getFirst(), cursor.peekPosition());
             assertEquals(0, cursor.peekDistanceSqr());
             assertEquals(expected, drain(cursor));
+        }
+    }
+
+    @Test void printFinishesBothSidesOfItsStartingRowBeforeAdvancingAlongTheAisle() throws Exception {
+        for (int row : List.of(2, 3)) {
+            var boxes = List.of(rawBox(-2, 0, row, 2, 0, row + 1));
+            try (var player = new PlayerScope(new BlockPos(0, 0, row));
+                 var store = new ScanSessionStore((SchematicBlockIndex) null)) {
+                store.getOrCreate("print_sorted", store.metrics("print"), ScanIntent.PRINT,
+                        boxes.getFirst(), boxes, player.player, RuntimeEpoch.INITIAL, () -> 0L, () -> 0L);
+                var cursor = new ConstructionPositionCursor(boxes, region(0, 0, row, 6),
+                        store.orderFor("print_sorted"));
+                List<BlockPos> actual = drain(cursor);
+                List<Integer> firstRow = (row & 1) == 0 ? List.of(0, 1, 2, -2, -1) : List.of(0, -1, -2, 2, 1);
+                assertEquals(firstRow.stream().map(x -> new BlockPos(x, 0, row)).toList(), actual.subList(0, 5));
+                assertEquals(10, new HashSet<>(actual).size());
+            }
         }
     }
 

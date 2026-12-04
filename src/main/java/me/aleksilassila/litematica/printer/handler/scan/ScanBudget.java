@@ -2,8 +2,6 @@ package me.aleksilassila.litematica.printer.handler.scan;
 
 import me.aleksilassila.litematica.printer.config.Configs;
 import java.util.Objects;
-import java.util.HashMap;
-import java.util.Map;
 import java.util.function.LongSupplier;
 
 /**
@@ -17,8 +15,6 @@ import java.util.function.LongSupplier;
 final class ScanBudget {
     private final LongSupplier nanoClock;
     private final LongSupplier budgetNanosSupplier;
-    private final LongSupplier iterationBudgetNanosSupplier;
-    private final Map<String, Long> consumedNanos = new HashMap<>();
     private long tickTime = Long.MIN_VALUE;
     private long totalConsumedNanos;
     private int consumedWorkUnits;
@@ -36,12 +32,10 @@ final class ScanBudget {
     ScanBudget(LongSupplier nanoClock, LongSupplier budgetNanosSupplier) {
         this.nanoClock = Objects.requireNonNull(nanoClock, "nanoClock");
         this.budgetNanosSupplier = Objects.requireNonNull(budgetNanosSupplier, "budgetNanosSupplier");
-        this.iterationBudgetNanosSupplier = ScanWorkSlice::configuredTimeLimitNanos;
     }
 
     void reset() {
         this.tickTime = Long.MIN_VALUE;
-        this.consumedNanos.clear();
         this.totalConsumedNanos = 0L;
         this.consumedWorkUnits = 0;
         this.iterationConsumedNanos = 0L;
@@ -53,7 +47,6 @@ final class ScanBudget {
             return;
         }
         this.tickTime = tickTime;
-        this.consumedNanos.clear();
         this.totalConsumedNanos = 0L;
         this.consumedWorkUnits = 0;
         this.iterationConsumedNanos = 0L;
@@ -64,7 +57,7 @@ final class ScanBudget {
         return this.nanoClock.getAsLong();
     }
 
-    boolean isExceeded(String ownerKey, long ownerStartNanos) {
+    boolean isExceeded(long ownerStartNanos) {
         return this.consumedWorkUnits >= Configs.Core.WORK_PER_TICK.getIntegerValue()
                 || this.totalConsumedNanos + elapsedSince(ownerStartNanos)
                 >= Math.max(1L, this.budgetNanosSupplier.getAsLong());
@@ -76,7 +69,7 @@ final class ScanBudget {
         return true;
     }
 
-    ScanWorkSlice openSlice(String ownerKey, ScanMetricsAccumulator metrics) {
+    ScanWorkSlice openSlice(ScanMetricsAccumulator metrics) {
         long sliceStart = this.start();
         long discoveryBefore = this.totalConsumedNanos;
         long iterationBefore = this.iterationConsumedNanos;
@@ -99,7 +92,7 @@ final class ScanBudget {
             @Override
             public boolean isTimeExceeded(long excludedNanos) {
                 return iterationBefore + this.planningNanos(excludedNanos)
-                        >= Math.max(1L, ScanBudget.this.iterationBudgetNanosSupplier.getAsLong());
+                        >= ScanWorkSlice.configuredTimeLimitNanos();
             }
 
             @Override
@@ -109,7 +102,6 @@ final class ScanBudget {
                 long planning = this.planningNanos(excludedNanos);
                 ScanBudget.this.iterationConsumedNanos += planning;
                 metrics.scanNanos += planning;
-                ScanBudget.this.consumedNanos.merge(ownerKey, planning, Long::sum);
             }
 
             private long planningNanos(long excludedNanos) {
@@ -119,13 +111,9 @@ final class ScanBudget {
         };
     }
 
-    void record(String ownerKey, ScanMetricsAccumulator metrics, long ownerStartNanos) {
-        this.recordElapsed(ownerKey, metrics, this.elapsedSince(ownerStartNanos));
-    }
-
-    private void recordElapsed(String ownerKey, ScanMetricsAccumulator metrics, long elapsed) {
+    void record(ScanMetricsAccumulator metrics, long ownerStartNanos) {
+        long elapsed = this.elapsedSince(ownerStartNanos);
         metrics.scanNanos += elapsed;
-        this.consumedNanos.merge(ownerKey, elapsed, Long::sum);
         this.totalConsumedNanos += elapsed;
     }
 

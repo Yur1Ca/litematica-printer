@@ -39,6 +39,15 @@ final class ConstructionPositionCursor implements PositionCursor {
         else this.offerBounds(bounds);
     }
 
+    boolean mayOverlap(List<PrinterBox> boxes) {
+        for (ColumnNode node : this.heads) {
+            for (PrinterBox box : boxes) {
+                if (node.cursor.overlapsRemaining(box)) return true;
+            }
+        }
+        return false;
+    }
+
     /** Select one geometric start in O(boxes), without reading or expanding selected blocks. */
     static ConstructionOrder nearestOrder(List<PrinterBox> boxes, ScanRegion region, boolean descendingY) {
         ConstructionOrder base = new ConstructionOrder(region.centerX(), region.centerZ(), descendingY);
@@ -104,15 +113,22 @@ final class ConstructionPositionCursor implements PositionCursor {
 
     @Override
     public PollResult poll(BlockPos.MutableBlockPos target) {
+        return this.poll(target, null);
+    }
+
+    PollResult poll(BlockPos.MutableBlockPos target, PrinterBox currentWindow) {
         if (!this.prepareHead()) return PollResult.COMPLETE;
         long packed = this.heads.peek().cursor.packed();
         target.set(BlockPos.getX(packed), BlockPos.getY(packed), BlockPos.getZ(packed));
         this.lastPolled = packed;
         this.hasPolled = true;
+        // This poll still consumes one work unit. Every X on an excluded Y/Z row is out of scope.
+        boolean skipRow = currentWindow != null && (target.getY() < currentWindow.minY || target.getY() > currentWindow.maxY
+                || target.getZ() < currentWindow.minZ || target.getZ() > currentWindow.maxZ);
         // Equal coordinates from overlapping boxes meet even when another source is not split yet.
         do {
             ColumnNode node = this.heads.remove();
-            if (node.cursor.advance()) this.heads.add(node);
+            if (node.cursor.advance(skipRow)) this.heads.add(node);
         } while (this.prepareHead() && this.heads.peek().cursor.packed() == packed);
         return PollResult.AVAILABLE;
     }
@@ -278,9 +294,40 @@ final class ConstructionPositionCursor implements PositionCursor {
 
         long packed() { return BlockPos.asLong(this.x, this.y, this.z); }
 
-        boolean advance() {
+        boolean overlapsRemaining(PrinterBox box) {
+            int x1 = Math.max(this.minX, box.minX), x2 = Math.min(this.maxX, box.maxX);
+            int y1 = Math.max(this.minY, box.minY), y2 = Math.min(this.maxY, box.maxY);
+            int z1 = Math.max(this.minZ, box.minZ), z2 = Math.min(this.maxZ, box.maxZ);
+            if (x1 > x2 || y1 > y2 || z1 > z2) return false;
+
+            // Each lazy piece is monotone. Its suffix consists of later layers, later rows
+            // on the current layer, and the unvisited part of the current serpentine row.
+            int nextLayerMin = this.descendingY ? y1 : Math.max(y1, this.y + 1);
+            int nextLayerMax = this.descendingY ? Math.min(y2, this.y - 1) : y2;
+            if (this.intersectsSphere(x1, x2, nextLayerMin, nextLayerMax, z1, z2)) return true;
+            if (this.y < y1 || this.y > y2) return false;
+            if (this.intersectsSphere(x1, x2, this.y, this.y, Math.max(z1, this.z + 1), z2)) return true;
+            if (this.z < z1 || this.z > z2) return false;
+            if ((this.z & 1) == 0) x1 = Math.max(x1, this.x);
+            else x2 = Math.min(x2, this.x);
+            return this.intersectsSphere(x1, x2, this.y, this.y, this.z, this.z);
+        }
+
+        private boolean intersectsSphere(int x1, int x2, int y1, int y2, int z1, int z2) {
+            if (x1 > x2 || y1 > y2 || z1 > z2) return false;
+            long left = this.maxDistanceSqr - squaredDistanceTo(this.region.centerX(), x1, x2)
+                    - squaredDistanceTo(this.region.centerY(), y1, y2);
+            return squaredDistanceTo(this.region.centerZ(), z1, z2) <= left;
+        }
+
+        private static long squaredDistanceTo(int value, int min, int max) {
+            long delta = value - (long) Math.clamp(value, min, max);
+            return delta * delta;
+        }
+
+        boolean advance(boolean skipRow) {
             boolean reverse = (this.z & 1) != 0;
-            if (this.x != (reverse ? this.rowMinX : this.rowMaxX)) {
+            if (!skipRow && this.x != (reverse ? this.rowMinX : this.rowMaxX)) {
                 this.x += reverse ? -1 : 1;
             } else if (this.z < this.layerMaxZ) {
                 this.z++;

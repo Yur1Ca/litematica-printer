@@ -10,11 +10,28 @@ import java.util.Iterator;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.NoSuchElementException;
+import java.util.Set;
 import java.util.function.Consumer;
+import java.util.function.Predicate;
 
 /** Merges a finite retry snapshot with an already ordered, resumable candidate source. */
 public final class StableCandidateMerge {
     private StableCandidateMerge() { }
+
+    /** Recheck live state inside the current scope, where a retry can actually run. */
+    public static List<BlockPos> collectRetries(Set<BlockPos> retries, Predicate<BlockPos> inScope,
+                                                Predicate<BlockPos> stillTarget) {
+        if (retries.isEmpty()) return List.of();
+        var ready = new ArrayList<BlockPos>();
+        var iterator = retries.iterator();
+        while (iterator.hasNext()) {
+            BlockPos pos = iterator.next();
+            if (!inScope.test(pos)) continue;
+            if (stillTarget.test(pos)) ready.add(pos);
+            else iterator.remove();
+        }
+        return ready;
+    }
 
     public static ScanCandidateIterable merge(Collection<BlockPos> retries, Iterable<BlockPos> source,
                                                Comparator<BlockPos> order) {

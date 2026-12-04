@@ -146,43 +146,35 @@ final class SectionScanSession {
                 && this.region.maxDistanceBand() == region.maxDistanceBand();
     }
 
-    void updateRegion(ScanRegion region, List<PrinterBox> sourceBoxes) {
+    void updateScope(ScanRegion region, List<PrinterBox> sourceBoxes, long eligibilityRevision) {
         boolean boxesChanged = !this.sourceBoxes.equals(sourceBoxes);
         boolean centerChanged = this.region.centerX() != region.centerX()
                 || this.region.centerY() != region.centerY() || this.region.centerZ() != region.centerZ();
         boolean bandChanged = this.region.maxDistanceBand() != region.maxDistanceBand();
-        // Compare the section window (16-block granularity), not the exact center. The center
-        // follows the player's block position; bumping the revision for every single block of
-        // movement made finishPass() rebuild the cursor from scratch on every pass, which
-        // showed up as a permanent full rescan in the HUD. Within a section the in-flight
-        // cursor is reused and fine center movement only shifts the reach shape slightly.
         boolean windowChanged = !this.region.sameSectionWindow(region);
+        boolean eligibilityChanged = this.eligibilityRevision != Long.MIN_VALUE
+                && this.eligibilityRevision != eligibilityRevision;
         this.region = region;
+        this.eligibilityRevision = eligibilityRevision;
         if (boxesChanged) {
             this.sourceBoxes = List.copyOf(sourceBoxes);
             this.pendingReoffers.removeIf(pos -> !ScanGeometry.containsAny(this.sourceBoxes, pos));
             if (this.snapshots != null) this.repairCoverage = new SectionCoverageCursor(this.sourceBoxes);
         }
-        if (boxesChanged || windowChanged || this.snapshots != null && (centerChanged || bandChanged)) {
+        // Update reach and geometry together before waking a sleeping cursor. Otherwise the same
+        // movement can immediately stale the cursor we just created for the new window.
+        if (boxesChanged || windowChanged || this.snapshots != null && (centerChanged || bandChanged || eligibilityChanged)) {
             this.sourceRevision++;
         }
-        if (this.snapshots != null && this.exhaustedUntilTick == Long.MAX_VALUE
-                && this.cursorRevision != this.sourceRevision) {
+        if (this.snapshots != null && this.cursorRevision != this.sourceRevision
+                && (this.exhaustedUntilTick == Long.MAX_VALUE
+                    || boxesChanged && this.distanceCursor instanceof ConstructionPositionCursor cursor
+                        && (!this.cursorPrepared || !ScanGeometry.containsAny(this.sourceBoxes, this.cursorPosition))
+                        && !cursor.mayOverlap(this.sourceBoxes))) {
+            // The old traversal may only intersect in already visited coordinates.
             this.resetProgress();
         }
-        // Keep the active cursor while the section window remains stable. Rebuilding it for every
-        // block of player movement repeatedly walks the already-scanned prefix and starves the
-        // edge of large ranges. A revision check at the end of this pass schedules exactly one
-        // follow-up pass over the latest center and boxes before completion is reported.
-    }
-
-    void updateEligibility(long revision) {
-        if (this.snapshots == null || this.eligibilityRevision == revision) return;
-        if (this.eligibilityRevision != Long.MIN_VALUE) {
-            this.sourceRevision++;
-            if (this.exhaustedUntilTick == Long.MAX_VALUE) this.resetProgress();
-        }
-        this.eligibilityRevision = revision;
+        // An active cursor with work in this window finishes before replacing its traversal.
     }
 
     boolean canScan(long tickTime) {
@@ -346,11 +338,10 @@ final class SectionScanSession {
         this.addDirtyPosition(pos);
         if (this.intent == ScanIntent.FILL
                 || this.intent == ScanIntent.PRINT
+                || this.intent == ScanIntent.FLUID
                 || this.intent == ScanIntent.BEDROCK) {
-            // Support, waterlogging and bedrock-machine exposure are neighbor-dependent.
+            // Support, fluid drainage and bedrock-machine exposure are neighbor-dependent.
             // Revisit exactly the six affected targets rather than restarting the selection.
-            // Fluid does not need this expansion because flowing liquid already produces the
-            // neighboring updates it needs.
             for (Direction direction : DIRECTIONS) {
                 this.addDirtyPosition(pos.relative(direction));
             }
@@ -395,6 +386,7 @@ final class SectionScanSession {
     }
 
     long beginDeliveryIterator() {
+        if (prefetchedDelivery != null) this.reoffer(prefetchedDelivery);
         prefetchedDelivery = null;
         int remaining = Configs.Core.WORK_PER_TICK.getIntegerValue();
         for (Iterator<BlockPos> iterator = this.pendingReoffers.iterator(); remaining > 0 && iterator.hasNext(); remaining--) {
@@ -493,6 +485,8 @@ final class SectionScanSession {
             return null;
         }
         int scanned = 0;
+        int checkedSectionY = Integer.MIN_VALUE;
+        boolean sectionHasCandidates = true;
         while (true) {
             if (!unbounded
                     && scanned > 0
@@ -509,7 +503,11 @@ final class SectionScanSession {
                         this.paused = true;
                         return null;
                     }
-                    this.cursorPrepared = this.distanceCursor.poll(this.cursorPosition) == PositionCursor.PollResult.AVAILABLE;
+                    PositionCursor.PollResult result = this.cursorRevision != this.sourceRevision && this.sourceBoxes.size() == 1
+                            && this.distanceCursor instanceof ConstructionPositionCursor cursor
+                            ? cursor.poll(this.cursorPosition, this.sourceBoxes.getFirst())
+                            : this.distanceCursor.poll(this.cursorPosition);
+                    this.cursorPrepared = result == PositionCursor.PollResult.AVAILABLE;
                 }
                 ScanDirtyPosition dirty = this.dirtyPositions.peek();
                 if (dirty != null && (!this.cursorPrepared
@@ -570,6 +568,7 @@ final class SectionScanSession {
             int chunkX = ScanGeometry.sectionCoord(x);
             int chunkZ = ScanGeometry.sectionCoord(z);
             if (chunkX != this.lastChunkX || chunkZ != this.lastChunkZ) {
+                checkedSectionY = Integer.MIN_VALUE;
                 this.lastChunkX = chunkX;
                 this.lastChunkZ = chunkZ;
                 if (!observation.hasChunk(chunkX, chunkZ)) {
@@ -594,15 +593,22 @@ final class SectionScanSession {
                 continue;
             }
 
-            if (this.snapshots != null && !observation.hasCandidatesInSection(this.intent,
-                    chunkX, ScanGeometry.sectionCoord(y), chunkZ, Configs.Print.BREAK_EXTRA_BLOCK.getBooleanValue())) {
-                if (fromCursor && this.distanceCursor instanceof ConstructionPositionCursor cursor) cursor.skipSection();
-                continue;
+            int sectionY = ScanGeometry.sectionCoord(y);
+            long sectionKey = ScanGeometry.sectionKey(chunkX, sectionY, chunkZ);
+            if (this.snapshots != null) {
+                // The caller can change the world between deliveries, so this lookup is shared
+                // only by consecutive cells inspected in this call.
+                if (sectionY != checkedSectionY) {
+                    checkedSectionY = sectionY;
+                    sectionHasCandidates = observation.hasCandidatesInSection(this.intent,
+                            chunkX, sectionY, chunkZ, Configs.Print.BREAK_EXTRA_BLOCK.getBooleanValue());
+                }
+                if (!sectionHasCandidates) {
+                    if (fromCursor && this.distanceCursor instanceof ConstructionPositionCursor cursor) cursor.skipSection();
+                    continue;
+                }
             }
-
-            this.metrics.recordScannedSection(ScanGeometry.sectionKey(
-                    chunkX, ScanGeometry.sectionCoord(y), chunkZ));
-            long sectionKey = ScanGeometry.sectionKey(chunkX, ScanGeometry.sectionCoord(y), chunkZ);
+            this.metrics.recordScannedSection(sectionKey);
 
             if (this.snapshots != null && this.intent != ScanIntent.CUSTOM
                     && !this.snapshots.hasPotentialOrUnknown(sectionKey, this.intent,

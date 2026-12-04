@@ -199,6 +199,7 @@ final class ScanSessionStore implements AutoCloseable {
             ConstructionOrder proposed = player == null
                     ? new ConstructionOrder(region.centerX(), region.centerZ(), intent == ScanIntent.MINE)
                     : ConstructionPositionCursor.nearestOrder(sourceBoxes, region, intent == ScanIntent.MINE);
+            if (intent == ScanIntent.PRINT) proposed = proposed.withCompleteStartRow();
             if (order == null || proposed.hasStartPosition()) {
                 if (order != null) {
                     // A missing player or empty sphere has no start yet. Once one becomes
@@ -236,22 +237,20 @@ final class ScanSessionStore implements AutoCloseable {
                     order
             );
             this.sessions.put(key, session);
-        } else {
-            session.updateRegion(region, sourceBoxes);
         }
         long eligibility = Configs.Core.WORK_RANGE.getIntegerValue();
         var shape = Configs.Core.ITERATOR_SHAPE.getOptionListValue();
         boolean nativeReach = Configs.Core.CHECK_PLAYER_INTERACTION_RANGE.getBooleanValue();
         eligibility = 31L * eligibility + shape.hashCode();
         eligibility = 31L * eligibility + Boolean.hashCode(nativeReach);
-        // updateRegion already compares the integer center used by cube and octahedron.
+        // The scan region already captures the integer center used by cube and octahedron.
         if (player != null && (nativeReach || shape == RadiusShapeType.SPHERE)) {
             eligibility = 31L * eligibility + Double.doubleToLongBits(player.getX());
             eligibility = 31L * eligibility + Double.doubleToLongBits(player.getEyeY());
             eligibility = 31L * eligibility + Double.doubleToLongBits(player.getZ());
             if (nativeReach) eligibility = 31L * eligibility + Double.doubleToLongBits(player.blockInteractionRange());
         }
-        session.updateEligibility(eligibility);
+        session.updateScope(region, sourceBoxes, eligibility);
         return session;
     }
 

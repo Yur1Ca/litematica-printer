@@ -51,7 +51,8 @@ final class ModuleIterationRunner {
                     interrupt = true;
                     break;
                 }
-                if (skip.get() || module.actionBroker.isResourceHeldByOther(ResourceLease.LOOK, module.getId())) {
+                // A queued click owns the current hand even when its owner is this module.
+                if (skip.get() || module.actionBroker.isResourceHeld(ResourceLease.LOOK)) {
                     interrupt = true;
                     break;
                 }
@@ -65,6 +66,7 @@ final class ModuleIterationRunner {
                 BlockPos pos = iterator.next();
                 totalIterCount++;
                 if (!prefilteredReachAndSelection && !module.canReachIterationPosition(pos)) {
+                    module.onIterationOutsideReach(pos);
                     continue;
                 }
                 if (module.isSchematicBlockHandler() && !module.isSchematicBlock(pos)) {

@@ -179,7 +179,7 @@
   "litematica-printer.config.printerRenderOnlyHoldingItems": "僅渲染可用方塊",
   "litematica-printer.config.printerRenderOnlyHoldingItems.desc": "僅渲染背包（包括潛影盒內容）中擁有對應物品的投影方塊。",
   "litematica-printer.config.workPerTick": "每刻處理量",
-  "litematica-printer.config.workPerTick.desc": "每刻最多掃描多少個位置、檢查多少個就緒目標。兩項額度獨立，各模式共用。調高也會給掃描和目標檢查更多時間。只有工作量碰到上限才會提速，工具挖一塊所需的時間、每刻動作數和操作間隔照常生效。",
+  "litematica-printer.config.workPerTick.desc": "每刻最多掃描多少個位置、檢查多少個就緒目標。兩項額度獨立，各模式共用。掃描和目標檢查也各有每刻耗時上限。只有工作量碰到上限才會提速，工具挖一塊所需的時間、每刻動作數和操作間隔照常生效。",
   "litematica-printer.config.printerIteratorShape": "工作範圍形狀",
   "litematica-printer.config.printerIteratorShape.desc": "決定可工作的空間範圍，不改變固定施工順序。\n§d立方體§r：以玩家所在方塊為中心，各軸距離不超過工作半徑。\n§d球體§r：以眼睛為中心，方塊中心的直線距離不超過工作半徑。\n§d八面體§r：以玩家所在方塊為中心，三軸距離之和不超過工作半徑。\n啟用互動範圍檢查時，再與實際互動範圍取交集。",
   "litematica-printer.config.printerLagCheck": "延遲檢測",

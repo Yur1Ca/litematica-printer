@@ -61,11 +61,16 @@ public final class CoverHandler extends FeatureModuleBase {
         runtime.events().subscribe(event -> {
             if (event instanceof RuntimeEvent.BlockUpdated update) {
                 BlockPos pos = new BlockPos(update.x(), update.y(), update.z());
-                if (this.inFlightTargets.remove(pos)) {
-                    this.inFlightSince.remove(pos);
-                    if (this.isCoverTarget(pos)) {
-                        this.retryTargets.add(pos);
-                    }
+                if (ConfigUtils.isEnable() && ConfigUtils.isCoverMode()) {
+                    // Cover candidates depend on their floor and headroom as well as the target cell.
+                    this.scanEngine.reoffer(NAME, pos.above());
+                    this.scanEngine.reoffer(NAME, pos.below());
+                }
+                boolean pending = this.inFlightTargets.remove(pos);
+                if (pending) this.inFlightSince.remove(pos);
+                if (pending || this.retryTargets.contains(pos)) {
+                    if (!this.isCoverTarget(pos)) this.retryTargets.remove(pos);
+                    else if (pending) this.retryTargets.add(pos);
                 }
             }
         });
@@ -164,12 +169,9 @@ public final class CoverHandler extends FeatureModuleBase {
         List<PrinterBox> sourceBoxes = this.getScanSourceBoxes(interactionBox);
         Predicate<BlockPos> selection = this.createSelectionRangePredicate();
         Predicate<BlockPos> reach = this.createScanReachPredicate();
-        List<BlockPos> retained = this.retryTargets.stream()
-                .filter(pos -> !this.inFlightTargets.contains(pos)
-                        && reach.test(pos)
-                        && selection.test(pos)
-                        && this.isCoverTarget(pos))
-                .toList();
+        List<BlockPos> retained = StableCandidateMerge.collectRetries(this.retryTargets,
+                pos -> !this.inFlightTargets.contains(pos) && reach.test(pos) && selection.test(pos),
+                this::isCoverTarget);
         if (sourceBoxes.isEmpty()) {
             return StableCandidateMerge.merge(retained, List.of(), this.scanEngine.targetComparator(NAME));
         }
@@ -319,7 +321,6 @@ public final class CoverHandler extends FeatureModuleBase {
         if (this.level == null) {
             return;
         }
-        this.retryTargets.removeIf(pos -> !this.isCoverTarget(pos));
         long now = this.level.getGameTime();
         List<BlockPos> stale = new ArrayList<>();
         for (Map.Entry<BlockPos, Long> entry : this.inFlightSince.entrySet()) {
@@ -327,12 +328,12 @@ public final class CoverHandler extends FeatureModuleBase {
             if (!this.inFlightTargets.contains(pos) || !this.isCoverTarget(pos)) {
                 stale.add(pos);
             } else if (now > entry.getValue()) {
-                this.inFlightTargets.remove(pos);
                 this.retryTargets.add(pos);
                 stale.add(pos);
             }
         }
         for (BlockPos pos : stale) {
+            this.inFlightTargets.remove(pos);
             this.inFlightSince.remove(pos);
         }
     }

@@ -167,6 +167,29 @@ class SchematicReplacementScanTest {
         }
     }
 
+    @Test void serverTimeCorrectionPreservesTheBufferedPassAndDirtyEvents() throws Exception {
+        try (var fixture = new ScanIntegrationFixture(513)) {
+            var queue = new SortedSchematicTargetQueue(fixture.engine());
+            fixture.tick(248);
+            var view = (ScanCandidateIterable) queue.iterable(
+                    fixture.boxes, fixture.level, fixture.schematic, fixture.player, 0);
+            var iterator = view.iterator();
+            assertEquals(BlockPos.ZERO, iterator.next());
+            BlockPos next = queue.peekPosition(pos -> true);
+            assertNotNull(next);
+            long sourceRevision = fixture.cache.printSourceRevision();
+            fixture.cache.invalidate(new BlockPos(12, 0, 12));
+            long dirtyVersion = fixture.cache.dirtyVersion();
+
+            fixture.tick(240);
+
+            assertEquals(sourceRevision, fixture.cache.printSourceRevision());
+            assertEquals(dirtyVersion, fixture.cache.dirtyVersion());
+            assertTrue(view.isValid());
+            assertEquals(next, iterator.next());
+        }
+    }
+
     @ParameterizedTest @ValueSource(strings = {"level", "epoch", "clear"})
     void resetDiscardsBufferedTargetsEvenWhenTheNewWorldClockIsLower(String reset) throws Exception {
         try (var fixture = new ScanIntegrationFixture(513)) {

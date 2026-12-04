@@ -41,7 +41,7 @@ class SparseScanLifecycleTest {
         assertNull(session.next(observation, 10, () -> true, pos -> true, false));
         assertTrue(session.wasPaused());
         assertEquals(8, metrics.scannedBlocks);
-        session.updateRegion(moved, boxes);
+        session.updateScope(moved, boxes, 0L);
         observation.flags = ScanFlags.SCHEMATIC_NON_AIR;
         var expected = reference(input, boxes, original);
         assertEquals(expected.subList(8, expected.size()), drain(session, observation, 10));

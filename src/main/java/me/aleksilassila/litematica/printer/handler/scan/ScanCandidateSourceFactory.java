@@ -141,9 +141,7 @@ final class ScanCandidateSourceFactory {
                         boolean budgetHit = false;
                         try {
                             while (this.considered < scanLimit) {
-                                if (!unbounded
-                                        && ScanCandidateSourceFactory.this.budget.isExceeded(
-                                        metricsOwnerKey, budgetStart)) {
+                                if (!unbounded && ScanCandidateSourceFactory.this.budget.isExceeded(budgetStart)) {
                                     budgetHit = true;
                                     break;
                                 }
@@ -158,8 +156,7 @@ final class ScanCandidateSourceFactory {
                                 Candidate candidate = session.next(
                                         this.observation,
                                         tickTime,
-                                        () -> !unbounded && ScanCandidateSourceFactory.this.budget.isExceeded(
-                                                metricsOwnerKey, budgetStart),
+                                        () -> !unbounded && ScanCandidateSourceFactory.this.budget.isExceeded(budgetStart),
                                         preFilter,
                                         unbounded,
                                         () -> unbounded || ScanCandidateSourceFactory.this.budget.tryAdvance()
@@ -201,7 +198,7 @@ final class ScanCandidateSourceFactory {
                             }
                         } finally {
                             if (!unbounded) {
-                                ScanCandidateSourceFactory.this.budget.record(metricsOwnerKey, metrics, budgetStart);
+                                ScanCandidateSourceFactory.this.budget.record(metrics, budgetStart);
                             }
                             metrics.timing.finish(metricsOwnerKey, Stage.CANDIDATE_LOOKUP, lookupStart);
                         }

@@ -44,6 +44,8 @@ final class ModuleSelectionScope {
     List<PrinterBox> boxes(PrinterBox interactionBox) {
         if (interactionBox == null) return List.of();
         SelectionType selectionType = this.currentSelectionType();
+        PrinterBox selectionBounds = this.clampToConfiguredSelection(interactionBox, selectionType);
+        if (selectionBounds == null) return List.of();
         List<PrinterBox> baseBoxes;
         if (this.owner.isSchematicBlockHandler()) {
             baseBoxes = this.owner.litematica.createSchematicPlacementBoxes();
@@ -53,13 +55,11 @@ final class ModuleSelectionScope {
             baseBoxes = List.of(interactionBox);
         }
         // Selection corners and enabled placements can change while the player stays still.
-        ScopeCacheKey cacheKey = cacheKey(interactionBox, selectionType,
-                this.clampToConfiguredSelection(interactionBox), baseBoxes);
+        ScopeCacheKey cacheKey = cacheKey(interactionBox, selectionType, selectionBounds, baseBoxes);
         if (cacheKey.equals(this.cachedKey)) return this.cachedBoxes;
         List<PrinterBox> result = new ArrayList<>(baseBoxes.size());
         for (PrinterBox baseBox : baseBoxes) {
-            PrinterBox bounded = intersect(interactionBox, baseBox);
-            bounded = this.clampToConfiguredSelection(bounded);
+            PrinterBox bounded = intersect(selectionBounds, baseBox);
             if (bounded != null) result.add(bounded);
         }
         this.cachedKey = cacheKey;
@@ -110,9 +110,9 @@ final class ModuleSelectionScope {
         };
     }
 
-    private @Nullable PrinterBox clampToConfiguredSelection(@Nullable PrinterBox box) {
-        if (box == null || this.selectionConfig == null) return box;
-        if (!(this.selectionConfig.getOptionListValue() instanceof SelectionType selectionType)) return null;
+    private @Nullable PrinterBox clampToConfiguredSelection(PrinterBox box, @Nullable SelectionType selectionType) {
+        if (this.selectionConfig == null) return box;
+        if (selectionType == null) return null;
         LocalPlayer player = this.owner.player;
         return switch (selectionType) {
             case LITEMATICA_SELECTION -> box;

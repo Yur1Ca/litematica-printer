@@ -9,11 +9,16 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.lang.reflect.Field;
 import java.util.Map;
 import fi.dy.masa.litematica.world.ChunkSchematic;
+import me.aleksilassila.litematica.printer.config.Configs;
+import me.aleksilassila.litematica.printer.core.diagnostics.RuntimeTiming;
+import me.aleksilassila.litematica.printer.core.runtime.RuntimeEpoch;
+import me.aleksilassila.litematica.printer.core.scan.ConstructionOrder;
 import me.aleksilassila.litematica.printer.printer.PrinterBox;
 import net.minecraft.SharedConstants;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.Bootstrap;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.state.BlockState;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
@@ -43,6 +48,43 @@ class StableWorksetScanTest {
             assertTrue(ScanIntegrationFixture.drain(f.scan("mine", scope, 0, ScanIntent.MINE)).isEmpty());
             assertEquals(0, f.cache.metricsFor("mine").scannedBlocks(),
                     "A clean completed workset should sleep rather than replay the geometric volume");
+        }
+    }
+
+    @Test void aLookupSharesSectionMetadataAndRechecksAfterDelivery() {
+        var box = new PrinterBox(-16, 0, 0, 15, 0, 0);
+        var session = new SectionScanSession(ScanRegion.from(box, null), List.of(box), ScanIntent.FLUID,
+                new ScanMetricsAccumulator(RuntimeTiming.disabled(), "fluid"),
+                RuntimeEpoch.INITIAL, () -> 0L, () -> 0L, null, null, null,
+                new SectionSnapshotStore(), new ConstructionOrder(0, 0, false));
+        var added = new BlockPos(-16, 0, 0);
+        var existing = new BlockPos(15, 0, 0);
+        AtomicBoolean filled = new AtomicBoolean();
+        var checkedColumns = new ArrayList<Integer>();
+        var observation = new WorldObservationPort() {
+            @Override public boolean hasChunk(int x, int z) { return true; }
+            @Override public boolean hasCandidatesInSection(ScanIntent intent, int x, int y, int z, boolean extra) {
+                checkedColumns.add(x);
+                return x == 0 || filled.get();
+            }
+            @Override public BlockState worldState(BlockPos pos) {
+                return pos.equals(existing) || filled.get() && pos.equals(added)
+                        ? Blocks.WATER.defaultBlockState() : Blocks.AIR.defaultBlockState();
+            }
+            @Override public BlockState schematicState(BlockPos pos) { return null; }
+            @Override public boolean hasFillSupport(BlockPos pos) { return false; }
+        };
+        try {
+            assertEquals(existing, session.next(observation, 1, () -> false, pos -> true, true).pos());
+            assertEquals(List.of(-1, 0), checkedColumns);
+
+            filled.set(true);
+            session.invalidate(added);
+            checkedColumns.clear();
+            assertEquals(added, session.next(observation, 1, () -> false, pos -> true, true).pos());
+            assertEquals(List.of(-1), checkedColumns);
+        } finally {
+            session.close();
         }
     }
 
@@ -105,6 +147,109 @@ class StableWorksetScanTest {
             f.tick(2);
             assertEquals(List.of(target), ScanIntegrationFixture.drain(f.scan("mine",
                     List.of(new PrinterBox(0, 0, 0, 2, 0, 0)), 0, ScanIntent.MINE)));
+        }
+    }
+
+    @Test void disjointPrintScopeDoesNotSpendItsBudgetScanningThePreviousWindow() throws Exception {
+        var workPerTick = Configs.Core.WORK_PER_TICK;
+        int previousWorkPerTick = workPerTick.getIntegerValue();
+        try (var f = new ScanIntegrationFixture(1024)) {
+            workPerTick.setIntegerValue(256);
+            var oldScope = List.of(new PrinterBox(0, 0, 0, 14, 3, 15));
+            var target = new BlockPos(15, 0, 0);
+            f.tick(1);
+            assertEquals(List.of(BlockPos.ZERO),
+                    ScanIntegrationFixture.drain(f.scan("print", oldScope, 1, ScanIntent.PRINT)));
+
+            f.tick(2);
+            var newScope = List.of(new PrinterBox(target));
+            var source = f.cache.iterable("print", newScope, f.level, f.schematic, null, 0,
+                    ScanIntent.PRINT, pos -> true, target::equals);
+            assertEquals(List.of(target), ScanIntegrationFixture.drain(source));
+        } finally {
+            workPerTick.setIntegerValue(previousWorkPerTick);
+        }
+    }
+
+    @Test void anAlreadyScannedOverlapDoesNotDelayTheNewPrintScope() throws Exception {
+        var workPerTick = Configs.Core.WORK_PER_TICK;
+        int previousWorkPerTick = workPerTick.getIntegerValue();
+        try (var f = new ScanIntegrationFixture(1024)) {
+            workPerTick.setIntegerValue(256);
+            var oldScope = List.of(new PrinterBox(0, 0, 0, 14, 3, 15));
+            f.tick(1);
+            var firstRow = ScanIntegrationFixture.drain(f.scan("print", oldScope, 15, ScanIntent.PRINT));
+            assertEquals(15, firstRow.size());
+            assertEquals(new BlockPos(14, 0, 0), firstRow.getLast());
+
+            f.tick(2);
+            var target = new BlockPos(15, 0, 0);
+            var newScope = List.of(new PrinterBox(14, 0, 0, 15, 0, 0));
+            var source = f.cache.iterable("print", newScope, f.level, f.schematic, null, 0,
+                    ScanIntent.PRINT, pos -> true, target::equals);
+            assertEquals(List.of(target), ScanIntegrationFixture.drain(source));
+        } finally {
+            workPerTick.setIntegerValue(previousWorkPerTick);
+        }
+    }
+
+    @Test void consecutiveOverlappingMovesCanLeaveTheOriginalPrintCursorBehind() throws Exception {
+        var workPerTick = Configs.Core.WORK_PER_TICK;
+        int previousWorkPerTick = workPerTick.getIntegerValue();
+        try (var f = new ScanIntegrationFixture(1024)) {
+            workPerTick.setIntegerValue(256);
+            var oldScope = List.of(new PrinterBox(0, 0, 0, 10, 3, 15));
+            f.tick(1);
+            assertEquals(List.of(BlockPos.ZERO),
+                    ScanIntegrationFixture.drain(f.scan("print", oldScope, 1, ScanIntent.PRINT)));
+
+            f.tick(2);
+            var middleScope = List.of(new PrinterBox(1, 0, 0, 12, 3, 15));
+            assertEquals(List.of(new BlockPos(1, 0, 0)),
+                    ScanIntegrationFixture.drain(f.scan("print", middleScope, 1, ScanIntent.PRINT)));
+
+            f.tick(3);
+            var newScope = List.of(new PrinterBox(11, 0, 0, 15, 0, 0));
+            var expected = List.of(new BlockPos(11, 0, 0), new BlockPos(12, 0, 0),
+                    new BlockPos(13, 0, 0), new BlockPos(14, 0, 0), new BlockPos(15, 0, 0));
+            assertEquals(expected, ScanIntegrationFixture.drain(f.scan("print", newScope, 0, ScanIntent.PRINT)));
+        } finally {
+            workPerTick.setIntegerValue(previousWorkPerTick);
+        }
+    }
+
+    @Test void rowsOutsideTheMovingWindowDoNotDelayTheNextReachableTarget() throws Exception {
+        var workPerTick = Configs.Core.WORK_PER_TICK;
+        int previous = workPerTick.getIntegerValue();
+        try (var f = new ScanIntegrationFixture(1024)) {
+            workPerTick.setIntegerValue(256);
+            var oldScope = List.of(new PrinterBox(0, 0, 0, 14, 3, 15));
+            f.tick(1);
+            assertEquals(15, ScanIntegrationFixture.drain(f.scan("print", oldScope, 15, ScanIntent.PRINT)).size());
+
+            f.tick(2);
+            var moved = new PrinterBox(14, 0, 15, 15, 0, 15);
+            var source = f.cache.iterable("print", List.of(moved), f.level, f.schematic, null, 0,
+                    ScanIntent.PRINT, pos -> true, moved::contains);
+            // Retain the old row's last eligible cell, then reach the newly exposed one this tick.
+            assertEquals(List.of(new BlockPos(14, 0, 15), new BlockPos(15, 0, 15)), ScanIntegrationFixture.drain(source));
+        } finally {
+            workPerTick.setIntegerValue(previous);
+        }
+    }
+
+    @Test void aSecondSelectionBoxOnAnEarlierRowKeepsItsOriginalPriority() throws Exception {
+        try (var f = new ScanIntegrationFixture(1024)) {
+            var oldScope = List.of(new PrinterBox(0, 0, 0, 14, 3, 15));
+            f.tick(1);
+            assertEquals(15, ScanIntegrationFixture.drain(f.scan("print", oldScope, 15, ScanIntent.PRINT)).size());
+
+            f.tick(2);
+            var earlier = new BlockPos(8, 0, 1);
+            var moved = List.of(new PrinterBox(14, 0, 15, 15, 0, 15), new PrinterBox(earlier));
+            var source = f.cache.iterable("print", moved, f.level, f.schematic, null, 1,
+                    ScanIntent.PRINT, pos -> true, pos -> moved.stream().anyMatch(box -> box.contains(pos)));
+            assertEquals(List.of(earlier), ScanIntegrationFixture.drain(source));
         }
     }
 

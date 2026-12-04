@@ -78,6 +78,30 @@ class ChunkInvalidationProgressTest {
         }
     }
 
+    @ParameterizedTest @ValueSource(strings = {"sameTick", "nextTick", "removed", "outside"})
+    void replacingAnIteratorRechecksItsUndeliveredHead(String change) throws Exception {
+        try (var f = new ScanIntegrationFixture(0)) {
+            var first = BlockPos.ZERO;
+            var second = first.east();
+            var boxes = List.of(new PrinterBox(0, 0, 0, 1, 0, 0));
+            f.level.defaultState = Blocks.STONE.defaultBlockState();
+            f.tick(1);
+            var previous = f.scan("mine", boxes, 1, ScanIntent.MINE).iterator();
+            assertTrue(previous.hasNext());
+
+            if (change.equals("nextTick")) f.tick(2);
+            if (change.equals("removed")) {
+                f.level.world.put(first, Blocks.AIR.defaultBlockState());
+                f.cache.invalidate(first);
+            }
+            if (change.equals("outside")) boxes = List.of(new PrinterBox(second));
+            var current = f.scan("mine", boxes, 0, ScanIntent.MINE);
+            var expected = change.equals("removed") || change.equals("outside") ? List.of(second) : List.of(first, second);
+            assertEquals(expected, drain(current));
+            assertFalse(previous.hasNext());
+        }
+    }
+
     @Test void repeatedChunkUpdatesPreserveAnAlreadyBudgetedCursorHeadBehindDirtyWork() throws Exception {
         try (var f = new ScanIntegrationFixture(16)) {
             var boxes = List.of(new PrinterBox(0, 0, 0, 15, 0, 0));

@@ -4,9 +4,10 @@ import me.aleksilassila.litematica.printer.config.Configs;
 
 /** Client-thread iteration allowance, independent of discovery and actual action execution. */
 public interface ScanWorkSlice {
-    /** Expensive work yields early; the user-selected amount scales both independent pools. */
+    /** Both pools scale with the workload within a bounded client-thread time allowance. */
     static long configuredTimeLimitNanos() {
-        return Math.max(1_000_000L, Configs.Core.WORK_PER_TICK.getIntegerValue() * 2_000_000L / 8192L);
+        return Math.clamp(Configs.Core.WORK_PER_TICK.getIntegerValue() * 2_000_000L / 8192L,
+                1_000_000L, 4_000_000L);
     }
 
     /** Reserves one candidate from the tick's shared iteration quota before advancing. */

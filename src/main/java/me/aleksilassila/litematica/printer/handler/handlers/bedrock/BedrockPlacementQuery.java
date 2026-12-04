@@ -110,10 +110,13 @@ final class BedrockPlacementQuery {
         BlockState anchorState = level.getBlockState(anchorPos);
         // The critical bundle breaks the base before placing its replacement. Its
         // head may still be visible here but will no longer be a server-side anchor.
-        if (anchorState.isAir() || anchorState.is(Blocks.PISTON_HEAD) || BlockUtils.isReplaceable(anchorState)) {
+        if (anchorState.isAir() || anchorState.is(Blocks.PISTON_HEAD) || anchorState.is(Blocks.MOVING_PISTON)
+                || BlockUtils.isReplaceable(anchorState)) {
             return false;
         }
         return anchorState.isFaceSturdy(level, anchorPos, clickedFace)
-                || BlockUtils.canSupportCenter(level, anchorPos, clickedFace);
+                || BlockUtils.canSupportCenter(level, anchorPos, clickedFace)
+                // Pistons and slime can click a targeted block's outline even when it cannot support a torch.
+                || !anchorState.getShape(level, anchorPos).isEmpty() && BedrockTargetBlocks.isTargetBlock(anchorState);
     }
 }

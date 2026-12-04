@@ -88,14 +88,6 @@ public final class BedrockMachineLayout {
             if (torchPlacement == null) {
                 continue;
             }
-            if (!BedrockEnvironment.arePositionsInteractable(
-                    bedrockPos,
-                    layout.getPistonPos(),
-                    layout.getHeadPos(),
-                    torchPlacement.getSupportPos(),
-                    torchPlacement.getTorchPos())) {
-                continue;
-            }
 
             LayoutCandidate candidate = new LayoutCandidate(
                     layout,

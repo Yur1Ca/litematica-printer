@@ -13,16 +13,13 @@ import me.aleksilassila.litematica.printer.utils.ConfigUtils;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
-import net.minecraft.resources.ResourceKey;
-import net.minecraft.world.level.Level;
+import net.minecraft.core.GlobalPos;
 import net.minecraft.world.level.block.BaseRailBlock;
 import net.minecraft.world.level.block.state.BlockState;
-import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.level.block.state.properties.RailShape;
 
 import java.util.HashMap;
 import java.util.Map;
-import java.util.Optional;
 
 /**
  * 铁轨。
@@ -30,8 +27,9 @@ import java.util.Optional;
 public class RailGuide extends Guide {
     private static final int MAX_REPAIR_ATTEMPTS = 3;
     private static final int PENDING_REPAIR_TICKS = 40;
+    private static final RailShape[] SHAPES = RailShape.values();
     private static final Map<RailRepairKey, Integer> repairAttempts = new HashMap<>();
-    private static final Map<RailRepairKey, PendingRepair> pendingRepairs = new HashMap<>();
+    private static final Map<GlobalPos, PendingRepair> pendingRepairs = new HashMap<>();
     private static final Map<RailRepairKey, StableRepair> stableRepairs = new HashMap<>();
 
     public RailGuide(SchematicBlockContext context) {
@@ -64,15 +62,14 @@ public class RailGuide extends Guide {
 
     @Override
     protected Result onBuildActionMissingBlock(BlockMatchResult state) {
-        clearPendingRepairState(blockPos);
-        stableRepairs.keySet().removeIf(key -> key.matches(level.dimension(), blockPos));
+        clearPendingRepair();
+        clearAtThisRail(stableRepairs);
 
-        Optional<RailShape> railShape = getRailShape(requiredState);
-
-        if (railShape.isEmpty()) return Result.PASS;
+        RailShape railShape = getRailShape(requiredState);
+        if (railShape == null) return Result.PASS;
 
         Action action = new Action();
-        switch (railShape.get()) {
+        switch (railShape) {
             case EAST_WEST, ASCENDING_EAST -> action.setLookDirection(Direction.EAST);
             case NORTH_SOUTH, ASCENDING_NORTH -> action.setLookDirection(Direction.NORTH);
             case ASCENDING_WEST -> action.setLookDirection(Direction.WEST);
@@ -86,53 +83,55 @@ public class RailGuide extends Guide {
     @Override
     protected Result onBuildActionWrongState(BlockMatchResult state) {
         if (!Configs.Print.REPAIR_RAIL_SHAPE.getBooleanValue()) {
-            clearRepairState(blockPos);
+            clearAtThisRail(repairAttempts);
+            clearPendingRepair();
+            clearAtThisRail(stableRepairs);
             return Result.SKIP;
         }
 
-        Optional<RailShape> requiredShape = getRailShape(requiredState);
-        Optional<RailShape> currentShape = getRailShape(currentState);
-        if (requiredShape.isEmpty() || currentShape.isEmpty()) {
+        RailShape requiredShape = getRailShape(requiredState);
+        RailShape currentShape = getRailShape(currentState);
+        if (requiredShape == null || currentShape == null) {
             return Result.SKIP;
         }
-        if (requiredShape.equals(currentShape)) {
-            observeCorrectShape(requiredShape.get());
+        if (requiredShape == currentShape) {
+            clearPendingRepair();
+            if (!repairAttempts.isEmpty()) observeCorrectShape(requiredShape);
             return Result.SKIP;
         }
 
-        RailRepairKey key = repairKey(requiredShape.get());
+        RailRepairKey key = repairKey(requiredShape);
         stableRepairs.remove(key);
-        if (!railConnectionsReady(requiredShape.get())
-                || isRepairPending(key)
-                || repairAttempts.getOrDefault(key, 0) >= MAX_REPAIR_ATTEMPTS
+        if (isRepairPending(key) || repairAttempts.getOrDefault(key, 0) >= MAX_REPAIR_ATTEMPTS
+                || !railConnectionsReady(key.requiredShape())
                 || !InteractionUtils.canBreakBlock(blockPos)
                 || !InteractionUtils.breakRestriction(currentState)) {
             return Result.SKIP;
         }
 
-        PendingRepair pending = new PendingRepair();
-        pendingRepairs.put(key, pending);
+        PendingRepair pending = new PendingRepair(key.requiredShape());
+        pendingRepairs.put(key.location(), pending);
         if (!InteractionUtils.getRuntime().add(key.pos(), () -> stillNeedsRepair(key, pending), () -> {
-            if (pendingRepairs.get(key) != pending) return;
+            if (pendingRepairs.get(key.location()) != pending) return;
             repairAttempts.merge(key, 1, Integer::sum);
             pending.startedAt = level.getGameTime();
         })) {
-            pendingRepairs.remove(key, pending);
+            pendingRepairs.remove(key.location(), pending);
         }
         return Result.SKIP;
     }
 
     @Override
     protected Result onBuildActionCorrect(BlockMatchResult state) {
-        clearPendingRepairState(blockPos);
-        getRailShape(requiredState).ifPresent(this::observeCorrectShape);
+        clearPendingRepair();
+        if (!repairAttempts.isEmpty()) observeCorrectShape(getRailShape(requiredState));
         return Result.PASS;
     }
 
     private void observeCorrectShape(RailShape shape) {
         RailRepairKey key = repairKey(shape);
         if (!repairAttempts.containsKey(key)) return;
-        if (!Configs.Print.REPAIR_RAIL_SHAPE.getBooleanValue() || !isMatchingShape(key)) {
+        if (!Configs.Print.REPAIR_RAIL_SHAPE.getBooleanValue()) {
             stableRepairs.remove(key);
             return;
         }
@@ -153,89 +152,100 @@ public class RailGuide extends Guide {
         if (stable.since == null || now < stable.since) stable.since = now;
         if (now - stable.since < PENDING_REPAIR_TICKS) return false;
         repairAttempts.remove(key);
-        pendingRepairs.remove(key);
+        pendingRepairs.remove(key.location());
         return true;
     }
 
     private boolean isMatchingShape(RailRepairKey key) {
-        return client.level == level && level.hasChunk(blockPos.getX() >> 4, blockPos.getZ() >> 4)
-                && schematic.getBlockState(blockPos).equals(requiredState)
-                && level.getBlockState(blockPos).is(requiredBlock)
-                && getRailShape(level.getBlockState(blockPos)).filter(key.requiredShape()::equals).isPresent();
+        if (client.level != level || !level.hasChunk(blockPos.getX() >> 4, blockPos.getZ() >> 4)
+                || !schematic.getBlockState(blockPos).equals(requiredState)) return false;
+        BlockState actual = level.getBlockState(blockPos);
+        return actual.is(requiredBlock) && getRailShape(actual) == key.requiredShape();
     }
 
     private boolean stillNeedsRepair(RailRepairKey key, PendingRepair pending) {
         if (!Configs.Print.REPAIR_RAIL_SHAPE.getBooleanValue() || !ConfigUtils.isEnable() || !ConfigUtils.isPrintMode()
-                || client.level != level || pendingRepairs.get(key) != pending
+                || client.level != level || pendingRepairs.get(key.location()) != pending
                 || !level.hasChunk(blockPos.getX() >> 4, blockPos.getZ() >> 4)
                 || !schematic.getBlockState(blockPos).equals(requiredState)) return false;
         BlockState actual = level.getBlockState(blockPos);
-        return actual.is(requiredBlock) && getRailShape(actual).filter(shape -> shape != key.requiredShape()).isPresent()
+        return actual.is(requiredBlock) && getRailShape(actual) != key.requiredShape()
                 && railConnectionsReady(key.requiredShape());
     }
 
-    private Optional<RailShape> getRailShape(BlockState state) {
-        return getProperty(state, BlockStateProperties.RAIL_SHAPE)
-                .or(() -> getProperty(state, BlockStateProperties.RAIL_SHAPE_STRAIGHT));
+    private static RailShape getRailShape(BlockState state) {
+        return state.getBlock() instanceof BaseRailBlock rail ? state.getValue(rail.getShapeProperty()) : null;
     }
 
     private boolean isRepairPending(RailRepairKey key) {
         if (InteractionUtils.getRuntime().isBreakPending(key.pos())) return true;
-        PendingRepair pending = pendingRepairs.get(key);
+        PendingRepair pending = pendingRepairs.get(key.location());
         if (pending == null) {
             return false;
         }
-        if (pending.startedAt != null && level.getGameTime() - pending.startedAt < PENDING_REPAIR_TICKS) {
+        if (pending.shape == key.requiredShape() && pending.startedAt != null
+                && level.getGameTime() - pending.startedAt < PENDING_REPAIR_TICKS) {
             return true;
         }
-        pendingRepairs.remove(key);
+        pendingRepairs.remove(key.location());
         return false;
     }
 
-    private void clearRepairState(BlockPos pos) {
-        ResourceKey<Level> dimension = level.dimension();
-        repairAttempts.keySet().removeIf(key -> key.matches(dimension, pos));
-        pendingRepairs.keySet().removeIf(key -> key.matches(dimension, pos));
-        stableRepairs.keySet().removeIf(key -> key.matches(dimension, pos));
+    private void clearPendingRepair() {
+        if (!pendingRepairs.isEmpty()) pendingRepairs.remove(location());
     }
 
-    private void clearPendingRepairState(BlockPos pos) {
-        ResourceKey<Level> dimension = level.dimension();
-        pendingRepairs.keySet().removeIf(key -> key.matches(dimension, pos));
+    private void clearAtThisRail(Map<RailRepairKey, ?> entries) {
+        if (entries.isEmpty()) return;
+        GlobalPos location = location();
+        for (RailShape shape : SHAPES) entries.remove(new RailRepairKey(location, shape));
     }
 
     private RailRepairKey repairKey(RailShape shape) {
-        return new RailRepairKey(level.dimension(), blockPos.immutable(), shape);
+        return new RailRepairKey(location(), shape);
+    }
+
+    private GlobalPos location() {
+        return GlobalPos.of(level.dimension(), blockPos.immutable());
     }
 
     private boolean railConnectionsReady(RailShape shape) {
         return switch (shape) {
-            case NORTH_SOUTH -> connectionReady(blockPos.north()) && connectionReady(blockPos.south());
-            case EAST_WEST -> connectionReady(blockPos.west()) && connectionReady(blockPos.east());
-            case ASCENDING_EAST -> connectionReady(blockPos.west()) && connectionReady(blockPos.east().above());
-            case ASCENDING_WEST -> connectionReady(blockPos.west().above()) && connectionReady(blockPos.east());
-            case ASCENDING_NORTH -> connectionReady(blockPos.north().above()) && connectionReady(blockPos.south());
-            case ASCENDING_SOUTH -> connectionReady(blockPos.north()) && connectionReady(blockPos.south().above());
-            case SOUTH_EAST -> connectionReady(blockPos.south()) && connectionReady(blockPos.east());
-            case SOUTH_WEST -> connectionReady(blockPos.south()) && connectionReady(blockPos.west());
-            case NORTH_WEST -> connectionReady(blockPos.north()) && connectionReady(blockPos.west());
-            case NORTH_EAST -> connectionReady(blockPos.north()) && connectionReady(blockPos.east());
+            case NORTH_SOUTH -> connectionReady(blockPos.north(), false) && connectionReady(blockPos.south(), false);
+            case EAST_WEST -> connectionReady(blockPos.west(), false) && connectionReady(blockPos.east(), false);
+            case ASCENDING_EAST -> BaseRailBlock.isRail(level, blockPos.east().above()) && connectionReady(blockPos.west(), false);
+            case ASCENDING_WEST -> BaseRailBlock.isRail(level, blockPos.west().above()) && connectionReady(blockPos.east(), false);
+            case ASCENDING_NORTH -> BaseRailBlock.isRail(level, blockPos.north().above()) && connectionReady(blockPos.south(), false);
+            case ASCENDING_SOUTH -> BaseRailBlock.isRail(level, blockPos.south().above()) && connectionReady(blockPos.north(), false);
+            case SOUTH_EAST -> connectionReady(blockPos.south(), true) && connectionReady(blockPos.east(), true);
+            case SOUTH_WEST -> connectionReady(blockPos.south(), true) && connectionReady(blockPos.west(), true);
+            case NORTH_WEST -> connectionReady(blockPos.north(), true) && connectionReady(blockPos.west(), true);
+            case NORTH_EAST -> connectionReady(blockPos.north(), true) && connectionReady(blockPos.east(), true);
         };
     }
 
-    private boolean connectionReady(BlockPos pos) {
-        BlockState schematicState = schematic.getBlockState(pos);
-        return !BaseRailBlock.isRail(schematicState) || BaseRailBlock.isRail(level.getBlockState(pos));
+    private boolean connectionReady(BlockPos pos, boolean required) {
+        // RailState resolves a neighboring column at the same height, then above, then below.
+        if (BaseRailBlock.isRail(schematic, pos)) return BaseRailBlock.isRail(level, pos);
+        BlockPos upper = pos.above();
+        if (BaseRailBlock.isRail(schematic, upper)) return BaseRailBlock.isRail(level, upper);
+        BlockPos lower = pos.below();
+        if (BaseRailBlock.isRail(schematic, lower)) return BaseRailBlock.isRail(level, lower);
+        // A straight end may stand alone. A curve needs both arms, including existing track outside the projection.
+        return !required || BaseRailBlock.isRail(level, pos) || BaseRailBlock.isRail(level, upper) || BaseRailBlock.isRail(level, lower);
     }
 
-    private record RailRepairKey(ResourceKey<Level> dimension, BlockPos pos, RailShape requiredShape) {
-        private boolean matches(ResourceKey<Level> dimension, BlockPos pos) {
-            return this.dimension.equals(dimension) && this.pos.equals(pos);
-        }
+    private record RailRepairKey(GlobalPos location, RailShape requiredShape) {
+        BlockPos pos() { return location.pos(); }
     }
 
     private static final class PendingRepair {
+        private final RailShape shape;
         private Long startedAt;
+
+        private PendingRepair(RailShape shape) {
+            this.shape = shape;
+        }
     }
 
     private static final class StableRepair {

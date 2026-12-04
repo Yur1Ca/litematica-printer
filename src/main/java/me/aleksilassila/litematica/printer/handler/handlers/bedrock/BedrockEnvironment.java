@@ -126,8 +126,8 @@ public final class BedrockEnvironment {
     private static BedrockTorchPlacement findPreferredTorchPlacement(ClientLevel level, BlockPos centerPos, Direction excludedAxis,
                                                                     boolean allowSlimeSupport, Predicate<BedrockTorchPlacement> allowed,
                                                                     BlockPos... blockedPositions) {
-        BedrockTorchPlacement topFallback = null;
-        BedrockTorchPlacement topDirtyFallback = null;
+        if (!arePositionsInteractable(blockedPositions)) return null;
+        BedrockTorchPlacement fallback = null;
         for (Direction direction : new Direction[]{Direction.EAST, Direction.WEST, Direction.NORTH, Direction.SOUTH}) {
             if (excludedAxis != null && direction == excludedAxis) {
                 continue;
@@ -136,22 +136,10 @@ public final class BedrockEnvironment {
             if (!allowed.test(placement) || !isPlacementUsable(level, placement, allowSlimeSupport, blockedPositions)) {
                 continue;
             }
-            if (isPlacementInteractable(placement, blockedPositions)) {
-                if (isCleanupFriendlyPlacement(level, placement)) {
-                    return placement;
-                }
-                if (topDirtyFallback == null) {
-                    topDirtyFallback = placement;
-                }
-                continue;
-            }
-            if (topFallback == null) {
-                topFallback = placement;
-            }
+            if (isCleanupFriendlyPlacement(level, placement)) return placement;
+            if (fallback == null) fallback = placement;
         }
 
-        BedrockTorchPlacement wallFallback = null;
-        BedrockTorchPlacement wallDirtyFallback = null;
         for (Direction direction : new Direction[]{Direction.EAST, Direction.WEST, Direction.NORTH, Direction.SOUTH}) {
             if (excludedAxis != null && direction == excludedAxis) {
                 continue;
@@ -165,23 +153,11 @@ public final class BedrockEnvironment {
                 if (!allowed.test(placement) || !isPlacementUsable(level, placement, allowSlimeSupport, blockedPositions)) {
                     continue;
                 }
-                if (isPlacementInteractable(placement, blockedPositions)) {
-                    if (isCleanupFriendlyPlacement(level, placement)) {
-                        return placement;
-                    }
-                    if (wallDirtyFallback == null) {
-                        wallDirtyFallback = placement;
-                    }
-                    continue;
-                }
-                if (wallFallback == null) {
-                    wallFallback = placement;
-                }
+                if (isCleanupFriendlyPlacement(level, placement)) return placement;
+                if (fallback == null) fallback = placement;
             }
         }
 
-        BedrockTorchPlacement lowerTopFallback = null;
-        BedrockTorchPlacement lowerTopDirtyFallback = null;
         for (Direction direction : new Direction[]{Direction.EAST, Direction.WEST, Direction.NORTH, Direction.SOUTH}) {
             if (excludedAxis != null && direction == excludedAxis) {
                 continue;
@@ -190,40 +166,17 @@ public final class BedrockEnvironment {
             if (!allowed.test(placement) || !isPlacementUsable(level, placement, allowSlimeSupport, blockedPositions)) {
                 continue;
             }
-            if (isPlacementInteractable(placement, blockedPositions)) {
-                if (isCleanupFriendlyPlacement(level, placement)) {
-                    return placement;
-                }
-                if (lowerTopDirtyFallback == null) {
-                    lowerTopDirtyFallback = placement;
-                }
-                continue;
-            }
-            if (lowerTopFallback == null) {
-                lowerTopFallback = placement;
-            }
+            if (isCleanupFriendlyPlacement(level, placement)) return placement;
+            if (fallback == null) fallback = placement;
         }
 
-        if (topDirtyFallback != null) {
-            return topDirtyFallback;
-        }
-        if (wallDirtyFallback != null) {
-            return wallDirtyFallback;
-        }
-        if (lowerTopDirtyFallback != null) {
-            return lowerTopDirtyFallback;
-        }
-        if (topFallback != null) {
-            return topFallback;
-        }
-        if (wallFallback != null) {
-            return wallFallback;
-        }
-        return lowerTopFallback;
+        return fallback;
     }
 
     private static boolean isPlacementUsable(ClientLevel level, BedrockTorchPlacement placement, boolean allowSlimeSupport, BlockPos... blockedPositions) {
-        if (conflictsWithBlockedPositions(placement, blockedPositions)) {
+        // An unreachable natural support must not mask a reachable slime support for the same piston.
+        if (conflictsWithBlockedPositions(placement, blockedPositions)
+                || !canInteract(placement.getSupportPos()) || !canInteract(placement.getTorchPos())) {
             return false;
         }
         return allowSlimeSupport
@@ -342,12 +295,6 @@ public final class BedrockEnvironment {
 
     public static List<BlockPos> getTorchInfluencePositions(BlockPos pistonPos) {
         return BedrockPlacementQuery.getTorchInfluencePositions(pistonPos);
-    }
-
-    private static boolean isPlacementInteractable(BedrockTorchPlacement placement, BlockPos... blockedPositions) {
-        return placement != null
-                && arePositionsInteractable(blockedPositions)
-                && arePositionsInteractable(placement.getSupportPos(), placement.getTorchPos());
     }
 
     public record PlacementInteraction(BlockPos anchorPos, Direction clickedFace) {

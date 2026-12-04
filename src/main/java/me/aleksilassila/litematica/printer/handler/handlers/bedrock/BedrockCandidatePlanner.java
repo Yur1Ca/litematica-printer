@@ -44,6 +44,7 @@ public final class BedrockCandidatePlanner {
     private boolean sourceInteractionCheck;
     private double sourceInteractionRange;
     private boolean sourceSideEnabled;
+    private List<String> sourceWhitelist = List.of();
 
     public BedrockCandidatePlanner(ScanEngine scanEngine, LitematicaAdapter litematica) {
         this.scanEngine = scanEngine;
@@ -54,16 +55,20 @@ public final class BedrockCandidatePlanner {
     public boolean refreshEligibility(ClientLevel level, LocalPlayer player) {
         if (level == null || player == null) return false;
         this.pruneRejectedPlans(level.getGameTime());
+        var whitelist = Configs.Bedrock.BEDROCK_WHITELIST.getStrings();
         if (this.sourceEyePosition == null) {
+            this.sourceWhitelist = List.copyOf(whitelist);
             this.captureEligibility(player);
             return false;
         }
         // Finish a cooperatively paused pass before replacing its cursor. Otherwise ordinary
         // walking repeatedly rescans its prefix and starves positions at the edge of the range.
-        if (this.sourceHasMore) return false;
-        boolean contextChanged = this.eligibilityChanged(player);
+        boolean rulesChanged = !this.sourceWhitelist.equals(whitelist);
+        if (this.sourceHasMore && !rulesChanged) return false;
+        boolean contextChanged = rulesChanged || this.eligibilityChanged(player);
         boolean retryDue = this.rejectionRetryDue;
         if (!contextChanged && !retryDue) return false;
+        if (rulesChanged) this.sourceWhitelist = List.copyOf(whitelist);
         if (contextChanged) this.rejectedPlans.clear();
         this.rejectionRetryDue = false;
         this.captureEligibility(player);

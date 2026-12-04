@@ -246,12 +246,7 @@ final class BedrockTargetExecutor {
         } else if ("out_of_range".equals(reason)) {
             this.retryCooldown.accept(target.getBedrockPos(), OUT_OF_RANGE_RETRY_COOLDOWN_TICKS);
         }
-        if (reason == null && !BedrockTargetBlocks.isTargetBlock(level.getBlockState(target.getBedrockPos()))) {
-            this.networkSync.confirmed(target.getBedrockPos());
-            this.stats.confirmedSuccesses++;
-            this.stats.lastReason = "running";
-            HudStatsManager.getRuntime().recordRateUnit(HudStatsManager.Mode.BEDROCK, 1);
-        }
+        if (reason == null) this.observeRemoval(level, target);
         if (target.getStatus() == BedrockTarget.Status.FAILED) {
             this.networkSync.discarded(target.getBedrockPos(), false);
             this.stats.failedTargets++;
@@ -266,5 +261,20 @@ final class BedrockTargetExecutor {
         this.placer.cancelPistonPlacement(target.getPistonPos());
         iterator.remove();
         this.cleanup.enqueueCycle(target.getBedrockPos(), target.getCleanupPositions(), target.isHorizontalLayout());
+    }
+
+    private void observeRemoval(ClientLevel level, BedrockTarget target) {
+        BlockPos pos = target.getBedrockPos();
+        var remaining = level.getBlockState(pos);
+        if (BedrockTargetBlocks.isTargetBlock(remaining)) return;
+        if (target.stillContainsOriginalBlock(remaining)) {
+            // A whitelist edit can retire an intact block.
+            this.networkSync.discarded(pos, false);
+            return;
+        }
+        this.networkSync.confirmed(pos);
+        this.stats.confirmedSuccesses++;
+        this.stats.lastReason = "running";
+        HudStatsManager.getRuntime().recordRateUnit(HudStatsManager.Mode.BEDROCK, 1);
     }
 }

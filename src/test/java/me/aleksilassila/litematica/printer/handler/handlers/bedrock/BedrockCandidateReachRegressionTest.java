@@ -18,6 +18,7 @@ import net.minecraft.core.Direction;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.EndPortalFrameBlock;
 import net.minecraft.world.phys.Vec3;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -34,6 +35,38 @@ class BedrockCandidateReachRegressionTest {
     private static final BlockPos TARGET = new BlockPos(0, 64, 0);
 
     @BeforeAll static void bootstrap() { BedrockPlacementRegressionTest.bootstrap(); }
+
+    @Test void anUnreachablePortalFrameDoesNotHideAReachableSlimeSupport() throws Exception {
+        var rules = Configs.Bedrock.BEDROCK_WHITELIST;
+        var savedRules = List.copyOf(rules.getStrings());
+        int oldRange = Configs.Core.WORK_RANGE.getIntegerValue();
+        var oldShape = Configs.Core.ITERATOR_SHAPE.getOptionListValue();
+        try (var f = new BedrockPlacementRegressionTest.Fixture()) {
+            rules.setStrings(List.of("minecraft:end_portal"));
+            Configs.Core.WORK_RANGE.setIntegerValue(5);
+            Configs.Core.ITERATOR_SHAPE.setOptionListValue(RadiusShapeType.SPHERE);
+            set(f.client.player, Entity.class, "position", new Vec3(-3.5, 64, 0.5));
+            f.level.blocks.put(TARGET, Blocks.END_PORTAL.defaultBlockState());
+            f.level.blocks.put(TARGET.below(), Blocks.STONE.defaultBlockState());
+            f.level.blocks.put(TARGET.east(), Blocks.END_PORTAL_FRAME.defaultBlockState().setValue(EndPortalFrameBlock.HAS_EYE, true));
+            // The far frame can hold a torch, but its face is outside the work radius.
+            // Ground below the near side can anchor a slime block for the vertical machine.
+            f.level.blocks.put(TARGET.west().below(), Blocks.STONE.defaultBlockState());
+            assertFalse(BedrockEnvironment.canInteract(TARGET.east()));
+            assertTrue(BedrockEnvironment.canInteract(TARGET.above(2)));
+
+            f.engine();
+            var plan = BedrockCandidatePlan.build(f.level, TARGET, () -> 0L);
+            assertNotNull(plan.layout());
+            assertEquals(Direction.UP, plan.layout().getPistonOffset());
+            assertNotNull(plan.slimePos());
+            assertTrue(BedrockEnvironment.arePositionsInteractable(plan.powerReservationPositions()));
+        } finally {
+            rules.setStrings(savedRules);
+            Configs.Core.WORK_RANGE.setIntegerValue(oldRange);
+            Configs.Core.ITERATOR_SHAPE.setOptionListValue(oldShape);
+        }
+    }
 
     @Test void movingIntoMachineReachRetriesARejectedTargetWithoutAWorldUpdate() throws Exception {
         int oldRange = Configs.Core.WORK_RANGE.getIntegerValue();

@@ -368,13 +368,18 @@ class BedrockCriticalFlowTest {
     }
 
     @Test void interactivePreferredAnchorFallsBackToAnOrdinaryReachableNeighbor() throws Exception {
+        var whitelist = Configs.Bedrock.BEDROCK_WHITELIST;
+        var saved = List.copyOf(whitelist.getStrings());
         try (var f = new Fixture()) {
+            whitelist.setStrings(List.of("minecraft:vault"));
             f.traceLevel.blocks.put(BASE, Blocks.VAULT.defaultBlockState());
             f.traceLevel.blocks.put(PISTON.west(), Blocks.STONE.defaultBlockState());
             assertTrue(f.submit(Set.of(TORCH)));
             var use = f.transport.packets.stream().filter(ServerboundUseItemOnPacket.class::isInstance)
                     .map(ServerboundUseItemOnPacket.class::cast).findFirst().orElseThrow();
             assertEquals(PISTON.west(), use.getHitResult().getBlockPos());
+        } finally {
+            whitelist.setStrings(saved);
         }
     }
 }

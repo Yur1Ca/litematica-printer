@@ -8,6 +8,7 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.phys.BlockHitResult;
+import me.aleksilassila.litematica.printer.config.Configs;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
@@ -18,6 +19,33 @@ import static org.junit.jupiter.api.Assertions.*;
 
 /** Ordinary machine materials must not create untracked predictions or drifting air-clicks. */
 class BedrockSimplePlacementRegressionTest {
+    @Test void onlyBedrockIsImplicitAndPortalIdsRemainDistinct() throws Exception {
+        var rules = Configs.Bedrock.BEDROCK_WHITELIST;
+        var saved = List.copyOf(rules.getStrings());
+        try (var f = new BedrockPlacementRegressionTest.Fixture()) {
+            rules.setStrings(List.of());
+            assertTrue(BedrockTargetBlocks.isTargetBlock(Blocks.BEDROCK.defaultBlockState()));
+            for (var block : List.of(Blocks.OBSIDIAN, Blocks.CRYING_OBSIDIAN, Blocks.END_PORTAL,
+                    Blocks.END_PORTAL_FRAME, Blocks.VAULT, Blocks.TRIAL_SPAWNER)) {
+                assertFalse(BedrockTargetBlocks.isTargetBlock(block.defaultBlockState()), block.toString());
+                rules.setStrings(List.of(net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(block).toString()));
+                assertTrue(BedrockTargetBlocks.isTargetBlock(block.defaultBlockState()), block.toString());
+                if (block == Blocks.END_PORTAL || block == Blocks.END_PORTAL_FRAME) {
+                    var other = block == Blocks.END_PORTAL ? Blocks.END_PORTAL_FRAME : Blocks.END_PORTAL;
+                    assertFalse(BedrockTargetBlocks.isTargetBlock(other.defaultBlockState()));
+                    f.level.blocks.put(BEDROCK, block.defaultBlockState());
+                    var anchors = BedrockEnvironment.getPlacementInteractions(f.level, BEDROCK.above(), BEDROCK);
+                    assertTrue(anchors.contains(new BedrockEnvironment.PlacementInteraction(BEDROCK, Direction.UP)));
+                    assertFalse(BedrockEnvironment.isTorchPlacementUsable(f.level, new BedrockTorchPlacement(BEDROCK, Direction.UP)));
+                }
+                rules.setStrings(List.of());
+            }
+            rules.setStrings(List.of("minecraft:air"));
+            assertFalse(BedrockTargetBlocks.isTargetBlock(Blocks.AIR.defaultBlockState()));
+        } finally {
+            rules.setStrings(saved);
+        }
+    }
     private static final BlockPos BEDROCK = new BlockPos(0, 64, 0);
 
     @BeforeAll static void bootstrap() { BedrockPlacementRegressionTest.bootstrap(); }

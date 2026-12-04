@@ -2,6 +2,7 @@ package me.aleksilassila.litematica.printer.handler.handlers.bedrock;
 
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.BlockPos;
+import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockState;
 
 import java.util.Set;
@@ -23,6 +24,7 @@ public class BedrockTarget implements BedrockTargetStatusResolver.Host, BedrockT
     private final ClientLevel level;
     private final BedrockMachineLayout layout;
     private final BlockPos bedrockPos;
+    private final Block originalBlock;
     private final BlockPos pistonPos;
     private final BlockPos headPos;
     private final BedrockTargetResidue residue;
@@ -61,6 +63,7 @@ public class BedrockTarget implements BedrockTargetStatusResolver.Host, BedrockT
     ) {
         this.bedrockPos = bedrockPos;
         this.level = level;
+        this.originalBlock = level.getBlockState(bedrockPos).getBlock();
         this.criticalExecutor = criticalExecutor;
         this.placer = placer;
         this.networkSync = networkSync;
@@ -83,6 +86,10 @@ public class BedrockTarget implements BedrockTargetStatusResolver.Host, BedrockT
 
     public BlockPos getBedrockPos() {
         return bedrockPos;
+    }
+
+    boolean stillContainsOriginalBlock(BlockState state) {
+        return state.is(this.originalBlock);
     }
 
     public BlockPos getPistonPos() {

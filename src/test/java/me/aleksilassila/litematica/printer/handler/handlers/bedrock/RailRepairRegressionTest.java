@@ -16,6 +16,8 @@ import me.aleksilassila.litematica.printer.printer.action.ActionBroker;
 import me.aleksilassila.litematica.printer.runtime.PrinterRuntime;
 import me.aleksilassila.litematica.printer.utils.InventorySwitchGuard;
 import net.minecraft.core.*;
+import net.minecraft.tags.BlockTags;
+import net.minecraft.tags.TagKey;
 import net.minecraft.world.inventory.ChestMenu;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -34,6 +36,54 @@ import static me.aleksilassila.litematica.printer.handler.handlers.bedrock.Bedro
 class RailRepairRegressionTest {
     static final BlockPos POS = new BlockPos(0, 64, 0);
     @BeforeAll static void bootstrapRails() { bootstrap(); }
+
+    @ParameterizedTest @EnumSource(value=RailShape.class, names={"SOUTH_EAST", "ASCENDING_EAST", "EAST_WEST"})
+    void repairWaitsForTheConnectingRailAtItsActualHeight(RailShape shape) throws Exception {
+        var holder = Blocks.RAIL.builtInRegistryHolder();
+        var oldTags = holder.tags().toList();
+        var tags = new HashSet<TagKey<Block>>(oldTags);
+        tags.add(BlockTags.RAILS);
+        var bind = Holder.Reference.class.getDeclaredMethod("bindTags", Collection.class);
+        bind.setAccessible(true);
+        try (var f = new RailFixture()) {
+            bind.invoke(holder, tags);
+            f.schema.states.put(POS, f.target.setValue(RailBlock.SHAPE, shape));
+            BlockPos neighbor = switch (shape) {
+                case SOUTH_EAST -> POS.south();
+                case ASCENDING_EAST -> POS.east().above();
+                default -> POS.east().below();
+            };
+            BlockState connectingRail = f.target;
+            if (shape == RailShape.SOUTH_EAST) f.level.blocks.put(POS.east(), f.target);
+            if (shape == RailShape.EAST_WEST) {
+                connectingRail = f.target.setValue(RailBlock.SHAPE, RailShape.ASCENDING_WEST);
+                f.schema.states.put(neighbor, connectingRail);
+            }
+            f.inspect(); f.runtime.interactionUtils().onTick();
+            assertEquals(0, f.mode.calls);
+
+            f.level.blocks.put(neighbor, connectingRail);
+            f.inspect();
+            f.level.blocks.remove(neighbor);
+            f.runtime.interactionUtils().onTick();
+            assertEquals(0, f.mode.calls, "A neighbor removed after scheduling cancels the queued break");
+            f.level.blocks.put(neighbor, connectingRail);
+            f.inspect(); f.runtime.interactionUtils().onTick();
+            assertEquals(1, f.mode.calls);
+        } finally {
+            bind.invoke(holder, oldTags);
+        }
+    }
+
+    @Test void aPowerChangeOnCorrectlyShapedTrackNeverQueuesARailRepair() throws Exception {
+        try (var f = new RailFixture()) {
+            var track = Blocks.POWERED_RAIL.defaultBlockState();
+            f.schema.states.put(POS, track.setValue(PoweredRailBlock.POWERED, true));
+            f.level.blocks.put(POS, track.setValue(PoweredRailBlock.POWERED, false));
+            f.inspect(); f.runtime.interactionUtils().onTick();
+            assertEquals(0, f.mode.calls);
+        }
+    }
 
     @Test void waitingInQueueDoesNotConsumeAttempts() throws Exception {
         try (var f = new RailFixture()) {

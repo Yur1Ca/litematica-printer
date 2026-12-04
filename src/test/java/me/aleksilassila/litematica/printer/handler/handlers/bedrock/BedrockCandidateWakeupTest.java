@@ -27,6 +27,7 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
 import java.util.Map;
+import java.util.List;
 
 import static me.aleksilassila.litematica.printer.handler.handlers.bedrock.BedrockPlacementRegressionTest.get;
 import static me.aleksilassila.litematica.printer.handler.handlers.bedrock.BedrockPlacementRegressionTest.set;
@@ -37,6 +38,30 @@ class BedrockCandidateWakeupTest {
     private static final BlockPos TARGET = new BlockPos(0, 64, 0);
 
     @BeforeAll static void bootstrap() { BedrockPlacementRegressionTest.bootstrap(); }
+
+    @Test void editingTheWhitelistWhileStandingWakesAndWithdrawsAnIntactTarget() throws Exception {
+        var rules = Configs.Bedrock.BEDROCK_WHITELIST;
+        var saved = List.copyOf(rules.getStrings());
+        try (var f = new Fixture()) {
+            rules.setStrings(List.of());
+            f.move(0.5D, 64.0D, 0.5D);
+            f.world.blocks.put(TARGET, Blocks.END_PORTAL.defaultBlockState());
+            f.finishInitialPass();
+            assertEquals(0, f.engine.getHudSnapshot().totalTargets());
+            long dirty = f.scan.dirtyVersion();
+            rules.setStrings(List.of("minecraft:end_portal"));
+            for (int tick = 12; tick <= 16 && f.engine.getHudSnapshot().totalTargets() == 0; tick++) f.step(tick);
+            assertEquals(1, f.engine.getHudSnapshot().totalTargets());
+            rules.setStrings(List.of());
+            f.step(17);
+            assertEquals(0, f.engine.getHudSnapshot().totalTargets());
+            assertEquals(0, f.engine.getHudSnapshot().confirmedSuccesses());
+            assertTrue(f.world.getBlockState(TARGET).is(Blocks.END_PORTAL));
+            assertEquals(dirty, f.scan.dirtyVersion());
+        } finally {
+            rules.setStrings(saved);
+        }
+    }
 
     @Test void aCompletedEmptySourceReopensForFineReachMovementWithoutDirtyingOtherOwners() throws Exception {
         try (var f = new Fixture()) {

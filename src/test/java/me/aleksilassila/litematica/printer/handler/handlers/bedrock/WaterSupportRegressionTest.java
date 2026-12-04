@@ -2,7 +2,9 @@
 package me.aleksilassila.litematica.printer.handler.handlers.bedrock;
 
 import fi.dy.masa.litematica.world.WorldSchematic;
+import fi.dy.masa.malilib.util.restrictions.UsageRestriction;
 import me.aleksilassila.litematica.printer.config.Configs;
+import me.aleksilassila.litematica.printer.enums.ExcavateListMode;
 import me.aleksilassila.litematica.printer.handler.handlers.print.PrintTaskBuildResult;
 import me.aleksilassila.litematica.printer.handler.handlers.print.PrintWorkflowScheduler;
 import me.aleksilassila.litematica.printer.handler.handlers.print.WaterPrintTask;
@@ -30,11 +32,14 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+import net.minecraft.world.level.block.state.properties.Half;
+import net.minecraft.world.level.block.state.properties.StairsShape;
 import net.minecraft.world.level.material.Fluid;
 import net.minecraft.world.level.material.Fluids;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import java.util.ArrayList;
@@ -51,6 +56,32 @@ public class WaterSupportRegressionTest {
     private static final BlockPos POS = new BlockPos(0, 64, 0);
 
     @BeforeAll public static void bootstrapWater() { bootstrap(); }
+
+    @ParameterizedTest
+    @CsvSource({"NORTH,false", "NORTH,true", "SOUTH,false", "SOUTH,true",
+            "WEST,false", "WEST,true", "EAST,false", "EAST,true"})
+    void laddersUseTheWallBehindTheirFacingWithOrWithoutWater(Direction facing, boolean waterlogged) throws Exception {
+        boolean oldAirPlacement = Configs.Print.PLACE_IN_AIR.getBooleanValue();
+        try (var f = new WaterFixture()) {
+            Configs.Print.PLACE_IN_AIR.setBooleanValue(false);
+            var guides = new me.aleksilassila.litematica.printer.guide.Guides();
+            var wall = POS.relative(facing.getOpposite());
+            var goal = Blocks.LADDER.defaultBlockState()
+                    .setValue(BlockStateProperties.HORIZONTAL_FACING, facing)
+                    .setValue(BlockStateProperties.WATERLOGGED, waterlogged);
+            f.setSchematicTarget(POS, goal);
+            f.setCurrentState(POS, (waterlogged ? Blocks.WATER : Blocks.AIR).defaultBlockState());
+            assertSame(PrintTaskBuildResult.PASS, f.build(POS));
+            assertTrue(guides.buildAction(f.context(POS))
+                    .map(action -> action.getValidSide(f.level, POS)).isEmpty());
+
+            f.level.blocks.put(wall, Blocks.STONE.defaultBlockState());
+            var action = guides.buildAction(f.context(POS)).orElseThrow();
+            assertEquals(facing.getOpposite(), action.getValidSide(f.level, POS));
+        } finally {
+            Configs.Print.PLACE_IN_AIR.setBooleanValue(oldAirPlacement);
+        }
+    }
 
     @ParameterizedTest @ValueSource(booleans = {false, true})
     void naturalSourceGetsOneFluidUpdateBeforeIce(boolean sourceAppears) throws Exception {
@@ -73,6 +104,56 @@ public class WaterSupportRegressionTest {
                 f.observe(POS, tick, flow);
                 assertTrue(f.build(POS).hasAction(), "Repeated wakes must not restart the wait for natural water");
             }
+        }
+    }
+
+    @ParameterizedTest @ValueSource(booleans = {false, true})
+    void naturalSourceCanFormAboveWaterloggedScaffolding(boolean sourceAppears) throws Exception {
+        try (var f = new WaterFixture()) {
+            var source = Blocks.WATER.defaultBlockState();
+            var flow = source.setValue(BlockStateProperties.LEVEL, 1);
+            f.setSchematicTarget(POS, Blocks.OAK_LEAVES.defaultBlockState()
+                    .setValue(BlockStateProperties.WATERLOGGED, true));
+            f.setCurrentState(POS.below(), Blocks.SCAFFOLDING.defaultBlockState()
+                    .setValue(BlockStateProperties.WATERLOGGED, true));
+            f.setCurrentState(POS.north(), source);
+            f.setCurrentState(POS.south(), source);
+            f.setCurrentState(POS, flow);
+
+            assertSame(PrintTaskBuildResult.SKIP, f.build(POS));
+            assertTrue(f.workflows.isActiveTaskPos(POS));
+            assertFalse(f.workflows.hasReadyWorkflow());
+            f.observe(POS, sourceAppears ? 2L : 6L, sourceAppears ? source : flow);
+            var result = f.build(POS);
+            assertSame(PrintTaskBuildResult.PASS, result);
+            assertEquals(sourceAppears, f.workflows.isActiveTaskPos(POS));
+            assertEquals(sourceAppears, f.workflows.hasReadyWorkflow());
+            assertTrue(f.mining.requests.isEmpty());
+        }
+    }
+
+    @ParameterizedTest @ValueSource(strings = {"shape", "facing", "half"})
+    void waterloggedStairOnlyQueuesBreakingForAPlacementError(String difference) throws Exception {
+        boolean oldBreak = Configs.Print.BREAK_WRONG_STATE_BLOCK.getBooleanValue();
+        try (var f = new WaterFixture()) {
+            Configs.Print.BREAK_WRONG_STATE_BLOCK.setBooleanValue(true);
+            var goal = Blocks.OAK_STAIRS.defaultBlockState()
+                    .setValue(BlockStateProperties.WATERLOGGED, true);
+            var actual = switch (difference) {
+                case "shape" -> goal.setValue(BlockStateProperties.STAIRS_SHAPE, StairsShape.OUTER_LEFT);
+                case "facing" -> goal.setValue(BlockStateProperties.HORIZONTAL_FACING, Direction.EAST);
+                case "half" -> goal.setValue(BlockStateProperties.HALF, Half.TOP);
+                default -> throw new IllegalArgumentException(difference);
+            };
+            f.setSchematicTarget(POS, goal);
+            f.setCurrentState(POS, actual);
+
+            assertSame(PrintTaskBuildResult.PASS, f.build(POS));
+            new me.aleksilassila.litematica.printer.guide.Guides().buildAction(f.context(POS));
+            assertEquals(!difference.equals("shape"),
+                    me.aleksilassila.litematica.printer.utils.InteractionUtils.getRuntime().isBreakPending(POS));
+        } finally {
+            Configs.Print.BREAK_WRONG_STATE_BLOCK.setBooleanValue(oldBreak);
         }
     }
 
@@ -304,6 +385,24 @@ public class WaterSupportRegressionTest {
         }
     }
 
+    @ParameterizedTest @ValueSource(booleans = {false, true})
+    void projectedLowerCellWakesTheUpperWaterWorkflow(boolean bubbleColumn) throws Exception {
+        try (var f = new WaterFixture()) {
+            var requiredBelow = (bubbleColumn ? Blocks.BUBBLE_COLUMN : Blocks.STONE).defaultBlockState();
+            if (bubbleColumn) f.setSchematicTarget(POS, requiredBelow);
+            f.setSchematicTarget(POS.below(), requiredBelow);
+            f.setCurrentState(POS.below(), Blocks.AIR.defaultBlockState());
+
+            assertSame(PrintTaskBuildResult.SKIP, f.build(POS));
+            assertTrue(f.workflows.isActiveTaskPos(POS));
+            assertFalse(f.workflows.hasReadyWorkflow());
+            f.observe(POS.below(), 1L, requiredBelow);
+
+            assertEquals(List.of(POS), f.workflows.readyTargetPositions());
+            assertIceAction(f.build(POS));
+        }
+    }
+
     @Test void existingWaterAllowsFinalPlacementWithoutIceSupport() throws Exception {
         try (var f = new WaterFixture()) {
             f.level.blocks.put(POS, Blocks.WATER.defaultBlockState());
@@ -314,6 +413,35 @@ public class WaterSupportRegressionTest {
             assertNotNull(f.workflows.createActionHandle(f.context(POS), new me.aleksilassila.litematica.printer.printer.action.Action()));
             assertTrue(f.workflows.hasReadyWorkflow());
             assertTrue(f.mining.requests.isEmpty());
+        }
+    }
+
+    @ParameterizedTest @ValueSource(strings = {"ice", "stone", "dry_slab"})
+    void waterWorkflowRespectsBreakRestrictions(String obstacle) throws Exception {
+        var limiter = Configs.Break.BREAK_LIMITER.getOptionListValue();
+        var listType = Configs.Break.BREAK_LIMIT.getOptionListValue();
+        var blacklist = List.copyOf(Configs.Break.BREAK_BLACKLIST.getStrings());
+        try (var f = new WaterFixture()) {
+            BlockState actual = switch (obstacle) {
+                case "ice" -> Blocks.ICE.defaultBlockState();
+                case "stone" -> Blocks.STONE.defaultBlockState();
+                default -> f.required.setValue(BlockStateProperties.WATERLOGGED, false);
+            };
+            f.level.blocks.put(POS, actual);
+            Configs.Break.BREAK_LIMITER.setOptionListValue(ExcavateListMode.CUSTOM);
+            Configs.Break.BREAK_LIMIT.setOptionListValue(UsageRestriction.ListType.BLACKLIST);
+            Configs.Break.BREAK_BLACKLIST.setStrings(List.of(BuiltInRegistries.BLOCK.getKey(actual.getBlock()).toString()));
+
+            assertSame(PrintTaskBuildResult.SKIP, f.build(POS));
+            assertTrue(f.mining.requests.isEmpty(), "The automatic break blacklist applies inside the water workflow");
+
+            Configs.Break.BREAK_LIMIT.setOptionListValue(UsageRestriction.ListType.NONE);
+            assertSame(PrintTaskBuildResult.SKIP, f.build(POS));
+            assertEquals(List.of(POS), f.mining.requests, "The task resumes when the break becomes allowed");
+        } finally {
+            Configs.Break.BREAK_LIMITER.setOptionListValue(limiter);
+            Configs.Break.BREAK_LIMIT.setOptionListValue(listType);
+            Configs.Break.BREAK_BLACKLIST.setStrings(blacklist);
         }
     }
 

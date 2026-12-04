@@ -8,6 +8,7 @@ import me.aleksilassila.litematica.printer.utils.minecraft.BlockStateUtils;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.BlockPos;
+import net.minecraft.tags.FluidTags;
 import net.minecraft.world.level.block.*;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
@@ -57,9 +58,10 @@ public abstract class Guide extends BlockStateUtils {
             }
         }
 
-        // 水生植物（海草等）需要水环境才能放置
+        // Vanilla aquatic plants accept full water, including a full falling stream.
         if (BlockStateUtils.requiresWaterToPlace(requiredBlock)) {
-            if (!BlockStateUtils.hasSourceWaterFluid(level.getBlockState(blockPos))) {
+            var fluid = level.getBlockState(blockPos).getFluidState();
+            if (!fluid.is(FluidTags.WATER) || fluid.getAmount() != 8) {
                 return Result.PASS;
             }
         }

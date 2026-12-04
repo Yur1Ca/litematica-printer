@@ -397,7 +397,9 @@ public final class PrintPlacementExecutor {
         int[] diodeSequence = !warehousePlace && (diodeAdjustment || taskAction == null && !(action instanceof ClickAction)
                 && (context.requiredState.is(Blocks.REPEATER) || context.requiredState.is(Blocks.COMPARATOR)))
                 ? new int[1] : null;
-        if (diodeSequence != null) {
+        if (!warehousePlace && taskAction instanceof WaterPrintTask.FinalPlacement placement) {
+            this.actionBroker.onQueuedUseItemOnSent(sequence -> placement.onLocalPrediction(context, sequence));
+        } else if (diodeSequence != null) {
             this.actionBroker.onQueuedUseItemOnSent(sequence -> diodeSequence[0] = sequence);
         }
         if (hitModifier != null && !passiveItemAdjustment) {

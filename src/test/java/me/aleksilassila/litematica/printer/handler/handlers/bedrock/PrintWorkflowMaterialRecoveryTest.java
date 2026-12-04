@@ -1,20 +1,34 @@
 //#if MC == 260100
 package me.aleksilassila.litematica.printer.handler.handlers.bedrock;
 
+import java.util.ArrayList;
+import java.util.EnumSet;
 import java.util.List;
 import me.aleksilassila.litematica.printer.config.Configs;
+import me.aleksilassila.litematica.printer.core.action.ResourceLease;
+import me.aleksilassila.litematica.printer.core.runtime.FeatureLifecycle;
+import me.aleksilassila.litematica.printer.core.runtime.RuntimeEpoch;
 import me.aleksilassila.litematica.printer.handler.InventoryAvailabilityTracker;
 import me.aleksilassila.litematica.printer.handler.handlers.print.PrintTargetScheduler;
 import me.aleksilassila.litematica.printer.handler.handlers.print.PrintTaskBuildResult;
 import me.aleksilassila.litematica.printer.handler.handlers.print.SortedSchematicTargetQueue;
 import me.aleksilassila.litematica.printer.handler.scan.ScanCache;
 import me.aleksilassila.litematica.printer.handler.scan.ScanEngine;
+import me.aleksilassila.litematica.printer.integration.inventory.InventoryProvider;
+import me.aleksilassila.litematica.printer.integration.inventory.MaterialRequest;
+import me.aleksilassila.litematica.printer.integration.inventory.MaterialRequestCoordinator;
+import me.aleksilassila.litematica.printer.integration.inventory.MaterialReservation;
+import me.aleksilassila.litematica.printer.printer.ActionManager;
+import me.aleksilassila.litematica.printer.printer.action.Action;
+import me.aleksilassila.litematica.printer.printer.action.ActionBroker;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.component.ItemContainerContents;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.LiquidBlock;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
@@ -146,6 +160,68 @@ class PrintWorkflowMaterialRecoveryTest {
             f.workflows.wakeMaterials(items -> java.util.Arrays.asList(items).contains(Items.ICE));
             f.workflows.tick(f.level, f.schematic);
             assertEquals(List.of(TARGET), f.workflows.readyTargetPositions());
+        }
+    }
+
+    @Test void naturallyFormingWaterUsesTheStockedFinalBlockWithoutWaitingForIce() throws Exception {
+        try (var f = new WaterSupportRegressionTest.WaterFixture()) {
+            f.now = 1;
+            assertTrue(f.build(TARGET).hasAction());
+            f.workflows.onMaterialUnavailable(f.context(TARGET), false, new Item[]{Items.ICE});
+            f.client.player.getInventory().setItem(1, new ItemStack(Items.OAK_SLAB, 64));
+
+            f.observe(TARGET, 2, Blocks.WATER.defaultBlockState().setValue(LiquidBlock.LEVEL, 2));
+            assertFalse(f.workflows.hasReadyWorkflow(), "Still-flowing water does not change the material requirement");
+            assertSame(PrintTaskBuildResult.SKIP, f.build(TARGET));
+            f.observe(TARGET, 3, Blocks.WATER.defaultBlockState());
+
+            assertEquals(List.of(TARGET), f.workflows.readyTargetPositions());
+            assertSame(PrintTaskBuildResult.PASS, f.build(TARGET));
+            assertNotNull(f.workflows.createActionHandle(f.context(TARGET), new Action()));
+            assertTrue(f.mining.requests.isEmpty());
+        }
+    }
+
+    @Test void losingTheSourceReleasesTheWaitForTheFinalBlockBeforeTheNextSchedulerTick() throws Exception {
+        try (var f = new WaterSupportRegressionTest.WaterFixture()) {
+            f.observe(TARGET, 1, Blocks.WATER.defaultBlockState());
+            assertSame(PrintTaskBuildResult.PASS, f.build(TARGET));
+            assertNotNull(f.workflows.createActionHandle(f.context(TARGET), new Action()));
+            f.workflows.onMaterialUnavailable(f.context(TARGET), false, new Item[]{Items.OAK_SLAB});
+
+            f.setCurrentState(TARGET, Blocks.WATER.defaultBlockState().setValue(LiquidBlock.LEVEL, 2));
+            var next = f.build(TARGET);
+            assertTrue(next.hasAction());
+            assertArrayEquals(new Item[]{Items.ICE}, next.action().getRequiredItems(Blocks.OAK_SLAB));
+        }
+    }
+
+    @Test void changingStagesDoesNotCancelAnAlreadyPendingIceTransferOrStartAnotherTransfer() throws Exception {
+        try (var f = new WaterSupportRegressionTest.WaterFixture()) {
+            var broker = new ActionBroker(() -> RuntimeEpoch.INITIAL, FeatureLifecycle::new, new ActionManager());
+            var opened = new ArrayList<Item>();
+            var requests = new MaterialRequestCoordinator(List.of(new InventoryProvider() {
+                @Override public String id() { return "box"; }
+                @Override public MaterialReservation request(MaterialRequest request) {
+                    assertTrue(broker.tryAcquire(id(), EnumSet.of(ResourceLease.INVENTORY, ResourceLease.CONTAINER), 0L));
+                    opened.add(request.preferredItem());
+                    return status(request);
+                }
+                @Override public MaterialReservation status(MaterialRequest request) {
+                    return new MaterialReservation(request.token(), MaterialReservation.State.PENDING);
+                }
+            }));
+            f.now = 1;
+            assertTrue(f.build(TARGET).hasAction());
+            var ice = requests.request(Items.ICE, MaterialRequest.Source.PRINT);
+            f.workflows.onMaterialUnavailable(f.context(TARGET), true, new Item[]{Items.ICE});
+
+            f.observe(TARGET, 1, Blocks.WATER.defaultBlockState());
+            assertEquals(List.of(TARGET), f.workflows.readyTargetPositions());
+            assertTrue(broker.isResourceHeld(ResourceLease.INVENTORY));
+            assertTrue(broker.isResourceHeld(ResourceLease.CONTAINER));
+            assertEquals(ice.token(), requests.request(Items.OAK_SLAB, MaterialRequest.Source.PRINT).token());
+            assertEquals(List.of(Items.ICE), opened);
         }
     }
 }

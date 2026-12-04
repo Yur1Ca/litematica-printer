@@ -55,6 +55,10 @@ public final class WaterPrintTask implements PrintTask {
     private @Nullable BooleanSupplier warehouseIcePending;
     private int rejectedIceNonce;
     private @Nullable BlockState rejectedIceGoal;
+    private @Nullable FinalPrediction finalPrediction;
+    private boolean retriedAfterRollback;
+
+    private record FinalPrediction(int sequence, ClientLevel level, WorldSchematic schematic, BlockState goal) { }
 
     private WaterPrintTask(BlockPos pos, LongSupplier tickClock) {
         this.pos = pos.immutable();
@@ -85,6 +89,11 @@ public final class WaterPrintTask implements PrintTask {
 
     WaterTaskStage stage() {
         return this.stage;
+    }
+
+    boolean canWaitForProjectedSupport(SchematicBlockContext context) {
+        return !context.level.environmentAttributes().getValue(EnvironmentAttributes.WATER_EVAPORATES, this.pos)
+                && supportsIceWater(context.schematic.getBlockState(this.pos.below()));
     }
 
     boolean isBreaking() {
@@ -156,7 +165,7 @@ public final class WaterPrintTask implements PrintTask {
 
     private PrintTaskBuildResult buildIcePlacement(SchematicBlockContext context) {
         if (!BlockStateUtils.isReplaceable(context.currentState)
-                || !canStartIceWaterWorkflow(context.level, context.blockPos)) {
+                || !canIceBecomeWaterSource(context.level, context.blockPos)) {
             return PrintTaskBuildResult.SKIP;
         }
         if (this.awaitNaturalSource(context.level, context.currentState, context.requiredState)) {
@@ -168,7 +177,7 @@ public final class WaterPrintTask implements PrintTask {
     }
 
     private PrintTaskBuildResult breakBlockForWorkflow(SchematicBlockContext context, boolean ice) {
-        if (!InteractionUtils.canBreakBlock(context.blockPos)) {
+        if (!InteractionUtils.canBreakBlock(context.blockPos) || !InteractionUtils.breakRestriction(context.currentState)) {
             return PrintTaskBuildResult.SKIP;
         }
         if (ice && !IceBreakToolSelector.switchToNonSilkTouchBreakItem(context.client, context.blockPos)) {
@@ -206,14 +215,24 @@ public final class WaterPrintTask implements PrintTask {
         this.warehouseIcePending = null;
         long now = this.tickClock.getAsLong();
         WaterStageResolver.Observation observation = observe(level, requiredState, currentState);
-        if (this.stage == WaterTaskStage.WAIT_NATURAL_SOURCE
-                && observation == WaterStageResolver.Observation.REPLACEABLE_WITH_SUPPORT
-                && this.awaitNaturalSource(level, currentState, requiredState)) return;
+        if ((observation == WaterStageResolver.Observation.WITHOUT_WATER_SUPPORT
+                || this.stage == WaterTaskStage.WAIT_NATURAL_SOURCE
+                && observation == WaterStageResolver.Observation.REPLACEABLE_WITH_SUPPORT)
+                && this.awaitNaturalSource(level, currentState, requiredState)) {
+            // A fluid source below can enable natural regeneration without supporting broken ice.
+            this.transition(WaterTaskStage.WAIT_NATURAL_SOURCE);
+            return;
+        }
+        boolean stalled = this.isStageStalled(level, currentState);
+        if (this.finalPrediction != null && !stalled && observation == WaterStageResolver.Observation.COMPLETE
+                && this.finalPrediction.level == level && this.finalPrediction.goal == requiredState) {
+            return;
+        }
         this.transition(WaterStageResolver.resolve(
                 this.stage,
                 observation,
                 isWaterloggedTarget(requiredState),
-                this.isStageStalled(level, currentState),
+                stalled,
                 now >= this.retryAtTick
         ));
     }
@@ -233,7 +252,7 @@ public final class WaterPrintTask implements PrintTask {
                 && isDryWaterloggedBlock(requiredState, currentState)) {
             return WaterStageResolver.Observation.DRY_FINAL_BLOCK;
         }
-        if (!canStartIceWaterWorkflow(level, this.pos)) {
+        if (!canIceBecomeWaterSource(level, this.pos)) {
             return WaterStageResolver.Observation.WITHOUT_WATER_SUPPORT;
         }
         if (currentState.getBlock() instanceof IceBlock) {
@@ -286,6 +305,7 @@ public final class WaterPrintTask implements PrintTask {
         }
         this.stage = next;
         this.stageSinceTick = this.tickClock.getAsLong();
+        if (next != WaterTaskStage.WAIT_FINAL_CONFIRM) this.finalPrediction = null;
         if (next == WaterTaskStage.COMPLETE || next == WaterTaskStage.WAIT_FINAL_CHANGE) {
             this.actionGeneration++;
         }
@@ -339,17 +359,14 @@ public final class WaterPrintTask implements PrintTask {
                 || BlockStateUtils.isReplaceable(context.currentState);
     }
 
-    private static boolean canStartIceWaterWorkflow(ClientLevel level, BlockPos pos) {
-        return canIceBecomeWaterSource(level, pos);
+    private static boolean canIceBecomeWaterSource(ClientLevel level, BlockPos pos) {
+        return !level.environmentAttributes().getValue(EnvironmentAttributes.WATER_EVAPORATES, pos)
+                && supportsIceWater(level.getBlockState(pos.below()));
     }
 
     @SuppressWarnings("deprecation")
-    private static boolean canIceBecomeWaterSource(ClientLevel level, BlockPos pos) {
-        if (level.environmentAttributes().getValue(EnvironmentAttributes.WATER_EVAPORATES, pos)) {
-            return false;
-        }
+    private static boolean supportsIceWater(BlockState belowState) {
         // Match IceBlock.playerDestroy: collision and contained fluid do not imply water support.
-        BlockState belowState = level.getBlockState(pos.below());
         //#if MC >= 260300
         //$$ return belowState.is(BlockTags.ICE_MELTS_WHEN_DESTROYED_ABOVE) || belowState.liquid();
         //#else
@@ -491,6 +508,15 @@ public final class WaterPrintTask implements PrintTask {
             super(WaterTaskStage.PLACE_FINAL_BLOCK, WaterTaskStage.WAIT_FINAL_CONFIRM);
         }
 
+        void onLocalPrediction(SchematicBlockContext context, int sequence) {
+            if (this.token != actionGeneration
+                    || (stage != WaterTaskStage.PLACE_FINAL_BLOCK && stage != WaterTaskStage.WAIT_FINAL_CONFIRM)) return;
+            BlockState predicted = context.level.getBlockState(pos);
+            if (predicted.is(context.requiredState.getBlock()) && isWaterloggedTarget(predicted)) {
+                finalPrediction = new FinalPrediction(sequence, context.level, context.schematic, context.requiredState);
+            }
+        }
+
         int rejectedIceNonce(SchematicBlockContext context) {
             return rejectedIceNonce > 0 && context.requiredState.equals(rejectedIceGoal) && canSend(context)
                     ? rejectedIceNonce : 0;
@@ -518,6 +544,21 @@ public final class WaterPrintTask implements PrintTask {
                 reconcile(context.level, context.requiredState, context.level.getBlockState(pos));
             }
         }
+    }
+
+    boolean reconcileFinalPrediction(ClientLevel level, WorldSchematic schematic, int sequence, BlockState actual) {
+        FinalPrediction prediction = this.finalPrediction;
+        if (prediction == null || prediction.sequence != sequence || prediction.level != level
+                || prediction.schematic != schematic) return false;
+        this.finalPrediction = null;
+        if (!this.retriedAfterRollback && this.stage == WaterTaskStage.WAIT_FINAL_CONFIRM
+                && actual.is(Blocks.WATER) && BlockStateUtils.isCorrectWaterLevel(prediction.goal, actual)
+                && schematic.getBlockState(this.pos) == prediction.goal && level.getBlockState(this.pos) == actual) {
+            // A real rollback can retry once. Persistent rejection keeps the ordinary backoff.
+            this.retriedAfterRollback = true;
+            this.retrySoon();
+        }
+        return true;
     }
 
     final class IcePlacement extends WaterTaskAction {

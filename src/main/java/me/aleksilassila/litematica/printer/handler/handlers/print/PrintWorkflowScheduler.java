@@ -46,7 +46,7 @@ public final class PrintWorkflowScheduler {
     private final LongSet startedKeys = new LongOpenHashSet();
     private final LongSet readyKeys = new LongOpenHashSet();
     private final LongSet wakeKeys = new LongOpenHashSet();
-    private record MaterialWait(Item[] alternatives, long retryAt) {}
+    private record MaterialWait(Item[] alternatives, long retryAt, @Nullable WaterTaskStage waterStage) {}
     private final Long2ObjectOpenHashMap<MaterialWait> materialWaits = new Long2ObjectOpenHashMap<>();
     // A manual-water decision is not pending work and must survive retries and moving the work window.
     private final Long2ObjectOpenHashMap<BlockState> manualWaterTargets = new Long2ObjectOpenHashMap<>();
@@ -126,6 +126,14 @@ public final class PrintWorkflowScheduler {
         if (this.tasks.containsKey(pos)) this.wakeKeys.add(pos.asLong());
     }
 
+    public void reconcilePlacementPrediction(ClientLevel level, WorldSchematic schematic, BlockPos pos,
+                                              int sequence, BlockState actual) {
+        if (this.tasks.get(pos) instanceof WaterPrintTask water
+                && water.reconcileFinalPrediction(level, schematic, sequence, actual)) {
+            this.wakeKeys.add(pos.asLong());
+        }
+    }
+
     public void tick(@Nullable ClientLevel level, @Nullable WorldSchematic schematic) {
         this.observeManualWaterSource(level, schematic);
         long now = this.tickClock.getAsLong();
@@ -199,12 +207,13 @@ public final class PrintWorkflowScheduler {
         }
         if (task instanceof WaterPrintTask water && !water.hasStarted()
                 && water.stage() == WaterTaskStage.WAIT_SUPPORT
-                && !(context.currentState.getBlock() instanceof IceBlock)) {
+                && !(context.currentState.getBlock() instanceof IceBlock)
+                && !water.canWaitForProjectedSupport(context)) {
             this.manualWaterTargets.put(key, context.requiredState);
             this.remove(task.pos());
             return withoutAutomaticWater(context.requiredState);
         }
-        if (this.materialWaits.containsKey(task.pos().asLong())) {
+        if (this.hasCurrentMaterialWait(task)) {
             return PrintTaskBuildResult.SKIP;
         }
         this.trackOwnership(task);
@@ -286,7 +295,8 @@ public final class PrintWorkflowScheduler {
         long key = task.pos().asLong();
         this.readyKeys.remove(key);
         this.wakeKeys.remove(key);
-        this.materialWaits.put(key, new MaterialWait(alternatives, this.tickClock.getAsLong() + (pending ? 1L : 20L)));
+        var stage = task instanceof WaterPrintTask water ? water.stage() : null;
+        this.materialWaits.put(key, new MaterialWait(alternatives, this.tickClock.getAsLong() + (pending ? 1L : 20L), stage));
     }
 
     public void onInventoryAvailabilityChanged() {
@@ -316,10 +326,20 @@ public final class PrintWorkflowScheduler {
 
     private void updateReady(PrintTask task, ClientLevel level, WorldSchematic schematic) {
         long key = task.pos().asLong();
-        if (this.materialWaits.containsKey(key)
+        if (this.hasCurrentMaterialWait(task)
                 || task.isWaitingForWorldUpdate(level, schematic)
                 || !task.shouldKeep(level, schematic)) this.readyKeys.remove(key);
         else this.readyKeys.add(key);
+    }
+
+    private boolean hasCurrentMaterialWait(PrintTask task) {
+        long key = task.pos().asLong();
+        var wait = this.materialWaits.get(key);
+        if (wait == null) return false;
+        if (!(task instanceof WaterPrintTask water) || water.stage() == wait.waterStage()) return true;
+        // A changed water stage needs a different material or none. Any in-flight transfer still owns its lease.
+        this.materialWaits.remove(key);
+        return false;
     }
 
     private void remove(BlockPos pos) {

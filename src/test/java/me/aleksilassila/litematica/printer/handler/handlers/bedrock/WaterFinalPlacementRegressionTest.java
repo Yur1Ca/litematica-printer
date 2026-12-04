@@ -3,6 +3,7 @@ package me.aleksilassila.litematica.printer.handler.handlers.bedrock;
 
 import me.aleksilassila.litematica.printer.handler.handlers.print.PrintTaskAction;
 import me.aleksilassila.litematica.printer.handler.handlers.print.PrintTaskBuildResult;
+import me.aleksilassila.litematica.printer.printer.SchematicBlockContext;
 import me.aleksilassila.litematica.printer.printer.action.Action;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.block.Blocks;
@@ -206,6 +207,62 @@ class WaterFinalPlacementRegressionTest {
             assertFalse(f.workflows.hasReadyWorkflow());
             waitForFinalChange(f);
         }
+    }
+
+    @Test void onlyTheMatchingPredictionRollbackRetriesSoonAndOnlyOnce() throws Exception {
+        try (var f = new WaterFixture()) {
+            var source = Blocks.WATER.defaultBlockState();
+            predictLeaves(f, 20);
+            // Neighbour updates can change leaves' distance before the placement is acknowledged.
+            observe(f, 1, wetLeaves().setValue(BlockStateProperties.DISTANCE, 4));
+            assertTrue(f.workflows.isActiveTaskPos(POS));
+            assertFalse(f.workflows.hasReadyWorkflow());
+
+            observe(f, 2, source);
+            f.workflows.reconcilePlacementPrediction(f.level, f.schematic, POS, 19, source);
+            observe(f, 3, source);
+            assertFalse(f.workflows.hasReadyWorkflow());
+            f.workflows.reconcilePlacementPrediction(f.level, f.schematic, POS, 20, source);
+            observe(f, 4, source);
+            assertEquals(List.of(POS), f.workflows.readyTargetPositions());
+
+            predictLeaves(f, 21);
+            observe(f, 5, source);
+            f.workflows.reconcilePlacementPrediction(f.level, f.schematic, POS, 20, source);
+            f.workflows.reconcilePlacementPrediction(f.level, f.schematic, POS, 21, source);
+            observe(f, 6, source);
+            assertFalse(f.workflows.hasReadyWorkflow());
+            assertTrue(f.mining.requests.isEmpty());
+        }
+    }
+
+    @Test void matchingAcceptedWetPredictionCompletesWithoutAnotherClick() throws Exception {
+        try (var f = new WaterFixture()) {
+            predictLeaves(f, 20);
+            observe(f, 1, wetLeaves());
+            assertTrue(f.workflows.isActiveTaskPos(POS));
+
+            f.workflows.reconcilePlacementPrediction(f.level, f.schematic, POS, 20, wetLeaves());
+            f.workflows.tick(f.level, f.schematic);
+            assertFalse(f.workflows.isActiveTaskPos(POS));
+            assertFalse(f.workflows.hasReadyWorkflow());
+            assertTrue(f.mining.requests.isEmpty());
+        }
+    }
+
+    private static void predictLeaves(WaterFixture f, int sequence) throws Exception {
+        f.schematic.states.put(POS, wetLeaves());
+        f.level.blocks.put(POS, Blocks.WATER.defaultBlockState());
+        assertSame(PrintTaskBuildResult.PASS, f.build(POS));
+        Action action = new Action();
+        var context = f.context(POS);
+        var handle = f.workflows.createActionHandle(context, action);
+        assertNotNull(handle);
+        f.level.blocks.put(POS, wetLeaves());
+        var onPrediction = handle.getClass().getDeclaredMethod("onLocalPrediction", SchematicBlockContext.class, int.class);
+        onPrediction.setAccessible(true);
+        onPrediction.invoke(handle, context, sequence);
+        f.workflows.onActionSuccess(handle, context, action);
     }
 
     private static PrintTaskAction submitLeaves(WaterFixture f, boolean queued) {

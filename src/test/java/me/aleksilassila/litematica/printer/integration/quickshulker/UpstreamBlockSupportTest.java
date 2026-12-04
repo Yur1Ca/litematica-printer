@@ -8,14 +8,27 @@ import me.aleksilassila.litematica.printer.printer.action.Action;
 import me.aleksilassila.litematica.printer.printer.action.ClickAction;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.core.Holder;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.tags.FluidTags;
+import net.minecraft.util.RandomSource;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.item.context.BlockPlaceContext;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+import net.minecraft.world.level.material.Fluids;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.Vec3;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 import java.util.HashMap;
+import java.util.List;
 
 import static me.aleksilassila.litematica.printer.integration.quickshulker.MiningInteractionRegressionTest.*;
 import static org.junit.jupiter.api.Assertions.*;
@@ -68,6 +81,31 @@ class UpstreamBlockSupportTest {
         try (var f = new Fixture(1f, false)) {
             assertNull(build(f, Blocks.KELP.defaultBlockState(), Blocks.KELP_PLANT.defaultBlockState()));
             assertFalse(f.interactions.isBreakPending(TARGET));
+        }
+    }
+
+    @ParameterizedTest
+    @CsvSource({"kelp,0,true", "seagrass,0,true", "kelp,8,true", "seagrass,8,true",
+            "kelp,1,false", "seagrass,1,false"})
+    void aquaticPlantsUseTheSameWaterAmountAsVanilla(String plant, int waterLevel, boolean accepted) throws Exception {
+        var block = plant.equals("kelp") ? Blocks.KELP : Blocks.SEAGRASS;
+        var item = plant.equals("kelp") ? Items.KELP : Items.SEAGRASS;
+        var water = Blocks.WATER.defaultBlockState().setValue(BlockStateProperties.LEVEL, waterLevel);
+        var fluid = BuiltInRegistries.FLUID.wrapAsHolder(water.getFluidState().getType());
+        var oldTags = fluid.tags().toList();
+        var bind = Holder.Reference.class.getDeclaredMethod("bindTags", java.util.Collection.class);
+        bind.setAccessible(true);
+        try (var f = new Fixture(1f, false)) {
+            bind.invoke(fluid, List.of(FluidTags.WATER));
+            var action = build(f, water, block.defaultBlockState());
+            set(f.level, net.minecraft.world.level.Level.class, "random", RandomSource.create(42));
+            var hit = new BlockHitResult(Vec3.atCenterOf(TARGET), Direction.UP, TARGET, false);
+            var placement = new BlockPlaceContext(f.player, InteractionHand.MAIN_HAND, new ItemStack(item), hit);
+            assertEquals(TARGET, placement.getClickedPos());
+            assertEquals(accepted, block.getStateForPlacement(placement) != null, "Vanilla is the placement reference");
+            assertEquals(accepted, action != null, "The guide should accept the same water as vanilla");
+        } finally {
+            bind.invoke(fluid, oldTags);
         }
     }
 

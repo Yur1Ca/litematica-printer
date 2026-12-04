@@ -1,6 +1,7 @@
 package me.aleksilassila.litematica.printer.handler.handlers;
 
 import fi.dy.masa.litematica.world.WorldSchematic;
+import net.minecraft.client.multiplayer.ClientLevel;
 import fi.dy.masa.litematica.world.ChunkSchematicState;
 import it.unimi.dsi.fastutil.objects.Reference2IntOpenHashMap;
 import me.aleksilassila.litematica.printer.config.Configs;
@@ -189,6 +190,12 @@ public class PrintHandler extends FeatureModuleBase {
         return this.batchMaterial(pos, this.level.getBlockState(pos), schematic.getBlockState(pos));
     }
 
+    public void reconcilePlacementPrediction(ClientLevel level, BlockPos pos, int sequence, BlockState actual) {
+        if (!this.printTasks.hasActiveWorkflow()) return;
+        WorldSchematic schematic = this.litematica.schematicWorld();
+        if (schematic != null) this.printTasks.reconcilePlacementPrediction(level, schematic, pos, sequence, actual);
+    }
+
     private @Nullable Item batchMaterial(BlockPos pos, BlockState current, BlockState state) {
         boolean stableFloor = false;
         if (current.isAir() && state.getBlock() instanceof net.minecraft.world.level.block.FallingBlock) {
@@ -220,7 +227,8 @@ public class PrintHandler extends FeatureModuleBase {
                 && (port.matchesDestroyTarget(pos) || RuntimeAccess.get().toolSwitchService()
                     .canContinueReservedBreak(pos, this.level.getBlockState(pos), port.destroyingItem()))
                 && this.canReachIterationPosition(pos) && this.isInSelectionRange(pos)
-                && this.isSchematicBlock(pos) && InteractionUtils.canBreakBlock(pos) ? pos : null;
+                && this.isSchematicBlock(pos) && InteractionUtils.canBreakBlock(pos)
+                && InteractionUtils.breakRestriction(this.level.getBlockState(pos)) ? pos : null;
     }
 
     private boolean hasInFlightWorkflowOwnership(BlockPos pos) {

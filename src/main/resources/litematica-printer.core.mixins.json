@@ -16,6 +16,7 @@
     "MixinMinecraftMiningInput",
     "MixinMinecraftPickBlock",
     ${beacon_client_mixins}
+    "printer.mc.MixinBlockStatePredictionHandler",
     "printer.mc.MixinClientLevel",
     "printer.mc.MixinClientPacketListener",
     "printer.mc.MixinGui",

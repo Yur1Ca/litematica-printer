@@ -3,7 +3,9 @@ package me.aleksilassila.litematica.printer.integration.quickshulker;
 
 import fi.dy.masa.litematica.world.SchematicWorldHandler;
 import fi.dy.masa.litematica.world.WorldSchematic;
+import fi.dy.masa.malilib.util.restrictions.UsageRestriction;
 import me.aleksilassila.litematica.printer.config.Configs;
+import me.aleksilassila.litematica.printer.enums.ExcavateListMode;
 import me.aleksilassila.litematica.printer.handler.FeatureModuleBase;
 import me.aleksilassila.litematica.printer.handler.FeatureModuleSet;
 import me.aleksilassila.litematica.printer.handler.HudStatsManager;
@@ -91,6 +93,31 @@ class WaterMiningContinuityTest {
             f.handler.positions().forEach(positions::add);
             assertEquals(List.of(SECOND, TARGET, ORDINARY), positions,
                     "A small scan budget must reach the active break before deferred targets");
+        }
+    }
+
+    @Test void addingAnActiveIceBreakToTheBlacklistReleasesOtherPrintWork() throws Exception {
+        var limiter = Configs.Break.BREAK_LIMITER.getOptionListValue();
+        var listType = Configs.Break.BREAK_LIMIT.getOptionListValue();
+        var blacklist = List.copyOf(Configs.Break.BREAK_BLACKLIST.getStrings());
+        try (var f = new PrintFixture()) {
+            Configs.Break.BREAK_LIMITER.setOptionListValue(ExcavateListMode.CUSTOM);
+            Configs.Break.BREAK_LIMIT.setOptionListValue(UsageRestriction.ListType.NONE);
+            f.waterTask(true);
+            f.handler.canIterationBlockPos(TARGET);
+            assertTrue(f.port.destroying);
+
+            Configs.Break.BREAK_BLACKLIST.setStrings(List.of("minecraft:ice"));
+            Configs.Break.BREAK_LIMIT.setOptionListValue(UsageRestriction.ListType.BLACKLIST);
+            assertTrue(f.handler.canIterationBlockPos(ORDINARY), "Blocked ice mining must release unrelated placement");
+            f.idleInput(false);
+            assertFalse(f.port.destroying);
+            assertEquals(ServerboundPlayerActionPacket.Action.ABORT_DESTROY_BLOCK,
+                    f.connection.packets.getLast().getAction());
+        } finally {
+            Configs.Break.BREAK_LIMITER.setOptionListValue(limiter);
+            Configs.Break.BREAK_LIMIT.setOptionListValue(listType);
+            Configs.Break.BREAK_BLACKLIST.setStrings(blacklist);
         }
     }
 

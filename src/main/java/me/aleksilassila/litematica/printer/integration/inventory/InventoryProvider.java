@@ -47,6 +47,9 @@ public interface InventoryProvider {
     default void tick() {
     }
 
+    /** Cancel production within the same session. An issued server request may still deliver. */
+    default void cancelWork() { reset(); }
+
     default void reset() {
     }
 }

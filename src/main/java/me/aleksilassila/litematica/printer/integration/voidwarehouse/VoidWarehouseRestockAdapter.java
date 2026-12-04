@@ -60,12 +60,15 @@ public final class VoidWarehouseRestockAdapter implements InventoryProvider {
     private final VoidWarehouseRestockPort network;
 
     private MaterialRequest activeRequest;
+    private MaterialRequest sentRequirement;
     private int activeNonce;
     private Object requestPlayer;
     private Object requestLevel;
     private Object requestConnection;
     private long firstSuccessfulReceiptTick = Long.MIN_VALUE;
     private boolean inventorySyncRequested;
+    private boolean observingCancelledTake;
+    private int takeSentAtPlayerTick;
 
     private final Map<FailedRequirement, Long> failedAt = new HashMap<>();
 
@@ -122,6 +125,7 @@ public final class VoidWarehouseRestockAdapter implements InventoryProvider {
 
     @Override
     public MaterialReservation request(MaterialRequest request, boolean inventoryChecked) {
+        if (unsettledDelivery() != null) return unavailable(request);
         if (!enabled(request)) {
             finish();
             return unavailable(request);
@@ -141,8 +145,9 @@ public final class VoidWarehouseRestockAdapter implements InventoryProvider {
             finish();
             return unavailable(request);
         }
+        var sent = restrictToSentItems(request, candidates);
         // 发货前的件数快照：到货后靠它算净增量（服务端塞不下的部分会回滚）
-        rememberHeldBefore(request);
+        rememberHeldBefore(sent);
         this.requestPlayer = this.client.player;
         this.requestLevel = this.client.level;
         this.requestConnection = this.client.getConnection();
@@ -154,17 +159,22 @@ public final class VoidWarehouseRestockAdapter implements InventoryProvider {
             return unavailable(request);
         }
         this.activeRequest = request;
+        this.sentRequirement = sent;
         this.activeNonce = nonce;
+        this.takeSentAtPlayerTick = this.client.player.tickCount;
         return pending(request);
     }
 
     @Override
     public MaterialReservation status(MaterialRequest request) {
-        if (this.activeRequest == null || this.activeRequest.token() != request.token()) {
+        if (this.observingCancelledTake || this.activeRequest == null || this.activeRequest.token() != request.token()) {
             return unavailable(request);
         }
         if (!Configs.Special.VOID_WAREHOUSE_RESTOCK.getBooleanValue()
                 || this.client.player == null || this.client.level == null) {
+            if (observeCancelledTake()) {
+                return new MaterialReservation(request.token(), MaterialReservation.State.CANCELLED);
+            }
             finish();
             return unavailable(request);
         }
@@ -175,16 +185,25 @@ public final class VoidWarehouseRestockAdapter implements InventoryProvider {
             return pending(request);
         }
         int status = this.network.statusOf(this.activeNonce);
-        Item availableItem = request.findAvailableItem(this.client.player);
-        if (availableItem != null) {
-            if (this.returnController != null && status == PrinterTakeResultPayload.NONE) {
-                // Inventory arrival alone cannot identify its source. Keep ownership until
-                // this request is confirmed, including inventory-before-receipt delivery.
-                return pending(request);
-            }
-            if (status == PrinterTakeResultPayload.OK) {
+        if (status == PrinterTakeResultPayload.NONE && this.returnController != null) {
+            // Inventory arrival alone cannot identify its source while the receipt is pending.
+            return pending(request);
+        }
+        var requirement = status == PrinterTakeResultPayload.OK ? this.sentRequirement : request;
+        Item availableItem = requirement.findAvailableItem(this.client.player);
+        if (status == PrinterTakeResultPayload.OK) {
+            if (availableItem != null) {
                 recordDelivery(request, availableItem);
+            } else if (!hasReceivedSentMaterial()) {
+                // Consume and refill can match the last server snapshot and suppress the normal delta.
+                recoverMissingInventory();
+                return pending(request);
+            } else if (requirement != request) {
+                // An unsent alternative can still be available from the player's own inventory.
+                availableItem = request.findAvailableItem(this.client.player);
             }
+        }
+        if (availableItem != null) {
             selectCompletedPickBlockItem(request, availableItem);
             finish();
             return MaterialReservation.available(request, availableItem);
@@ -193,12 +212,8 @@ public final class VoidWarehouseRestockAdapter implements InventoryProvider {
             // 还没等到回执，继续等；真超时由 coordinator 负责
             return pending(request);
         }
-        if (status == PrinterTakeResultPayload.OK) {
-            // Consume + refill of a one-item stack can match the server's old slot snapshot.
-            // If that suppressed its normal delta, recover with one authoritative full snapshot.
-            recoverMissingInventory();
-            return pending(request);
-        }
+        // A confirmed partial delivery is done. The next provider receives the same requirement.
+        // The receipt has no item or amount, so partial delivery does not create return credit.
         rememberFailure(request);
         finish();
         return unavailable(request);
@@ -217,6 +232,37 @@ public final class VoidWarehouseRestockAdapter implements InventoryProvider {
     @Override
     public boolean isWaitingToStart() {
         return this.activeRequest != null && this.activeNonce == 0;
+    }
+
+    @Override
+    public MaterialRequest unsettledDelivery() {
+        if (!this.observingCancelledTake) return null;
+        if (!isCurrentTake() || this.client.player.tickCount - this.takeSentAtPlayerTick > pendingTimeoutTicks()) {
+            finish();
+            return null;
+        }
+        int status = this.network.statusOf(this.activeNonce);
+        if (status == PrinterTakeResultPayload.NONE) return this.sentRequirement;
+        if (status != PrinterTakeResultPayload.OK || this.sentRequirement.findAvailableItem(this.client.player) == null) {
+            if (status == PrinterTakeResultPayload.OK && !hasReceivedSentMaterial()) return this.sentRequirement;
+            rememberFailure(this.activeRequest);
+        }
+        finish();
+        return null;
+    }
+
+    @Override
+    public void cancelWork() {
+        if (!observeCancelledTake()) finish();
+        this.failedAt.clear();
+    }
+
+    private boolean observeCancelledTake() {
+        if (this.activeNonce == 0 || !isCurrentTake()) return false;
+        // Stop producing immediately. The server may still deliver the take already sent.
+        if (!this.observingCancelledTake) this.actionBroker.releaseOwner(LEASE_OWNER);
+        this.observingCancelledTake = true;
+        return true;
     }
 
     @Override
@@ -264,19 +310,25 @@ public final class VoidWarehouseRestockAdapter implements InventoryProvider {
     private void finish() {
         this.actionBroker.releaseOwner(LEASE_OWNER);
         this.activeRequest = null;
+        this.sentRequirement = null;
         this.activeNonce = 0;
         this.requestPlayer = null;
         this.requestLevel = null;
         this.requestConnection = null;
         this.firstSuccessfulReceiptTick = Long.MIN_VALUE;
         this.inventorySyncRequested = false;
+        this.observingCancelledTake = false;
         this.heldBefore.clear();
         this.network.forget();
     }
 
+    private boolean isCurrentTake() {
+        return this.client.player == this.requestPlayer && this.client.level == this.requestLevel
+                && this.client.getConnection() == this.requestConnection;
+    }
+
     private void recoverMissingInventory() {
-        if (this.inventorySyncRequested || this.client.player != this.requestPlayer
-                || this.client.level != this.requestLevel || this.client.getConnection() != this.requestConnection) {
+        if (this.inventorySyncRequested || !isCurrentTake()) {
             return;
         }
         long now = gameTick();
@@ -327,6 +379,19 @@ public final class VoidWarehouseRestockAdapter implements InventoryProvider {
         return List.copyOf(candidates);
     }
 
+    private static MaterialRequest restrictToSentItems(MaterialRequest request, List<String> candidates) {
+        if (candidates.size() == request.acceptedItems().size()) return request;
+        var sent = request.acceptedItems().stream().filter(item -> {
+            Identifier key = BuiltInRegistries.ITEM.getKey(item);
+            return key != null && candidates.contains(key.toString());
+        }).toList();
+        Item preferred = sent.contains(request.preferredItem()) ? request.preferredItem() : sent.getFirst();
+        int minimum = request.isReservedPrint() && preferred != request.preferredItem()
+                ? request.otherReserveMinimums().getOrDefault(preferred, 1) : request.minimumCount();
+        return new MaterialRequest(request.token(), sent, preferred, minimum, request.source(),
+                request.emptyShulkerOnly(), request.requiredComponents(), request.otherReserveMinimums());
+    }
+
     private static void addCandidate(List<String> candidates, Item item) {
         if (item == null || candidates.size() >= PrinterTakePayload.MAX_CANDIDATES) {
             return;
@@ -347,14 +412,20 @@ public final class VoidWarehouseRestockAdapter implements InventoryProvider {
      */
     private void rememberHeldBefore(MaterialRequest request) {
         this.heldBefore.clear();
-        if (this.returnController == null || !booksAsLeftover(request.source())) {
+        if (!request.isReservedPrint() && request.minimumCount() == 1
+                && (this.returnController == null || !booksAsLeftover(request.source()))) {
             return;
         }
         for (Item item : request.acceptedItems()) {
-            if (item != null) {
-                this.heldBefore.put(item, countHeld(item));
-            }
+            this.heldBefore.put(item, countHeld(item));
         }
+    }
+
+    private boolean hasReceivedSentMaterial() {
+        for (var entry : this.heldBefore.entrySet()) {
+            if (countHeld(entry.getKey()) > entry.getValue()) return true;
+        }
+        return false;
     }
 
     /**

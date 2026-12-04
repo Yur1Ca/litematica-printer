@@ -122,24 +122,21 @@ public final class PrintPlacementExecutor {
         Item[] requiredItems = normalizeRequiredItems(action.getRequiredItems(context.requiredState.getBlock()));
         Predicate<ItemStack> requiredStackPredicate = action.getRequiredStackPredicate();
         Vec3 hitModifier = this.litematica.usePrecisionPlacement(blockPos, context.requiredState);
-        boolean warehouseEligible = VoidWarehousePlacementPolicy.supports(action, requiredItems, hitModifier);
+        boolean warehouseConfigured = Configs.Special.VOID_WAREHOUSE_DIRECT_PLACE.getBooleanValue();
+        boolean warehouseEligible = warehouseConfigured && VoidWarehousePlacementPolicy.supports(action, requiredItems, hitModifier);
         if (warehouseEligible && VoidWarehousePlacementNetwork.isNegotiating()) {
             // Do not withdraw a legacy stack while the first capability reply is still on its way.
             this.hudStats.recordDeferred(HudStatsManager.Mode.PRINT, HudStatus.WAITING_RETRIEVAL);
             return PrintPlacementResult.deferred(false);
         }
-        boolean warehouseSupported = warehouseEligible && VoidWarehousePlacementNetwork.isAvailable()
-                && (hitModifier == null || VoidWarehousePlacementNetwork.isStatePlacementSupported());
+        boolean warehouseSupported = warehouseEligible && (hitModifier == null
+                ? VoidWarehousePlacementNetwork.isAvailable() : VoidWarehousePlacementNetwork.isStatePlacementSupported());
         int rejectedIceNonce = warehouseSupported && taskAction instanceof WaterPrintTask.FinalPlacement placement
                 && requiredItems.length == 1 && requiredItems[0] == context.requiredState.getBlock().asItem()
                 ? placement.rejectedIceNonce(context) : 0;
-        boolean warehouseTargetAvailable = warehouseSupported
-                && VoidWarehousePlacementNetwork.isTargetAvailable(blockPos, rejectedIceNonce);
-        VoidWarehousePlacementPolicy.Route warehouseRoute = VoidWarehousePlacementPolicy.route(
-                warehouseSupported,
-                warehouseSupported && VoidWarehousePlacementNetwork.isMaterialAvailable(requiredItems),
-                warehouseTargetAvailable,
-                warehouseSupported && VoidWarehousePlacementNetwork.canRequest(requiredItems, blockPos, rejectedIceNonce));
+        VoidWarehousePlacementPolicy.Route warehouseRoute = warehouseSupported
+                ? VoidWarehousePlacementNetwork.route(requiredItems, blockPos, rejectedIceNonce)
+                : VoidWarehousePlacementPolicy.Route.INVENTORY;
         Item boxedFallback = null;
         if (warehouseRoute == VoidWarehousePlacementPolicy.Route.MATERIAL_UNAVAILABLE) {
             if (!VoidWarehousePlacementNetwork.canUseInventoryFallback(blockPos)) {
@@ -182,7 +179,7 @@ public final class PrintPlacementExecutor {
             this.hudStats.recordDeferred(HudStatsManager.Mode.PRINT, HudStatus.PLACEMENT_NOT_SENT);
             return PrintPlacementResult.deferred(false);
         }
-        if (warehouseRoute == VoidWarehousePlacementPolicy.Route.INVENTORY) {
+        if (warehouseConfigured && warehouseRoute == VoidWarehousePlacementPolicy.Route.INVENTORY) {
             VoidWarehousePlacementNetwork.recordInventoryFallback(requiredItems, blockPos,
                     action.getClass().getSimpleName(), warehouseEligible, hitModifier != null);
         }

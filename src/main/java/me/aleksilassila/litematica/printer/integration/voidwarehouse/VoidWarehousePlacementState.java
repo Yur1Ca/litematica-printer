@@ -7,6 +7,7 @@ import java.util.Map;
 import java.util.function.BooleanSupplier;
 import java.util.function.IntConsumer;
 import org.jetbrains.annotations.Nullable;
+import me.aleksilassila.litematica.printer.integration.voidwarehouse.VoidWarehousePlacementPolicy.Route;
 
 import static neko.voidwarehouse.restock.PrinterPlaceResultPayload.REJECTED;
 import static neko.voidwarehouse.restock.PrinterPlaceResultPayload.STALE;
@@ -42,6 +43,7 @@ final class VoidWarehousePlacementState<K> {
     private int nextHelloNonce = 1;
     private int helloNonce;
     private long lastHello = Long.MIN_VALUE;
+    private long lastExpiryCheck = Long.MIN_VALUE;
     private long sendTick = Long.MIN_VALUE;
     private int sentThisTick;
     private long throttledUntil;
@@ -89,12 +91,29 @@ final class VoidWarehousePlacementState<K> {
         if (candidates == null) return List.of();
         var eligible = new LinkedHashSet<String>();
         for (String candidate : candidates) {
-            if (candidate != null && !candidate.isEmpty() && now >= emptyUntil.getOrDefault(candidate, 0L)) {
-                eligible.add(candidate);
-            }
+            if (isEligible(candidate, now)) eligible.add(candidate);
             if (eligible.size() >= 8) break;
         }
         return List.copyOf(eligible);
+    }
+
+    boolean hasEligibleCandidate(List<String> candidates, long now) {
+        if (candidates == null) return false;
+        for (String candidate : candidates) {
+            if (isEligible(candidate, now)) return true;
+        }
+        return false;
+    }
+
+    private boolean isEligible(@Nullable String candidate, long now) {
+        return candidate != null && !candidate.isEmpty() && now >= emptyUntil.getOrDefault(candidate, 0L);
+    }
+
+    Route route(List<String> candidates, K target, long now, int rejectedIceNonce) {
+        tick(now);
+        if (!enabled) return Route.INVENTORY;
+        if (!hasEligibleCandidate(candidates, now)) return Route.MATERIAL_UNAVAILABLE;
+        return canRequestTarget(target, now, rejectedIceNonce) ? Route.DIRECT : Route.WAIT;
     }
 
     boolean canRequest(List<String> candidates, K target, long now) {
@@ -102,12 +121,16 @@ final class VoidWarehousePlacementState<K> {
     }
 
     boolean canRequest(List<String> candidates, K target, long now, int rejectedIceNonce) {
-        tick(now);
+        return route(candidates, target, now, rejectedIceNonce) == Route.DIRECT;
+    }
+
+    private boolean canRequestTarget(K target, long now, int rejectedIceNonce) {
         Backoff backoff = rejectedUntil.get(target);
-        return enabled && target != null && !targets.containsKey(target) && pending.size() < MAX_PENDING
-                && now >= throttledUntil && (backoff == null || matchesRejectedIce(backoff, rejectedIceNonce))
-                && (sendTick != now || sentThisTick < MAX_PER_TICK)
-                && !eligibleCandidates(candidates, now).isEmpty();
+        boolean retryFinalIce = matchesRejectedIce(backoff, rejectedIceNonce);
+        return target != null && !targets.containsKey(target) && pending.size() < MAX_PENDING
+                && now >= throttledUntil && (backoff == null || retryFinalIce)
+                && (now >= retryUntil.getOrDefault(target, 0L) || retryFinalIce)
+                && (sendTick != now || sentThisTick < MAX_PER_TICK);
     }
 
     int beginRequest(List<String> candidates, K target, long now) {
@@ -115,7 +138,10 @@ final class VoidWarehousePlacementState<K> {
     }
 
     int beginRequest(List<String> candidates, K target, long now, int rejectedIceNonce) {
-        if (!canRequest(candidates, target, now, rejectedIceNonce)) return 0;
+        tick(now);
+        if (!enabled || !canRequestTarget(target, now, rejectedIceNonce)) return 0;
+        var eligible = eligibleCandidates(candidates, now);
+        if (eligible.isEmpty()) return 0;
         Backoff backoff = rejectedUntil.get(target);
         if (matchesRejectedIce(backoff, rejectedIceNonce)) {
             // Only the final block gets this attempt. Keep the original delay for every other click.
@@ -123,7 +149,7 @@ final class VoidWarehousePlacementState<K> {
         }
         int nonce = nextPlaceNonce;
         nextPlaceNonce = increment(nonce);
-        pending.put(nonce, new Pending<>(target, eligibleCandidates(candidates, now), now));
+        pending.put(nonce, new Pending<>(target, eligible, now));
         targets.put(target, nonce);
         if (sendTick != now) {
             sendTick = now;
@@ -211,6 +237,9 @@ final class VoidWarehousePlacementState<K> {
     }
 
     void tick(long now) {
+        // New requests and backoffs created at this tick can only expire on a later tick.
+        if (lastExpiryCheck == now) return;
+        lastExpiryCheck = now;
         pending.entrySet().removeIf(entry -> {
             Pending<K> request = entry.getValue();
             if (now - request.sentAt < REQUEST_TIMEOUT) return false;
@@ -240,6 +269,7 @@ final class VoidWarehousePlacementState<K> {
         materialAvailabilityChanged = false;
         helloNonce = 0;
         lastHello = Long.MIN_VALUE;
+        lastExpiryCheck = Long.MIN_VALUE;
         sendTick = Long.MIN_VALUE;
         sentThisTick = 0;
         throttledUntil = 0;

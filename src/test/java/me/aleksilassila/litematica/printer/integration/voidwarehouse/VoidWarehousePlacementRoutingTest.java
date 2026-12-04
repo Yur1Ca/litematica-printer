@@ -68,13 +68,10 @@ class VoidWarehousePlacementRoutingTest {
 
     @Test
     void unsupportedWarehouseCapabilityKeepsTheOriginalInventoryPath() {
-        assertEquals(VoidWarehousePlacementPolicy.Route.INVENTORY,
-                VoidWarehousePlacementPolicy.route(false, true, true, true));
-        assertEquals(VoidWarehousePlacementPolicy.Route.INVENTORY,
-                VoidWarehousePlacementPolicy.route(false, false, false, false));
         var disabled = new VoidWarehousePlacementState<String>();
         disabled.receiveHello(disabled.beginHello(0), false, 0);
         assertEquals(VoidWarehousePlacementPolicy.Route.INVENTORY, route(disabled, "target", 0));
+        assertEquals(VoidWarehousePlacementPolicy.Route.INVENTORY, disabled.route(List.of(), "target", 0, 0));
     }
 
     private static void assertFailureWaits(int status) {
@@ -88,9 +85,7 @@ class VoidWarehousePlacementRoutingTest {
 
     private static VoidWarehousePlacementPolicy.Route route(VoidWarehousePlacementState<String> state,
                                                             String target, long tick) {
-        return VoidWarehousePlacementPolicy.route(state.isEnabled(),
-                !state.eligibleCandidates(MATERIALS, tick).isEmpty(),
-                state.isTargetAvailable(target, tick), state.canRequest(MATERIALS, target, tick));
+        return state.route(MATERIALS, target, tick, 0);
     }
 
     private static VoidWarehousePlacementState<String> enabledState() {

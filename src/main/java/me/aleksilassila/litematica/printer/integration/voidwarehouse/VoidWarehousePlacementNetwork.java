@@ -24,10 +24,6 @@ import net.minecraft.resources.Identifier;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.level.GameType;
-import net.minecraft.world.level.block.BedBlock;
-import net.minecraft.world.level.block.DoorBlock;
-import net.minecraft.world.level.block.DoublePlantBlock;
-import net.minecraft.world.level.block.ShulkerBoxBlock;
 import net.minecraft.world.level.block.state.properties.Property;
 
 import java.util.LinkedHashMap;
@@ -103,12 +99,7 @@ public final class VoidWarehousePlacementNetwork {
 
     /** The state channel advertises the server's optional Servux placement bridge. */
     public static boolean isStatePlacementSupported() {
-        if (!isAvailable()) return false;
-        try {
-            return ClientPlayNetworking.canSend(PrinterPlaceStatePayload.TYPE);
-        } catch (RuntimeException disconnected) {
-            return false;
-        }
+        return isAvailable() && hasStateChannel();
     }
 
     /** Hold eligible inventory placement while this world's first capability answer is unknown. */
@@ -118,24 +109,11 @@ public final class VoidWarehousePlacementNetwork {
 
     /** Material eligibility is separate from temporary target, traffic and capacity limits. */
     public static boolean isMaterialAvailable(Item[] candidates) {
-        return !STATE.eligibleCandidates(candidateIds(candidates), tick).isEmpty();
+        return STATE.hasEligibleCandidate(candidateIds(candidates), tick);
     }
 
-    public static boolean canRequest(Item[] candidates, BlockPos target) {
-        return canRequest(candidates, target, 0);
-    }
-
-    public static boolean canRequest(Item[] candidates, BlockPos target, int rejectedIceNonce) {
-        return isAvailable() && STATE.canRequest(candidateIds(candidates), target, tick, rejectedIceNonce);
-    }
-
-    /** Temporary target rejection pauses direct placement without authorizing inventory restocking. */
-    public static boolean isTargetAvailable(BlockPos target) {
-        return isTargetAvailable(target, 0);
-    }
-
-    public static boolean isTargetAvailable(BlockPos target, int rejectedIceNonce) {
-        return STATE.isTargetAvailable(target, tick, rejectedIceNonce);
+    public static VoidWarehousePlacementPolicy.Route route(Item[] candidates, BlockPos target, int rejectedIceNonce) {
+        return STATE.route(candidateIds(candidates), target, tick, rejectedIceNonce);
     }
 
     /** target is the position that will change; hit is the vanilla support-block click. */
@@ -243,7 +221,6 @@ public final class VoidWarehousePlacementNetwork {
     /** Logs the actual legacy route, including unsupported items, without changing that route. */
     public static void recordInventoryFallback(Item[] candidates, BlockPos target, String actionType,
                                               boolean eligible, boolean precisionRequired) {
-        if (!Configs.Special.VOID_WAREHOUSE_DIRECT_PLACE.getBooleanValue()) return;
         List<String> ids = new ArrayList<>();
         List<String> types = new ArrayList<>();
         if (candidates != null) for (Item item : candidates) {
@@ -310,11 +287,7 @@ public final class VoidWarehousePlacementNetwork {
         if (candidates == null) return List.of();
         var ids = new LinkedHashSet<String>();
         for (Item item : candidates) {
-            if (item == null || item.getClass() != BlockItem.class
-                    || ((BlockItem) item).getBlock() instanceof ShulkerBoxBlock
-                    || ((BlockItem) item).getBlock() instanceof BedBlock
-                    || ((BlockItem) item).getBlock() instanceof DoorBlock
-                    || ((BlockItem) item).getBlock() instanceof DoublePlantBlock) continue;
+            if (!VoidWarehousePlacementPolicy.supportsItem(item)) continue;
             String id = VoidWarehouseMaterialIds.idOfItem(item);
             if (id != null) ids.add(id);
             if (ids.size() >= PrinterPlacePayload.MAX_CANDIDATES) break;

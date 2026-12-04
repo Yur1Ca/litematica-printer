@@ -10,6 +10,7 @@ import me.aleksilassila.litematica.printer.integration.inventory.InventoryProvid
 import me.aleksilassila.litematica.printer.integration.inventory.MaterialRequest;
 import me.aleksilassila.litematica.printer.integration.inventory.MaterialReservation;
 import me.aleksilassila.litematica.printer.integration.voidwarehouse.VoidWarehouseRestockAdapter;
+import me.aleksilassila.litematica.printer.integration.voidwarehouse.VoidWarehouseReturnController;
 import me.aleksilassila.litematica.printer.integration.voidwarehouse.VoidWarehouseRestockNetwork;
 import me.aleksilassila.litematica.printer.integration.voidwarehouse.VoidWarehouseRestockPort;
 import me.aleksilassila.litematica.printer.integration.inventory.MaterialRequestCoordinator;
@@ -23,8 +24,10 @@ import me.aleksilassila.litematica.printer.core.runtime.RuntimeEvent;
 import me.aleksilassila.litematica.printer.core.runtime.RuntimeEpoch;
 import net.minecraft.client.player.LocalPlayer;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import net.minecraft.core.component.DataComponents;
+import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.inventory.AbstractContainerMenu;
@@ -245,7 +248,7 @@ class VoidWarehouseRestockRegressionTest {
         RestockTestLoader() { super(VoidWarehouseRestockRegressionTest.class.getClassLoader()); }
 
         @Override protected Class<?> loadClass(String name, boolean resolve) throws ClassNotFoundException {
-            boolean isolated = List.of(VoidWarehouseRestockAdapter.class, InventoryUtils.class).stream()
+            boolean isolated = List.of(VoidWarehouseRestockAdapter.class, VoidWarehouseReturnController.class, InventoryUtils.class).stream()
                     .map(Class::getName).anyMatch(type -> name.equals(type) || name.startsWith(type + "$"));
             if (!isolated) return super.loadClass(name, resolve);
             synchronized (getClassLoadingLock(name)) {
@@ -364,6 +367,55 @@ class VoidWarehouseRestockRegressionTest {
         }
     }
 
+    @ParameterizedTest @CsvSource({"PRINT,true", "PRINT,false", "PICK_BLOCK,true", "PICK_BLOCK,false"})
+    void disablingAnIssuedTakeWaitsWithoutHoldingInventory(MaterialRequest.Source source, boolean delivered) throws Exception {
+        try (var f = new Fixture()) {
+            f.clock.setGameTime(1000L);
+            assertEquals(MaterialReservation.State.PENDING,
+                    f.materials.request(Items.STONE, source).state());
+            Configs.Special.VOID_WAREHOUSE_RESTOCK.setBooleanValue(false);
+            f.advance(1);
+            assertEquals(0, f.next.calls, "The already sent take can still deliver");
+            assertFalse(f.materials.isBusy());
+            assertFalse(f.materials.blocksPrinterWhilePending());
+            for (var resource : List.of(ResourceLease.INVENTORY, ResourceLease.CONTAINER, ResourceLease.MAIN_HAND)) {
+                assertFalse(f.broker.isResourceHeld(resource));
+            }
+
+            // Re-enabling the provider must not restart or reacquire this particular take.
+            f.clock.setGameTime(999L); // The server can send a correction to the client's world clock.
+            Configs.Special.VOID_WAREHOUSE_RESTOCK.setBooleanValue(true);
+            assertEquals(MaterialReservation.State.PENDING,
+                    f.materials.request(Items.STONE, source).state());
+            assertFalse(f.broker.isResourceHeld(ResourceLease.INVENTORY));
+            assertEquals(0, f.next.calls);
+            f.materials.request(Items.DIRT, MaterialRequest.Source.PICK_BLOCK);
+            assertEquals(1, f.next.calls, "A different item can still use the next provider");
+            var namedStack = new ItemStack(Items.STONE);
+            namedStack.set(DataComponents.CUSTOM_NAME, Component.literal("Named block"));
+            assertEquals(MaterialReservation.State.UNAVAILABLE, f.materials.requestMissingPick(namedStack).state(),
+                    "The outstanding default stack cannot satisfy an exact component request");
+            if (delivered) {
+                f.network.status = PrinterTakeResultPayload.OK;
+                f.advanceGameTicks(10);
+                assertEquals(MaterialReservation.State.PENDING,
+                        f.materials.request(Items.STONE, source).state(),
+                        "A receipt alone does not prove that the stack is usable");
+                assertEquals(0, f.network.syncs);
+                f.player.inventory.setItem(3, new ItemStack(Items.STONE, 64));
+            } else {
+                f.network.status = PrinterTakeResultPayload.EMPTY;
+            }
+            f.advance(1);
+            assertFalse(f.materials.isBusy());
+            assertEquals(0, f.player.inventory.getSelectedSlot(), "A cancelled pick must not select a late stack");
+            var retry = f.materials.request(Items.STONE, source);
+            assertEquals(delivered ? MaterialReservation.State.AVAILABLE : MaterialReservation.State.UNAVAILABLE, retry.state());
+            assertEquals(1, f.network.sends);
+            assertEquals(delivered ? 1 : 2, f.next.calls);
+        }
+    }
+
     @Test void aNewWorldWithAnEarlierClockDoesNotInheritTheFailedItemCooldown() throws Exception {
         try (var f = new Fixture()) {
             f.clock.setGameTime(1_000_000L);
@@ -378,6 +430,79 @@ class VoidWarehouseRestockRegressionTest {
             assertEquals(MaterialReservation.State.PENDING,
                     f.materials.request(Items.STONE, MaterialRequest.Source.PRINT).state());
             assertEquals(2, f.network.sends);
+        }
+    }
+
+    @ParameterizedTest @ValueSource(strings = {"work_switch_off", "print"})
+    void stoppingWorkKeepsTrackOfAnAlreadySentTake(String stop) throws Exception {
+        try (var f = new Fixture()) {
+            assertEquals(MaterialReservation.State.PENDING,
+                    f.materials.request(Items.STONE, MaterialRequest.Source.PRINT).state());
+            if (stop.equals("print")) {
+                f.materials.cancelOwner(stop);
+            } else {
+                f.materials.onEpochChanged(new RuntimeEvent.EpochChanged(RuntimeEpoch.INITIAL, RuntimeEpoch.INITIAL.next(), stop));
+            }
+            assertFalse(f.materials.isBusy());
+            assertFalse(f.broker.isResourceHeld(ResourceLease.INVENTORY));
+            for (int tick = 0; tick < 10; tick++) {
+                assertEquals(MaterialReservation.State.PENDING,
+                        f.materials.request(Items.STONE, MaterialRequest.Source.PRINT).state());
+                f.advance(1);
+            }
+            assertEquals(1, f.network.sends, "Restart must wait for the original take");
+            assertEquals(0, f.next.calls);
+
+            f.player.inventory.setItem(10, new ItemStack(Items.STONE, 64));
+            f.network.status = PrinterTakeResultPayload.OK;
+            f.advance(1);
+            assertEquals(MaterialReservation.State.AVAILABLE,
+                    f.materials.request(Items.STONE, MaterialRequest.Source.PRINT).state());
+            assertEquals(1, f.network.sends);
+        }
+    }
+
+    @ParameterizedTest @ValueSource(booleans = {false, true})
+    void partialDeliveryReleasesTheNextProvider(boolean cancelled) throws Exception {
+        try (var f = new Fixture()) {
+            assertEquals(MaterialReservation.State.PENDING,
+                    f.materials.request(Items.PISTON, 2, MaterialRequest.Source.BEDROCK).state());
+            if (cancelled) {
+                f.materials.onEpochChanged(new RuntimeEvent.EpochChanged(RuntimeEpoch.INITIAL,
+                        RuntimeEpoch.INITIAL.next(), "work_switch_off"));
+            }
+            f.network.status = PrinterTakeResultPayload.OK;
+            assertEquals(MaterialReservation.State.PENDING,
+                    f.materials.request(Items.PISTON, 2, MaterialRequest.Source.BEDROCK).state(),
+                    "The receipt without its inventory change does not allow another take");
+            assertEquals(0, f.next.calls);
+
+            f.player.inventory.setItem(10, new ItemStack(Items.PISTON));
+            assertEquals(MaterialReservation.State.UNAVAILABLE,
+                    f.materials.request(Items.PISTON, 2, MaterialRequest.Source.BEDROCK).state(),
+                    "The next provider receives the original two-piston requirement");
+            assertEquals(1, f.next.calls);
+            assertEquals(1, f.network.sends);
+            assertEquals(0, f.network.syncs);
+            assertFalse(f.broker.isResourceHeld(ResourceLease.INVENTORY));
+        }
+    }
+
+    @Test void cancelledTakeOnlyBlocksAlternativesSentToTheWarehouse() throws Exception {
+        try (var f = new Fixture()) {
+            var items = List.of(Items.STONE, Items.DIRT, Items.COBBLESTONE, Items.SAND, Items.GRAVEL,
+                    Items.DIORITE, Items.GRANITE, Items.ANDESITE, Items.NETHERRACK);
+            assertEquals(MaterialReservation.State.PENDING,
+                    f.materials.request(items, Items.STONE, MaterialRequest.Source.PRINT).state());
+            Configs.Special.VOID_WAREHOUSE_RESTOCK.setBooleanValue(false);
+            f.advance(1);
+            assertEquals(MaterialReservation.State.UNAVAILABLE,
+                    f.materials.request(Items.NETHERRACK, MaterialRequest.Source.PRINT).state());
+            assertEquals(1, f.next.calls, "The ninth candidate was not sent to the warehouse");
+            assertEquals(MaterialReservation.State.PENDING,
+                    f.materials.request(Items.STONE, MaterialRequest.Source.PRINT).state());
+            assertEquals(1, f.network.sends);
+            assertEquals(1, f.next.calls);
         }
     }
 }

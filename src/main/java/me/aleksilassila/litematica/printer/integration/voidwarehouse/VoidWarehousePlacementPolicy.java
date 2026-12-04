@@ -18,14 +18,6 @@ public final class VoidWarehousePlacementPolicy {
 
     public enum Route { INVENTORY, DIRECT, WAIT, MATERIAL_UNAVAILABLE }
 
-    /** Once supported, temporary stock and request backoff never order a legacy inventory stack. */
-    public static Route route(boolean warehouseSupported, boolean materialAvailable,
-                              boolean targetAvailable, boolean requestAvailable) {
-        if (!warehouseSupported) return Route.INVENTORY;
-        if (!materialAvailable) return Route.MATERIAL_UNAVAILABLE;
-        return targetAvailable && requestAvailable ? Route.DIRECT : Route.WAIT;
-    }
-
     public static boolean supports(Action action, @Nullable Item[] items, @Nullable Vec3 precisionHit) {
         return action.getClickRepeatCount() == 1
                 && action.getRequiredStackPredicate() == null
@@ -54,14 +46,16 @@ public final class VoidWarehousePlacementPolicy {
     public static boolean supportsItems(@Nullable Item[] items) {
         if (items == null || items.length == 0 || items.length > 8) return false;
         for (Item item : items) {
-            // Subclasses can return buckets, open screens or perform their own useOn operation.
-            // Match the server's initial scope instead of silently changing those semantics.
-            if (item == null || item.getClass() != BlockItem.class
-                    || ((BlockItem) item).getBlock() instanceof ShulkerBoxBlock
-                    || ((BlockItem) item).getBlock() instanceof BedBlock
-                    || ((BlockItem) item).getBlock() instanceof DoorBlock
-                    || ((BlockItem) item).getBlock() instanceof DoublePlantBlock) return false;
+            if (!supportsItem(item)) return false;
         }
         return true;
+    }
+
+    static boolean supportsItem(@Nullable Item item) {
+        // Subclasses can return buckets, open screens or perform their own useOn operation.
+        if (item == null || item.getClass() != BlockItem.class) return false;
+        var block = ((BlockItem) item).getBlock();
+        return !(block instanceof ShulkerBoxBlock || block instanceof BedBlock
+                || block instanceof DoorBlock || block instanceof DoublePlantBlock);
     }
 }

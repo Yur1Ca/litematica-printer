@@ -110,6 +110,13 @@ public final class MaterialRequestCoordinator implements RuntimeComponent {
             }
         }
         if (this.active == null) {
+            for (var provider : this.providers) {
+                var delivery = provider.unsettledDelivery();
+                if (delivery != null && provider.supports(requested)
+                        && requested.acceptedItems().stream().anyMatch(delivery::accepts)) {
+                    return new MaterialReservation(delivery.token(), MaterialReservation.State.PENDING);
+                }
+            }
             if (reservePlayer != null) requested = requested.forReservedPrint(reservePlayer);
             this.nextToken++;
             this.active = new ActiveRequest(requested, providers, 0, false, this.tick);
@@ -119,6 +126,7 @@ public final class MaterialRequestCoordinator implements RuntimeComponent {
 
     public void tick() {
         this.tick++;
+        for (var provider : this.providers) provider.unsettledDelivery();
         if (this.active != null) {
             this.advance(false);
         }
@@ -166,13 +174,18 @@ public final class MaterialRequestCoordinator implements RuntimeComponent {
 
     @Override
     public void onEpochChanged(RuntimeEvent.EpochChanged event) {
-        this.reset();
+        if ("work_switch_off".equals(event.reason())) {
+            for (var provider : this.providers) provider.cancelWork();
+            this.clearRequests();
+        } else {
+            this.reset();
+        }
     }
 
     /** Cancel production only; providers retain their existing in-flight recovery leases. */
     public void cancelOwner(String owner) {
         if (this.active == null || !this.active.request.source().name().equalsIgnoreCase(owner)) return;
-        if (this.active.started) this.active.providers.get(this.active.providerIndex).reset();
+        if (this.active.started) this.active.providers.get(this.active.providerIndex).cancelWork();
         this.active = null;
     }
 
@@ -180,6 +193,10 @@ public final class MaterialRequestCoordinator implements RuntimeComponent {
         for (InventoryProvider provider : this.providers) {
             provider.reset();
         }
+        this.clearRequests();
+    }
+
+    private void clearRequests() {
         this.active = null;
         this.deliveredPickToken = 0;
         this.tick = 0L;

@@ -3,6 +3,7 @@ package me.aleksilassila.litematica.printer.interaction;
 import me.aleksilassila.litematica.printer.config.Configs;
 import me.aleksilassila.litematica.printer.core.runtime.RuntimeEvent;
 import me.aleksilassila.litematica.printer.integration.tweakeroo.TweakerooToolSwitchPort;
+import me.aleksilassila.litematica.printer.printer.PlayerLook;
 import me.aleksilassila.litematica.printer.utils.InventorySwitchGuard;
 import me.aleksilassila.litematica.printer.utils.InventoryUtils;
 import me.aleksilassila.litematica.printer.utils.ToolInventorySelector;
@@ -20,6 +21,7 @@ import net.minecraft.world.inventory.ContainerInput;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.LiquidBlock;
 import net.minecraft.world.level.block.state.BlockState;
+import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -282,6 +284,18 @@ public final class ToolSwitchService {
     }
 
     boolean equipmentTickConfirmed(Object selection) {
+        return this.playerTickConfirmed(selection, null, false);
+    }
+
+    public boolean lookTickConfirmed(Object action, PlayerLook look, boolean useHeldPiston) {
+        return this.playerTickConfirmed(action, look, useHeldPiston);
+    }
+
+    public void cancelLookWait(Object action) {
+        if (this.pendingEquipmentSelection == action) this.clearEquipmentWait();
+    }
+
+    private boolean playerTickConfirmed(Object selection, @Nullable PlayerLook look, boolean useHeldPiston) {
         this.observeMiningScope();
         if (selection != this.pendingEquipmentSelection) {
             this.clearEquipmentWait();
@@ -293,12 +307,15 @@ public final class ToolSwitchService {
             this.clearEquipmentWait();
             return true;
         }
-        int slot = InventoryUtils.getSelectedSlot(this.client.player.getInventory());
-        this.equipmentSequence = ToolSelectionMarker.send(this.client, slot);
+        int slot = look == null ? InventoryUtils.getSelectedSlot(this.client.player.getInventory()) : -1;
+        this.equipmentSequence = look == null ? ToolSelectionMarker.send(this.client, slot)
+                : ToolSelectionMarker.sendLook(this.client, look, useHeldPiston);
         if (this.equipmentSequence == ToolSelectionMarker.NO_PASSIVE_HAND) {
-            // Two active hands: prove the selection arrived without using either item.
+            // Two active hands: prove the preceding input reached a player tick without using an item.
             var fence = InventorySyncPackets.prepareFence(this.acknowledgedConnection);
-            if (fence != null && NetworkUtils.sendPacketBatch(List.of(new ServerboundSetCarriedItemPacket(slot), fence.packet()))) {
+            Packet<?> precedingPacket = look == null ? new ServerboundSetCarriedItemPacket(slot)
+                    : NetworkUtils.createLookPacketIgnoringQueuedLook(this.client.player, look);
+            if (fence != null && NetworkUtils.sendPacketBatch(List.of(precedingPacket, fence.packet()))) {
                 this.passiveEquipmentFence = fence;
             }
         }

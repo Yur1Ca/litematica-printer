@@ -15,7 +15,9 @@ import net.minecraft.client.multiplayer.ClientPacketListener;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.NonNullList;
+import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.protocol.game.ServerboundSetCarriedItemPacket;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
@@ -50,6 +52,12 @@ public class InventoryUtils {
 
     public static boolean isMaterialSlot(int slot) {
         return MaterialSelector.isMaterialSlot(slot);
+    }
+
+    /** Basic vanilla items cannot place a block if the target of a right click changed. */
+    public static boolean isPassiveInteractionItem(ItemStack stack) {
+        return !stack.isEmpty() && stack.getItem().getClass() == Item.class && stack.getComponentsPatch().isEmpty()
+                && BuiltInRegistries.ITEM.getKey(stack.getItem()).getNamespace().equals("minecraft");
     }
 
     public static boolean playerHasAccessToItem(LocalPlayer playerEntity, Item item) {

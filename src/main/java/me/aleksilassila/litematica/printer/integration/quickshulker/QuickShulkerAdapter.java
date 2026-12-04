@@ -279,8 +279,8 @@ public final class QuickShulkerAdapter implements InventoryProvider, RuntimeComp
         return this.requests.isCancelling() || this.orderedStorage.isDraining() || ShulkerUtils.isRecovering();
     }
 
-    public void onMainHandUse(LocalPlayer player) {
-        this.orderedStorage.onMainHandUse(player);
+    public void onMainHandUse(LocalPlayer player, boolean usedStack) {
+        this.orderedStorage.onMainHandUse(player, usedStack);
     }
 
     public void onPrinterInventorySwap(int source, ItemStack previousSource, int hand, ItemStack previousHand) {

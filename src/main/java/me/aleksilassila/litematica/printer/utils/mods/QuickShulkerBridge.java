@@ -191,9 +191,9 @@ public final class QuickShulkerBridge {
         }
     }
 
-    public static void onMainHandUse(LocalPlayer player) {
+    public static void onMainHandUse(LocalPlayer player, boolean usedStack) {
         if (Configs.Placement.QUICK_SHULKER.getBooleanValue()) {
-            RuntimeAccess.get().quickShulkerAdapter().onMainHandUse(player);
+            RuntimeAccess.get().quickShulkerAdapter().onMainHandUse(player, usedStack);
         }
     }
 

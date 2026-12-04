@@ -5,23 +5,29 @@ import java.lang.reflect.Proxy;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
+import java.util.function.BooleanSupplier;
 import java.util.function.Predicate;
+import fi.dy.masa.litematica.world.SchematicWorldHandler;
 import me.aleksilassila.litematica.printer.Reference;
 import me.aleksilassila.litematica.printer.config.Configs;
 import me.aleksilassila.litematica.printer.enums.RadiusShapeType;
 import me.aleksilassila.litematica.printer.guide.Guides;
+import me.aleksilassila.litematica.printer.handler.HudStatsManager;
 import me.aleksilassila.litematica.printer.handler.handlers.print.FallingPlacementTracker;
 import me.aleksilassila.litematica.printer.handler.handlers.print.PrintPlacementExecutor;
+import me.aleksilassila.litematica.printer.handler.handlers.print.PrintPlacementResult;
 import me.aleksilassila.litematica.printer.integration.inventory.InventoryProvider;
 import me.aleksilassila.litematica.printer.integration.inventory.MaterialRequest;
 import me.aleksilassila.litematica.printer.integration.inventory.MaterialRequestCoordinator;
 import me.aleksilassila.litematica.printer.integration.inventory.MaterialReservation;
 import me.aleksilassila.litematica.printer.integration.litematica.LitematicaAdapter;
+import me.aleksilassila.litematica.printer.integration.quickshulker.QuickShulkerAdapter;
 import me.aleksilassila.litematica.printer.printer.ActionManager;
 import me.aleksilassila.litematica.printer.printer.MissingMaterialTracker;
 import me.aleksilassila.litematica.printer.printer.PlayerLook;
 import me.aleksilassila.litematica.printer.printer.SchematicBlockContext;
 import me.aleksilassila.litematica.printer.printer.action.ActionPort;
+import me.aleksilassila.litematica.printer.runtime.PrinterRuntime;
 import me.aleksilassila.litematica.printer.utils.CooldownUtils;
 import me.aleksilassila.litematica.printer.utils.ConfigUtils;
 import me.aleksilassila.litematica.printer.utils.InventoryUtils;
@@ -44,6 +50,8 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+import net.minecraft.world.level.block.state.properties.RedstoneSide;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
 import org.junit.jupiter.api.BeforeAll;
@@ -77,6 +85,246 @@ class PrintInteractiveSupportRegressionTest {
                     "A view-preferred button must not outrank an available noninteractive support");
             assertEquals(Direction.UP, f.dispatch.hits.get(0).getDirection());
             assertFalse(f.dispatch.sneakingAtUse.get(0));
+        }
+    }
+
+    @Test void floorLeverWaitsForItsSupportToEnterReach() throws Exception {
+        try (var f = new ClickFixture(Blocks.AIR.defaultBlockState())) {
+            f.client.player.getAttribute(Attributes.BLOCK_INTERACTION_RANGE).setBaseValue(4.5D);
+            var support = TARGET.below();
+            f.level.blocks.put(support, Blocks.STONE.defaultBlockState());
+            f.schematic.states.put(TARGET, Blocks.LEVER.defaultBlockState()
+                    .setValue(net.minecraft.world.level.block.state.properties.BlockStateProperties.ATTACH_FACE,
+                            net.minecraft.world.level.block.state.properties.AttachFace.FLOOR));
+            f.client.player.getInventory().setItem(0, new ItemStack(Items.LEVER, 4));
+
+            set(f.client.player, Entity.class, "position", new Vec3(0.5, 67, -3.5));
+            assertTrue(ConfigUtils.canInteracted(TARGET));
+            assertFalse(f.client.player.isWithinBlockInteractionRange(support, 1.0D));
+            f.attempt();
+            assertTrue(f.dispatch.hits.isEmpty(), "An unreachable support must not receive a placement packet");
+
+            set(f.client.player, Entity.class, "position", new Vec3(0.5, 67, -2.0));
+            assertTrue(f.client.player.isWithinBlockInteractionRange(support, 1.0D));
+            f.attempt();
+            assertEquals(1, f.dispatch.hits.size());
+            var hit = f.dispatch.hits.getFirst();
+            assertEquals(support, hit.getBlockPos());
+            assertEquals(Direction.UP, hit.getDirection());
+            assertEquals(TARGET, f.serverPlacementPosition(hit));
+        }
+    }
+
+    @Test void reachableSupportCanReplaceAnOutOfRangePreferredSide() throws Exception {
+        try (var f = new ClickFixture(Blocks.STONE_BUTTON.defaultBlockState())) {
+            f.client.player.getAttribute(Attributes.BLOCK_INTERACTION_RANGE).setBaseValue(4.5D);
+            f.level.blocks.put(TARGET.below(), Blocks.STONE.defaultBlockState());
+            set(f.client.player, Entity.class, "position", new Vec3(0.5, 67, 4.5));
+            assertTrue(ConfigUtils.canInteracted(TARGET));
+            assertFalse(f.client.player.isWithinBlockInteractionRange(TARGET.below(), 1.0D));
+            assertTrue(f.client.player.isWithinBlockInteractionRange(BUTTON, 1.0D));
+
+            f.attempt();
+            assertEquals(1, f.dispatch.hits.size());
+            var hit = f.dispatch.hits.getFirst();
+            assertEquals(BUTTON, hit.getBlockPos());
+            assertEquals(TARGET, f.serverPlacementPosition(hit));
+            assertTrue(f.dispatch.sneakingAtUse.getFirst());
+        }
+    }
+
+    @Test void repeaterContinuesOnlyAfterTheExpectedIntermediateDelayIsConfirmed() throws Exception {
+        try (var f = new ClickFixture(Blocks.AIR.defaultBlockState())) {
+            var first = Blocks.REPEATER.defaultBlockState().setValue(BlockStateProperties.HORIZONTAL_FACING, Direction.WEST);
+            var second = first.setValue(BlockStateProperties.DELAY, 2);
+            var goal = first.setValue(BlockStateProperties.DELAY, 4);
+            var stats = f.runtime.hudStats();
+            f.schematic.states.put(TARGET, goal);
+            f.level.blocks.put(TARGET, first);
+            f.client.player.getInventory().setItem(0, ItemStack.EMPTY);
+            f.bindSchematic();
+            f.move(2.5D);
+
+            f.attempt();
+            assertEquals(1, f.dispatch.hits.size());
+            assertTrue(stats.isPrintPlacementPending(TARGET));
+            f.level.blocks.put(TARGET, second);
+            assertNull(stats.confirmedDeviceTarget(TARGET), "Local prediction cannot authorize another click");
+
+            stats.confirmBlockUpdate(TARGET, first.setValue(BlockStateProperties.POWERED, true));
+            assertTrue(stats.isPrintPlacementPending(TARGET), "Power at the old delay is not the click's result");
+            stats.confirmBlockUpdate(TARGET, second);
+            assertFalse(stats.isPrintPlacementPending(TARGET));
+            assertSame(goal, stats.confirmedDeviceTarget(TARGET), "An authoritative next delay releases the next step");
+            assertTrue(stats.matchesConfirmedDeviceState(TARGET, second.setValue(BlockStateProperties.LOCKED, true)));
+            assertFalse(stats.matchesConfirmedDeviceState(TARGET, first));
+
+            f.attempt();
+            assertEquals(2, f.dispatch.hits.size());
+            stats.confirmBlockUpdate(TARGET, second);
+            assertTrue(stats.isPrintPlacementPending(TARGET), "A duplicate receipt cannot release the new click");
+            var third = first.setValue(BlockStateProperties.DELAY, 3);
+            f.level.blocks.put(TARGET, third);
+            stats.confirmBlockUpdate(TARGET, third);
+            assertTrue(stats.matchesConfirmedDeviceState(TARGET, third));
+
+            f.attempt();
+            assertEquals(3, f.dispatch.hits.size());
+            f.level.blocks.put(TARGET, goal);
+            stats.confirmBlockUpdate(TARGET, goal);
+            stats.confirmBlockUpdate(TARGET, goal);
+            assertNull(stats.confirmedDeviceTarget(TARGET));
+            assertFalse(stats.isPrintPlacementPending(TARGET));
+            assertEquals(1, stats.snapshot(HudStatsManager.Mode.PRINT).finished());
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {2, 4})
+    void anIntermediateRepeaterClickYieldsOnlyNewMaterialRequestsForItsDispatchTick(int delay) throws Exception {
+        try (var f = new ClickFixture(Blocks.AIR.defaultBlockState())) {
+            var first = Blocks.REPEATER.defaultBlockState();
+            var missing = TARGET.east();
+            var stocked = TARGET.west();
+            f.schematic.states.put(TARGET, first.setValue(BlockStateProperties.DELAY, delay));
+            f.schematic.states.put(missing, Blocks.DIRT.defaultBlockState());
+            f.schematic.states.put(stocked, Blocks.STONE.defaultBlockState());
+            f.level.blocks.put(TARGET, first);
+            f.level.blocks.put(missing.below(), Blocks.STONE.defaultBlockState());
+            f.level.blocks.put(stocked.below(), Blocks.STONE.defaultBlockState());
+            f.client.player.getInventory().setItem(0, ItemStack.EMPTY);
+            f.bindSchematic();
+            f.move(2.5D);
+            f.tick(10L);
+            Configs.Placement.QUICK_SHULKER.setBooleanValue(true);
+
+            assertEquals(PrintPlacementResult.TaskEvent.SUCCESS, f.attempt(TARGET).taskEvent());
+            var missingResult = f.attempt(missing);
+            assertEquals(delay == 2 ? PrintPlacementResult.TaskEvent.MATERIAL_UNAVAILABLE
+                    : PrintPlacementResult.TaskEvent.WITHDRAWAL_DEFERRED, missingResult.taskEvent());
+            assertFalse(missingResult.skipIteration());
+            assertEquals(delay == 2 ? 1 : 0, f.materialRequests);
+
+            f.client.player.getInventory().setItem(0, new ItemStack(Items.STONE, 4));
+            assertEquals(PrintPlacementResult.TaskEvent.SUCCESS, f.attempt(stocked).taskEvent());
+            assertEquals(2, f.dispatch.hits.size());
+
+            f.tick(11L);
+            f.executor.beginIteration();
+            assertEquals(PrintPlacementResult.TaskEvent.MATERIAL_UNAVAILABLE, f.attempt(missing).taskEvent(),
+                    "The next iteration can retrieve materials even if the device receipt has not arrived");
+            assertEquals(delay == 2 ? 2 : 1, f.materialRequests);
+        }
+    }
+
+    @Test void aQueuedRepeaterClickIsCancelledIfThePlayerAlreadyChangedItsDelay() throws Exception {
+        try (var f = new ClickFixture(Blocks.AIR.defaultBlockState())) {
+            var first = Blocks.REPEATER.defaultBlockState();
+            var goal = first.setValue(BlockStateProperties.DELAY, 3);
+            f.schematic.states.put(TARGET, goal);
+            f.level.blocks.put(TARGET, first);
+            f.client.player.getInventory().setItem(0, ItemStack.EMPTY);
+            f.bindSchematic();
+            f.move(2.5D);
+            f.beforeSend = () -> f.level.blocks.put(TARGET, goal);
+
+            f.attempt();
+
+            assertTrue(f.dispatch.hits.isEmpty());
+            assertFalse(f.runtime.hudStats().isPrintPlacementPending(TARGET));
+        }
+    }
+
+    @ParameterizedTest @ValueSource(booleans = {false, true})
+    void queuedWireDotAdjustmentChecksShapeBeforeSending(boolean alreadyDot) throws Exception {
+        try (var f = new ClickFixture(Blocks.AIR.defaultBlockState())) {
+            var dot = Blocks.REDSTONE_WIRE.defaultBlockState();
+            var cross = dot.setValue(BlockStateProperties.NORTH_REDSTONE, RedstoneSide.SIDE)
+                    .setValue(BlockStateProperties.EAST_REDSTONE, RedstoneSide.SIDE)
+                    .setValue(BlockStateProperties.SOUTH_REDSTONE, RedstoneSide.SIDE)
+                    .setValue(BlockStateProperties.WEST_REDSTONE, RedstoneSide.SIDE);
+            f.schematic.states.put(TARGET, dot);
+            f.level.blocks.put(TARGET, cross);
+            f.client.player.getInventory().setItem(0, ItemStack.EMPTY);
+            f.bindSchematic();
+            f.move(2.5D);
+            f.beforeSend = () -> f.level.blocks.put(TARGET,
+                    alreadyDot ? dot : cross.setValue(BlockStateProperties.POWER, 9));
+
+            f.attempt();
+
+            assertEquals(alreadyDot ? 0 : 1, f.dispatch.hits.size());
+            assertEquals(!alreadyDot, f.runtime.hudStats().isPrintPlacementPending(TARGET));
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"feather", "onlyBlocks", "renamedFeather", "sneaking", "changedHand",
+            "connected", "neighborChanged"})
+    void wireDotNeedsAnIsolatedWireAndASafeHand(String scenario) throws Exception {
+        try (var f = new ClickFixture(Blocks.AIR.defaultBlockState())) {
+            var dot = Blocks.REDSTONE_WIRE.defaultBlockState();
+            var cross = dot.setValue(BlockStateProperties.NORTH_REDSTONE, RedstoneSide.SIDE)
+                    .setValue(BlockStateProperties.EAST_REDSTONE, RedstoneSide.SIDE)
+                    .setValue(BlockStateProperties.SOUTH_REDSTONE, RedstoneSide.SIDE)
+                    .setValue(BlockStateProperties.WEST_REDSTONE, RedstoneSide.SIDE);
+            f.schematic.states.put(TARGET, dot);
+            f.level.blocks.put(TARGET, cross);
+            f.bindSchematic();
+            f.move(2.5D);
+
+            var inventory = f.client.player.getInventory();
+            if (scenario.equals("connected") || scenario.equals("neighborChanged")) {
+                inventory.setItem(0, ItemStack.EMPTY);
+                Runnable connect = () -> {
+                    for (Direction side : Direction.Plane.HORIZONTAL) f.level.blocks.put(TARGET.relative(side), cross);
+                };
+                if (scenario.equals("connected")) connect.run();
+                else f.beforeSend = connect;
+            } else {
+                for (int slot = 0; slot < 36; slot++) inventory.setItem(slot, new ItemStack(Items.STONE, 64));
+                inventory.setItem(net.minecraft.world.entity.player.Inventory.SLOT_OFFHAND, new ItemStack(Items.STONE));
+                if (!scenario.equals("onlyBlocks")) {
+                    var held = new ItemStack(Items.FEATHER);
+                    if (scenario.equals("renamedFeather")) held.set(net.minecraft.core.component.DataComponents.CUSTOM_NAME,
+                            net.minecraft.network.chat.Component.literal("custom"));
+                    inventory.setItem(0, held);
+                }
+                if (scenario.equals("sneaking")) f.client.player.setShiftKeyDown(true);
+                if (scenario.equals("changedHand")) f.beforeSend = () -> inventory.setItem(0, new ItemStack(Items.STONE));
+            }
+
+            var context = new SchematicBlockContext(f.client, f.level, f.schematic, TARGET);
+            var action = new Guides().buildAction(context);
+            if (action.isPresent()) f.executor.execute(context, action.get(), null);
+            assertEquals(!scenario.equals("connected"), action.isPresent());
+            assertEquals(scenario.equals("feather") ? 1 : 0, f.dispatch.hits.size());
+        }
+    }
+
+    @ParameterizedTest @ValueSource(strings = {"isolated", "powered", "naturallyConnected", "becameCross"})
+    void isolatedWireCanAlsoBeRestoredToACross(String scenario) throws Exception {
+        try (var f = new ClickFixture(Blocks.AIR.defaultBlockState())) {
+            var dot = Blocks.REDSTONE_WIRE.defaultBlockState();
+            var cross = dot.setValue(BlockStateProperties.NORTH_REDSTONE, RedstoneSide.SIDE)
+                    .setValue(BlockStateProperties.EAST_REDSTONE, RedstoneSide.SIDE)
+                    .setValue(BlockStateProperties.SOUTH_REDSTONE, RedstoneSide.SIDE)
+                    .setValue(BlockStateProperties.WEST_REDSTONE, RedstoneSide.SIDE);
+            f.schematic.states.put(TARGET, cross);
+            f.level.blocks.put(TARGET, scenario.equals("powered") ? dot.setValue(BlockStateProperties.POWER, 7) : dot);
+            if (scenario.equals("naturallyConnected")) {
+                for (Direction side : Direction.Plane.HORIZONTAL) f.level.blocks.put(TARGET.relative(side), cross);
+            }
+            if (scenario.equals("becameCross")) f.beforeSend = () -> f.level.blocks.put(TARGET, cross);
+            f.client.player.getInventory().setItem(0, ItemStack.EMPTY);
+            f.bindSchematic();
+            f.move(2.5D);
+
+            var context = new SchematicBlockContext(f.client, f.level, f.schematic, TARGET);
+            var action = new Guides().buildAction(context);
+            if (action.isPresent()) f.executor.execute(context, action.get(), null);
+            assertEquals(!scenario.equals("naturallyConnected"), action.isPresent());
+            assertEquals(scenario.equals("isolated") || scenario.equals("powered") ? 1 : 0, f.dispatch.hits.size());
         }
     }
 
@@ -130,9 +378,16 @@ class PrintInteractiveSupportRegressionTest {
         final ClickGameMode dispatch;
         final WaterSupportRegressionTest.Schematic schematic;
         final PrintPlacementExecutor executor;
+        final java.lang.reflect.Field schematicField = SchematicWorldHandler.class.getDeclaredField("world");
+        final Object oldSchematic;
+        Runnable beforeSend = () -> {};
+        BooleanSupplier validity;
+        int materialRequests;
 
         @SuppressWarnings("unchecked")
         ClickFixture(BlockState button) throws Exception {
+            schematicField.setAccessible(true);
+            oldSchematic = schematicField.get(SchematicWorldHandler.INSTANCE);
             Configs.Print.PLACE_IN_AIR.setBooleanValue(false);
             Configs.Print.PRINT_SORT_SIDES.setBooleanValue(true);
             Configs.Print.PRINT_FORCED_SNEAK.setBooleanValue(false);
@@ -174,15 +429,30 @@ class PrintInteractiveSupportRegressionTest {
                         case "queueClick" -> manager.queueClick((BlockPos) args[0], (Direction) args[1], (Vec3) args[2],
                                 (boolean) args[3], (int) args[4], (Item[]) args[5], ActionManager.ActionSource.PRINT);
                         case "setExpectedStackPredicate" -> manager.setExpectedStackPredicate((Predicate<ItemStack>) args[0]);
+                        case "usePassiveItemForAdjustment" -> manager.usePassiveItemForAdjustment();
                         case "setLook" -> { manager.setLook((PlayerLook) args[0]); yield null; }
                         case "setNeedWaitModifyLookFromAction" -> { manager.setNeedWaitModifyLookFromAction((boolean) args[0]); yield null; }
-                        case "sendQueue" -> ActionPort.SendResult.valueOf(manager.sendQueue((LocalPlayer) args[0]).name());
+                        case "setQueueValidity" -> { validity = (BooleanSupplier) args[0]; yield true; }
+                        case "sendQueue" -> {
+                            beforeSend.run();
+                            if (validity != null) {
+                                boolean valid = validity.getAsBoolean();
+                                validity = null;
+                                if (!valid) {
+                                    manager.cancelQueue();
+                                    yield ActionPort.SendResult.NO_QUEUED_ACTION;
+                                }
+                            }
+                            yield ActionPort.SendResult.valueOf(manager.sendQueue((LocalPlayer) args[0]).name());
+                        }
                         case "setQueueCompletionListener" -> true;
                         default -> method.getReturnType() == boolean.class ? false : null;
                     });
+            set(runtime, PrinterRuntime.class, "quickShulkerAdapter", new QuickShulkerAdapter(port));
             var requests = new MaterialRequestCoordinator(List.of(new InventoryProvider() {
                 @Override public String id() { return "interactive-support-boundary"; }
                 @Override public MaterialReservation request(MaterialRequest request) {
+                    materialRequests++;
                     return new MaterialReservation(request.token(), MaterialReservation.State.UNAVAILABLE);
                 }
             }));
@@ -191,14 +461,21 @@ class PrintInteractiveSupportRegressionTest {
         }
 
         void move(double z) throws Exception { set(client.player, Entity.class, "position", new Vec3(0.5, 64, z)); }
+        void bindSchematic() throws Exception { schematicField.set(SchematicWorldHandler.INSTANCE, schematic); }
         void execute() {
             assertTrue(ConfigUtils.canInteracted(TARGET), "The ghost is legal with the player's modified reach and reach checking enabled");
             assertTrue(PlayerUtils.isWithinBlockInteractionRange(client.player, BUTTON, 1.0D),
                     "The far button is also in modified reach; this case cannot fail due to vanilla's short range");
-            var context = new SchematicBlockContext(client, level, schematic, TARGET);
-            var action = new Guides().buildAction(context).orElseThrow();
-            executor.execute(context, action, null);
+            attempt();
             assertEquals(1, dispatch.hits.size(), "The stocked ordinary print must reach the actual click boundary");
+        }
+        void attempt() {
+            attempt(TARGET);
+        }
+        PrintPlacementResult attempt(BlockPos pos) {
+            var context = new SchematicBlockContext(client, level, schematic, pos);
+            var action = new Guides().buildAction(context).orElseThrow();
+            return executor.execute(context, action, null);
         }
         void resetCapture() {
             dispatch.hits.clear();
@@ -206,6 +483,7 @@ class PrintInteractiveSupportRegressionTest {
             transport.packets.clear();
         }
         @Override public void close() throws Exception {
+            schematicField.set(SchematicWorldHandler.INSTANCE, oldSchematic);
             Configs.Print.PLACE_IN_AIR.setBooleanValue(oldAir);
             Configs.Print.PRINT_SORT_SIDES.setBooleanValue(oldSort);
             Configs.Print.PRINT_FORCED_SNEAK.setBooleanValue(oldSneak);

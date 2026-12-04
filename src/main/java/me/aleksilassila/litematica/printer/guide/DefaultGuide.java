@@ -47,13 +47,14 @@ public class DefaultGuide extends Guide {
 
         // 1. 附着面方块（按钮、拉杆等 FaceAttachedHorizontalDirectionalBlock）
         if (requiredBlock instanceof FaceAttachedHorizontalDirectionalBlock && facing != null && attachFace != null) {
-            Direction sidePitch = attachFace == AttachFace.CEILING ? Direction.UP
+            Direction support = attachFace == AttachFace.CEILING ? Direction.UP
                     : attachFace == AttachFace.FLOOR ? Direction.DOWN
-                    : facing;
-            Direction clickSide = attachFace == AttachFace.WALL ? facing : facing.getOpposite();
+                    : facing.getOpposite();
+            Direction look = attachFace == AttachFace.WALL ? support : facing;
             return Result.success(action
-                    .setSides(clickSide)
-                    .setLookDirection(clickSide.getOpposite(), sidePitch)
+                    .setSides(support)
+                    .setLookDirection(look, support)
+                    .setRequiresSupport()
                     .setNeedWaitModifyLook());
         }
 

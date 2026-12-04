@@ -99,13 +99,11 @@ final class OrderedStorageController {
 
     boolean tracks(OrderedStorageEntry entry) { return trackedItems.contains(entry); }
 
-    public void onMainHandUse(LocalPlayer player) {
-        if (player == null) {
-            return;
-        }
+    public void onMainHandUse(LocalPlayer player, boolean usedStack) {
+        if (player == null) return;
         long currentTick = currentGameTick();
         this.restoreSession.markActivity(currentTick);
-        OrderedStorageTracking.markMainHandUsed(this.trackedItems, player, currentTick);
+        if (usedStack) OrderedStorageTracking.markMainHandUsed(this.trackedItems, player, currentTick);
     }
 
     void onPrinterInventorySwap(int source, ItemStack previousSource, int hand, ItemStack previousHand) {

@@ -147,7 +147,7 @@ public class Action {
     @SuppressWarnings("SequencedCollectionMethodCanBeUsed")
     public @Nullable Direction getValidSide(ClientLevel world, BlockPos pos, @Nullable LocalPlayer reachFrom) {
         List<Direction> orderedSides = getOrderedSides();
-        if (Configs.Print.PLACE_IN_AIR.getBooleanValue() && !this.requiresSupport) {
+        if (!clicksSupportBlock()) {
             return orderedSides.isEmpty() ? null : orderedSides.get(0);
         }
         if (!this.customSides) {
@@ -219,6 +219,10 @@ public class Action {
         return this.setRequiresSupport(true);
     }
 
+    public boolean clicksSupportBlock() {
+        return this.requiresSupport || !Configs.Print.PLACE_IN_AIR.getBooleanValue();
+    }
+
     public Action setShift(boolean useShift) {
         this.shift = useShift;
         return this;
@@ -261,8 +265,7 @@ public class Action {
             @NotNull LocalPlayer player,
             @Nullable Item[] expectedItems
     ) {
-        BlockPos target = Configs.Print.PLACE_IN_AIR.getBooleanValue() && !this.requiresSupport
-                ? blockPos : blockPos.relative(side);
+        BlockPos target = clicksSupportBlock() ? blockPos.relative(side) : blockPos;
         return actionBroker.queueClick(target, side.getOpposite(), getSides().get(side),
                 useShift, 1, expectedItems, ActionPort.ActionSource.PRINT);
     }

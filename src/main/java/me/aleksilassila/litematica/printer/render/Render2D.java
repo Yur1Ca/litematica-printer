@@ -348,7 +348,7 @@ public class Render2D {
         if (reason.startsWith("handler_precheck")) {
             return hud("scheduler.handler_precheck");
         }
-        if (reason.startsWith("send_queue_wait_modify_look") || reason.startsWith("action_wait_modify_look")) {
+        if (reason.equals("send_queue_wait_modify_look")) {
             return hud("status.waiting_look");
         }
         if (reason.startsWith("lag_check")) {

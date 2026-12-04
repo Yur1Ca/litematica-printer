@@ -13,6 +13,7 @@ import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.BiPredicate;
 import java.util.function.LongSupplier;
 
 public final class HudStatsManager implements RuntimeComponent {
@@ -95,11 +96,59 @@ public final class HudStatsManager implements RuntimeComponent {
     }
 
     public void trackExpectedBlockState(Mode mode, BlockPos pos, BlockState expectedState, @Nullable Object owner) {
+        this.trackExpectedBlockState(mode, pos, expectedState, owner, false);
+    }
+
+    public void trackExpectedBlockState(Mode mode, BlockPos pos, BlockState expectedState,
+                                        @Nullable Object owner, boolean initialPlacement) {
+        this.trackExpectedBlockState(mode, pos, expectedState, owner, initialPlacement, 0);
+    }
+
+    public void trackExpectedBlockState(Mode mode, BlockPos pos, BlockState expectedState,
+                                        @Nullable Object owner, boolean initialPlacement, int sequence) {
         if (mode != Mode.PRINT || pos == null || expectedState == null) {
             return;
         }
         long now = this.tickClock.getAsLong();
-        this.printConfirmationTracker.track(pos, expectedState, now, DEFAULT_CONFIRM_TIMEOUT_TICKS, owner);
+        this.printConfirmationTracker.track(pos, expectedState, now, DEFAULT_CONFIRM_TIMEOUT_TICKS, owner, initialPlacement, sequence);
+    }
+
+    public @Nullable BlockState confirmedDeviceTarget(BlockPos pos) {
+        return this.printConfirmationTracker.confirmedDeviceTarget(pos, this.tickClock.getAsLong());
+    }
+
+    public @Nullable BlockPos findUnscheduledContinuation(BiPredicate<BlockPos, BlockState> eligible) {
+        return this.printConfirmationTracker.findUnscheduledContinuation(eligible);
+    }
+
+    public boolean matchesUnscheduledContinuation(BlockPos pos, BlockState actual) {
+        return this.printConfirmationTracker.matchesUnscheduledContinuation(pos, actual);
+    }
+
+    public void consumeContinuationPriority(BlockPos pos) {
+        this.printConfirmationTracker.consumeContinuationPriority(pos);
+    }
+
+    public void trackDiodeStep(BlockPos pos, BlockState goal, BlockState before, int sequence) {
+        this.printConfirmationTracker.trackDiodeStep(pos, goal, before, this.tickClock.getAsLong(), DEFAULT_CONFIRM_TIMEOUT_TICKS, sequence);
+    }
+
+    public void acknowledgeBlockAction(int sequence) {
+        this.printConfirmationTracker.acknowledge(sequence);
+    }
+
+    public void reconcilePrintPrediction(BlockPos pos, int sequence, BlockState authoritativeState) {
+        if (this.printConfirmationTracker.reconcile(pos, sequence, authoritativeState) == PrintConfirmationTracker.Resolution.MATCHED) {
+            this.stats.get(Mode.PRINT).recordConfirmedUnit(this.tickClock.getAsLong(), 1);
+        }
+    }
+
+    public boolean sentIntermediatePrintStepThisTick() {
+        return this.printConfirmationTracker.sentIntermediateThisTick(this.tickClock.getAsLong());
+    }
+
+    public boolean matchesConfirmedDeviceState(BlockPos pos, BlockState actual) {
+        return this.printConfirmationTracker.matchesConfirmedDeviceState(pos, actual, this.tickClock.getAsLong());
     }
 
     /** A late rejection must not discard another placement at the same coordinate. */
@@ -152,16 +201,6 @@ public final class HudStatsManager implements RuntimeComponent {
         }
         this.lastFallbackFlushTick = now;
         this.flushConfirmedActions(now, FALLBACK_CONFIRM_CHECKS_PER_MODE);
-    }
-
-    public void confirmBlockUpdate(BlockPos pos) {
-        if (pos == null) {
-            return;
-        }
-        if (this.client.level == null) {
-            return;
-        }
-        this.confirmBlockUpdate(pos, this.client.level.getBlockState(pos));
     }
 
     public void confirmBlockUpdate(BlockPos pos, BlockState authoritativeState) {
@@ -223,7 +262,8 @@ public final class HudStatsManager implements RuntimeComponent {
     }
 
     private void flushConfirmedMineClears(Minecraft client, long now, int maxChecks) {
-        for (int checked = 0; checked < maxChecks && !this.pendingMineTargets.isEmpty(); checked++) {
+        int checks = Math.min(maxChecks, this.pendingMineTargets.size());
+        for (int checked = 0; checked < checks; checked++) {
             Iterator<Map.Entry<BlockPos, Long>> iterator = this.pendingMineTargets.entrySet().iterator();
             Map.Entry<BlockPos, Long> entry = iterator.next();
             BlockPos pos = entry.getKey();
@@ -247,7 +287,8 @@ public final class HudStatsManager implements RuntimeComponent {
             Map<BlockPos, PendingStateChange> pendingTargets,
             int maxChecks
     ) {
-        for (int checked = 0; checked < maxChecks && !pendingTargets.isEmpty(); checked++) {
+        int checks = Math.min(maxChecks, pendingTargets.size());
+        for (int checked = 0; checked < checks; checked++) {
             Iterator<Map.Entry<BlockPos, PendingStateChange>> iterator = pendingTargets.entrySet().iterator();
             Map.Entry<BlockPos, PendingStateChange> entry = iterator.next();
             BlockPos pos = entry.getKey();

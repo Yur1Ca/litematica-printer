@@ -3,6 +3,8 @@ package me.aleksilassila.litematica.printer.handler.handlers.print;
 import me.aleksilassila.litematica.printer.I18n;
 import me.aleksilassila.litematica.printer.config.Configs;
 import me.aleksilassila.litematica.printer.core.action.ResourceLease;
+import me.aleksilassila.litematica.printer.enums.BlockMatchResult;
+import me.aleksilassila.litematica.printer.guide.guides.RedstoneWireGuide;
 import me.aleksilassila.litematica.printer.handler.HudStatsManager;
 import me.aleksilassila.litematica.printer.handler.HudStatus;
 import me.aleksilassila.litematica.printer.handler.handlers.PrintHandler;
@@ -32,12 +34,16 @@ import me.aleksilassila.litematica.printer.integration.voidwarehouse.VoidWarehou
 import me.aleksilassila.litematica.printer.integration.voidwarehouse.VoidWarehousePlacementPolicy;
 import me.aleksilassila.litematica.printer.feature.print.PrintPlanner;
 import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.FallingBlock;
 import net.minecraft.world.level.block.SignBlock;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.phys.shapes.CollisionContext;
 import org.jetbrains.annotations.Nullable;
@@ -67,6 +73,7 @@ public final class PrintPlacementExecutor {
     private final Reference2LongLinkedOpenHashMap<Item> protectedUntil = new Reference2LongLinkedOpenHashMap<>();
     private static final int PLAYER_STORAGE_SLOTS = 36;
     private static final Item[] EMPTY_HAND_ITEMS = {Items.AIR};
+    private static final Consumer<Item[]> SKIP_MATERIAL_REQUEST = items -> {};
     private static final long RESERVE_NOTICE_COOLDOWN_TICKS = 100L;
     private long lastReserveNoticeTick = Long.MIN_VALUE;
 
@@ -95,6 +102,11 @@ public final class PrintPlacementExecutor {
     }
 
     public PrintPlacementResult execute(SchematicBlockContext context, Action action, @Nullable PrintTaskAction taskAction) {
+        return this.execute(context, action, taskAction, null);
+    }
+
+    public PrintPlacementResult execute(SchematicBlockContext context, Action action, @Nullable PrintTaskAction taskAction,
+                                        @Nullable Runnable afterInventoryRecovery) {
         BlockPos blockPos = context.blockPos;
         if (Configs.Placement.FALLING_CHECK.getBooleanValue() && context.requiredState.getBlock() instanceof FallingBlock) {
             BlockPos downPos = blockPos.below();
@@ -110,10 +122,10 @@ public final class PrintPlacementExecutor {
 
         boolean checkIceSupportReach = taskAction instanceof WaterPrintTask.IcePlacement
                 && Configs.Core.CHECK_PLAYER_INTERACTION_RANGE.getBooleanValue();
-        Direction side = checkIceSupportReach
+        Direction preferredSide = checkIceSupportReach
                 ? action.getValidSide(context.level, blockPos, context.client.player)
                 : action.getValidSide(context.level, blockPos);
-        if (side == null) {
+        if (preferredSide == null) {
             this.hudStats.recordDeferred(HudStatsManager.Mode.PRINT, HudStatus.NO_VALID_FACE);
             // A missing neighbour blocks only this position. Other targets can still place this tick.
             return PrintPlacementResult.failure(false, false);
@@ -121,6 +133,16 @@ public final class PrintPlacementExecutor {
 
         Item[] requiredItems = normalizeRequiredItems(action.getRequiredItems(context.requiredState.getBlock()));
         Predicate<ItemStack> requiredStackPredicate = action.getRequiredStackPredicate();
+        boolean deviceClick = taskAction == null && action.getClass() == ClickAction.class;
+        boolean diodeAdjustment = deviceClick && requiredItems == EMPTY_HAND_ITEMS
+                && (context.requiredState.is(Blocks.REPEATER) || context.requiredState.is(Blocks.COMPARATOR))
+                && context.currentState.is(context.requiredState.getBlock())
+                && context.requiredState.getValue(BlockStateProperties.HORIZONTAL_FACING)
+                    == context.currentState.getValue(BlockStateProperties.HORIZONTAL_FACING)
+                && !BlockMatchResult.matchesPlacement(context.requiredState, context.currentState);
+        boolean wireAdjustment = deviceClick && context.requiredState.is(Blocks.REDSTONE_WIRE)
+                && context.currentState.is(Blocks.REDSTONE_WIRE);
+        boolean emptyHandAdjustment = diodeAdjustment || wireAdjustment && requiredItems.length == 1 && requiredItems[0] == Items.AIR;
         Vec3 hitModifier = this.litematica.usePrecisionPlacement(blockPos, context.requiredState);
         boolean warehouseConfigured = Configs.Special.VOID_WAREHOUSE_DIRECT_PLACE.getBooleanValue();
         boolean warehouseEligible = warehouseConfigured && VoidWarehousePlacementPolicy.supports(action, requiredItems, hitModifier);
@@ -137,6 +159,13 @@ public final class PrintPlacementExecutor {
         VoidWarehousePlacementPolicy.Route warehouseRoute = warehouseSupported
                 ? VoidWarehousePlacementNetwork.route(requiredItems, blockPos, rejectedIceNonce)
                 : VoidWarehousePlacementPolicy.Route.INVENTORY;
+        if (warehouseRoute != VoidWarehousePlacementPolicy.Route.DIRECT && this.inventorySwitchGuard != null
+                && this.inventorySwitchGuard.printInventory().isConflicted()) {
+            this.inventorySwitchGuard.printInventory().requestRecovery(this.actionBroker,
+                    emptyHandAdjustment ? afterInventoryRecovery : null);
+            this.hudStats.recordDeferred(HudStatsManager.Mode.PRINT, HudStatus.WAITING_ITEM_SYNC);
+            return PrintPlacementResult.deferred(true);
+        }
         Item boxedFallback = null;
         if (warehouseRoute == VoidWarehousePlacementPolicy.Route.MATERIAL_UNAVAILABLE) {
             if (!VoidWarehousePlacementNetwork.canUseInventoryFallback(blockPos)) {
@@ -165,6 +194,16 @@ public final class PrintPlacementExecutor {
             return PrintPlacementResult.deferred(false);
         }
         boolean warehousePlace = warehouseRoute == VoidWarehousePlacementPolicy.Route.DIRECT;
+        var player = context.client.player;
+        boolean checkSupportReach = !warehousePlace && taskAction == null && action.getClass() == Action.class
+                && Configs.Core.CHECK_PLAYER_INTERACTION_RANGE.getBooleanValue() && action.clicksSupportBlock();
+        Direction side = checkSupportReach && !player.isWithinBlockInteractionRange(blockPos.relative(preferredSide), 1.0)
+                ? action.getValidSide(context.level, blockPos, player) : preferredSide;
+        if (side == null) {
+            // The placement position is in range, but the server checks the block that is clicked.
+            this.hudStats.recordDeferred(HudStatsManager.Mode.PRINT, HudStatus.NO_VALID_FACE);
+            return PrintPlacementResult.deferred(false);
+        }
         if (!warehousePlace && taskAction == null && action.getClass() == Action.class && context.currentState.isAir()
                 && requiredItems.length == 1 && requiredItems[0] == PrintPlanner.batchMaterial(context.requiredState, true)
                 && !context.level.isUnobstructed(context.requiredState, blockPos,
@@ -189,7 +228,12 @@ public final class PrintPlacementExecutor {
             // parking it until an unrelated inventory gain or manual item change.
             return PrintPlacementResult.deferred(false);
         }
+        // Finish this dispatch tick without putting a new box transaction in front of the next device step.
+        boolean deferWithdrawal = !warehousePlace && taskAction == null && requiredStackPredicate == null
+                && this.hudStats.sentIntermediatePrintStepThisTick() && Configs.Placement.QUICK_SHULKER.getBooleanValue()
+                && !this.materialRequests.isBusy();
         if (boxedFallback != null) {
+            if (deferWithdrawal) return PrintPlacementResult.withdrawalDeferred();
             if (this.inventorySwitchGuard.isWaiting()) {
                 this.hudStats.recordDeferred(HudStatsManager.Mode.PRINT, HudStatus.WAITING_ITEM_SYNC);
                 return PrintPlacementResult.deferred(this.materialRequests.blocksPrinterWhilePending());
@@ -210,11 +254,13 @@ public final class PrintPlacementExecutor {
         if (warehousePlace) {
             itemReady = true;
         } else if (requiredStackPredicate == null) {
+            // Diodes keep their construction order but can use the same ordered SWAP and USE as a basic block.
+            boolean useSwappedHand = taskAction == null && action.getClass() == Action.class && context.currentState.isAir()
+                    && requiredItems.length == 1 && (requiredItems[0] == PrintPlanner.batchMaterial(context.requiredState, true)
+                    || (context.requiredState.is(Blocks.REPEATER) || context.requiredState.is(Blocks.COMPARATOR))
+                            && requiredItems[0] == context.requiredState.getBlock().asItem());
             itemReady = MaterialSelector.switchToItems(context.client.player, requiredItems, reserveItems ? reserveCount : -1,
-                    MaterialRequest.Source.PRINT, this.onMissingItems,
-                    taskAction == null && action.getClass() == Action.class && context.currentState.isAir()
-                            && requiredItems.length == 1 && requiredItems[0] == PrintPlanner.batchMaterial(context.requiredState, true)
-                            && Configs.Placement.PLACE_BLOCKS_PER_TICK.getIntegerValue() == 0);
+                    MaterialRequest.Source.PRINT, deferWithdrawal ? SKIP_MATERIAL_REQUEST : this.onMissingItems, useSwappedHand);
         } else {
             itemReady = reserveItems
                     ? InventoryUtils.switchToMatchingStackWithReserve(
@@ -229,7 +275,10 @@ public final class PrintPlacementExecutor {
                             action.getRequiredCreativeStack()
                     );
         }
-        if (!itemReady) {
+        boolean passiveItemAdjustment = !itemReady && emptyHandAdjustment && requiredStackPredicate == null
+                && !player.isSecondaryUseActive() && !this.inventorySwitchGuard.isWaiting()
+                && selectPassiveItem(player);
+        if (!itemReady && !passiveItemAdjustment) {
             if (this.inventorySwitchGuard.isWaiting()) {
                 this.hudStats.recordDeferred(HudStatsManager.Mode.PRINT, HudStatus.WAITING_ITEM_SYNC);
                 // A local switch fences other swaps. An active inventory provider can also own the whole printer.
@@ -239,6 +288,7 @@ public final class PrintPlacementExecutor {
                 }
                 return PrintPlacementResult.deferred(stop);
             }
+            if (deferWithdrawal) return PrintPlacementResult.withdrawalDeferred();
             boolean retrievalPending = this.actionBroker.isResourceHeld(ResourceLease.INVENTORY);
             ItemStack reserveBlockedStack = reserveItems
                     ? InventoryUtils.findReserveBlockedStack(
@@ -291,7 +341,7 @@ public final class PrintPlacementExecutor {
             return PrintPlacementResult.materialUnavailable(false);
         }
         this.missingMaterials.resolve(requiredItems, requiredStackPredicate);
-        if (!warehousePlace && (!InventoryUtils.isHoldingAnyItem(context.client.player, requiredItems)
+        if (!warehousePlace && !passiveItemAdjustment && (!InventoryUtils.isHoldingAnyItem(context.client.player, requiredItems)
                 || requiredStackPredicate != null
                 && !requiredStackPredicate.test(context.client.player.getMainHandItem()))) {
             this.hudStats.recordDeferred(HudStatsManager.Mode.PRINT, HudStatus.WAITING_ITEM_SYNC);
@@ -302,6 +352,22 @@ public final class PrintPlacementExecutor {
         if (!action.queueAction(this.actionBroker, blockPos, side, useShift, context.client.player, requiredItems)) {
             this.hudStats.recordDeferred(HudStatsManager.Mode.PRINT, HudStatus.ACTION_QUEUE_BUSY);
             return PrintPlacementResult.cancelled(true);
+        }
+        if ((diodeAdjustment || wireAdjustment) && !this.actionBroker.setQueueValidity(() ->
+                context.client.level == context.level && context.client.player == player
+                && this.litematica.schematicWorld() == context.schematic
+                && context.schematic.getBlockState(blockPos) == context.requiredState
+                && ConfigUtils.canInteracted(blockPos)
+                && !this.hudStats.isPrintPlacementPending(blockPos)
+                && (wireAdjustment
+                    ? RedstoneWireGuide.canToggleIsolatedWire(context, context.level.getBlockState(blockPos))
+                    : BlockMatchResult.matchesPlacementConfirmation(context.currentState, context.level.getBlockState(blockPos))))) {
+            this.actionBroker.cancelQueue();
+            return PrintPlacementResult.cancelled(false);
+        }
+        if (passiveItemAdjustment && !this.actionBroker.usePassiveItemForAdjustment()) {
+            this.actionBroker.cancelQueue();
+            return PrintPlacementResult.cancelled(false);
         }
         if (taskAction instanceof WaterPrintTask.IcePlacement ice
                 && !this.actionBroker.setQueueValidity(() ->
@@ -328,7 +394,13 @@ public final class PrintPlacementExecutor {
                 return PrintPlacementResult.cancelled(false);
             }
         }
-        if (hitModifier != null) {
+        int[] diodeSequence = !warehousePlace && (diodeAdjustment || taskAction == null && !(action instanceof ClickAction)
+                && (context.requiredState.is(Blocks.REPEATER) || context.requiredState.is(Blocks.COMPARATOR)))
+                ? new int[1] : null;
+        if (diodeSequence != null) {
+            this.actionBroker.onQueuedUseItemOnSent(sequence -> diodeSequence[0] = sequence);
+        }
+        if (hitModifier != null && !passiveItemAdjustment) {
             this.actionBroker.useProtocolHitModifier(hitModifier);
         }
         if (action.requiresExactLook()) {
@@ -343,7 +415,7 @@ public final class PrintPlacementExecutor {
                 ? action.getCooldownTicksOverride()
                 : ConfigUtils.getPlaceCooldown();
         AtomicBoolean deferred = new AtomicBoolean(false);
-        Item inventoryMaterial = warehousePlace ? null : context.client.player.getMainHandItem().getItem();
+        Item inventoryMaterial = warehousePlace ? null : passiveItemAdjustment ? Items.AIR : player.getMainHandItem().getItem();
         boolean signPlacement = context.requiredState.getBlock() instanceof SignBlock;
         if (signPlacement) {
             this.actionBroker.armPrintSignEdit(blockPos);
@@ -353,7 +425,8 @@ public final class PrintPlacementExecutor {
                 return;
             }
             if (sendResult.isSent()) {
-                this.recordPlacementSent(context, action, taskAction, inventoryMaterial);
+                this.recordPlacementSent(context, action, taskAction, inventoryMaterial, diodeAdjustment,
+                        diodeSequence == null ? 0 : diodeSequence[0]);
                 if (cooldownTicks > 0) {
                     this.cooldownUtils.setCooldown(
                             context.level,
@@ -404,7 +477,8 @@ public final class PrintPlacementExecutor {
             return PrintPlacementResult.cancelled(true);
         }
 
-        this.recordPlacementSent(context, action, taskAction, inventoryMaterial);
+        this.recordPlacementSent(context, action, taskAction, inventoryMaterial, diodeAdjustment,
+                diodeSequence == null ? 0 : diodeSequence[0]);
 
         return new PrintPlacementResult(
                 consumedEffectiveExecution,
@@ -444,6 +518,7 @@ public final class PrintPlacementExecutor {
     }
 
     private void requestMissingItems(Item[] items) {
+        if (items.length == 1 && items[0] == Items.AIR) return;
         // This callback runs only after checking the current hand, loose stock and reserve.
         // Another position in this synchronous scan sees the same external stock until the next pass.
         var requirement = Arrays.asList(items);
@@ -452,6 +527,18 @@ public final class PrintPlacementExecutor {
         if (this.materialRequests.requestMissingPrint(requirement, false, reservePlayer).state() == MaterialReservation.State.UNAVAILABLE) {
             this.unavailableThisPass.add(List.copyOf(requirement));
         }
+    }
+
+    private static boolean selectPassiveItem(LocalPlayer player) {
+        if (InventoryUtils.isPassiveInteractionItem(player.getMainHandItem())) return true;
+        var inventory = player.getInventory();
+        for (int slot = 0; Inventory.isHotbarSlot(slot); slot++) {
+            if (InventoryUtils.isPassiveInteractionItem(inventory.getItem(slot))) {
+                InventoryUtils.setHotbarSlot(slot, inventory);
+                return true;
+            }
+        }
+        return false;
     }
 
     public boolean recentlyUsed(Item item, long now) {
@@ -466,7 +553,9 @@ public final class PrintPlacementExecutor {
             SchematicBlockContext context,
             Action action,
             @Nullable PrintTaskAction taskAction,
-            @Nullable Item inventoryMaterial
+            @Nullable Item inventoryMaterial,
+            boolean diodeAdjustment,
+            int sequence
     ) {
         boolean warehousePlace = inventoryMaterial == null;
         if (!warehousePlace && inventoryMaterial != Items.AIR && Configs.Placement.QUICK_SHULKER.getBooleanValue()) {
@@ -482,13 +571,17 @@ public final class PrintPlacementExecutor {
         if (context.requiredState.getBlock() instanceof SignBlock) {
             this.actionBroker.confirmPrintSignEditSent(context.blockPos);
         }
-        this.hudStats.trackExpectedBlockState(
+        if (diodeAdjustment) {
+            this.hudStats.trackDiodeStep(context.blockPos, context.requiredState, context.currentState, sequence);
+        } else this.hudStats.trackExpectedBlockState(
                 HudStatsManager.Mode.PRINT,
                 context.blockPos,
                 taskAction == null
                         ? context.requiredState
                         : taskAction.expectedBlockState(context, action),
-                taskAction
+                taskAction,
+                taskAction == null && !(action instanceof ClickAction) && !context.currentState.is(context.requiredState.getBlock()),
+                sequence
         );
         if (warehousePlace && taskAction instanceof WaterPrintTask.IcePlacement ice) {
             ice.awaitWarehouseResult(VoidWarehousePlacementNetwork.onIceRequestRejected(context.blockPos, nonce -> {

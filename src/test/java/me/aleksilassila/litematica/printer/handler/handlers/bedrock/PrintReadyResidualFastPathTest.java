@@ -4,9 +4,11 @@ package me.aleksilassila.litematica.printer.handler.handlers.bedrock;
 import fi.dy.masa.litematica.world.SchematicWorldHandler;
 import fi.dy.masa.litematica.world.WorldSchematic;
 import fi.dy.masa.litematica.world.ChunkSchematic;
+import io.netty.channel.embedded.EmbeddedChannel;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
+import java.util.EnumSet;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -16,9 +18,15 @@ import java.util.function.LongSupplier;
 import java.util.function.Predicate;
 import me.aleksilassila.litematica.printer.Reference;
 import me.aleksilassila.litematica.printer.config.Configs;
+import me.aleksilassila.litematica.printer.core.action.ResourceLease;
 import me.aleksilassila.litematica.printer.core.diagnostics.RuntimeTiming;
 import me.aleksilassila.litematica.printer.core.runtime.FeatureLifecycle;
 import me.aleksilassila.litematica.printer.core.runtime.RuntimeEpoch;
+import me.aleksilassila.litematica.printer.core.runtime.RuntimeEvent;
+import me.aleksilassila.litematica.printer.enums.PrintModeType;
+import me.aleksilassila.litematica.printer.enums.WorkingModeType;
+import me.aleksilassila.litematica.printer.handler.HudStatsManager;
+import me.aleksilassila.litematica.printer.handler.HudStatus;
 import me.aleksilassila.litematica.printer.handler.InventoryAvailabilityTracker;
 import me.aleksilassila.litematica.printer.handler.TickContext;
 import me.aleksilassila.litematica.printer.handler.handlers.PrintHandler;
@@ -30,6 +38,7 @@ import me.aleksilassila.litematica.printer.integration.inventory.MaterialRequest
 import me.aleksilassila.litematica.printer.integration.inventory.MaterialRequestCoordinator;
 import me.aleksilassila.litematica.printer.integration.inventory.MaterialReservation;
 import me.aleksilassila.litematica.printer.integration.litematica.LitematicaAdapter;
+import me.aleksilassila.litematica.printer.integration.quickshulker.InventoryRecoveryFence;
 import me.aleksilassila.litematica.printer.printer.ActionManager;
 import me.aleksilassila.litematica.printer.printer.MissingMaterialTracker;
 import me.aleksilassila.litematica.printer.printer.PrinterBox;
@@ -48,6 +57,7 @@ import net.minecraft.core.Holder;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.tags.TagKey;
+import net.minecraft.network.Connection;
 import net.minecraft.network.protocol.game.ServerboundUseItemOnPacket;
 import net.minecraft.network.protocol.game.ServerboundPlayerActionPacket;
 import net.minecraft.world.attribute.EnvironmentAttributeSystem;
@@ -61,8 +71,11 @@ import net.minecraft.world.item.Items;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.ComparatorBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+import net.minecraft.world.level.block.state.properties.RedstoneSide;
+import net.minecraft.world.level.block.state.properties.ComparatorMode;
 import net.minecraft.world.level.block.state.properties.DoubleBlockHalf;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
@@ -81,6 +94,300 @@ class PrintReadyResidualFastPathTest {
             new BlockPos(3, 0, 0), new BlockPos(6, 0, 0));
 
     @BeforeAll static void bootstrap() { BedrockPlacementRegressionTest.bootstrap(); }
+
+    @ParameterizedTest @ValueSource(booleans = {false, true})
+    void confirmedDiodeCanBeAdjustedBeforeItsPlacementCooldown(boolean comparator) throws Exception {
+        var pos = BlockPos.ZERO;
+        int previousCooldown = Configs.Placement.PLACE_COOLDOWN.getIntegerValue();
+        try (var f = new FastPathFixture(0, new PrinterBox(pos, pos))) {
+            Configs.Placement.PLACE_COOLDOWN.setIntegerValue(8);
+            var placed = (comparator ? Blocks.COMPARATOR : Blocks.REPEATER).defaultBlockState();
+            var required = comparator
+                    ? placed.setValue(ComparatorBlock.MODE, ComparatorMode.SUBTRACT)
+                    : placed.setValue(BlockStateProperties.DELAY, 2);
+            @SuppressWarnings("unchecked")
+            var chunks = (Map<Long, ChunkSchematic>) field(f.scanFixture, f.scanFixture.getClass(), "chunks");
+            chunks.get(0L).getSections()[4].setBlockState(0, 0, 0, required);
+            @SuppressWarnings("unchecked")
+            var blocks = (Map<BlockPos, BlockState>) field(f.client.level, f.client.level.getClass(), "world");
+            blocks.put(pos.below(), Blocks.STONE.defaultBlockState());
+            f.client.player.getInventory().setItem(0, new ItemStack(placed.getBlock().asItem(), 1));
+            f.targets.invalidateCandidates();
+            f.targets.deferUntil(pos, 0L);
+            f.scanTick.invoke(f.scanFixture, 10L);
+            f.tick(10L);
+            f.handler.prepareIteration();
+            f.handler.runIteration(f.scope);
+            assertEquals(1, f.dispatch.hits.size(), "The initial device placement must be sent by the real handler");
+            var hud = f.runtime.hudStats();
+            assertTrue(hud.isPrintPlacementPending(pos));
+            blocks.put(pos, placed);
+            assertTrue(f.handler.isBlockPosOnCooldown(pos), "Client prediction alone cannot begin the adjustment");
+            hud.confirmBlockUpdate(pos, placed);
+            assertTrue(hud.isPrintPlacementPending(pos), "An uncorrelated block update cannot settle the pending USE");
+            hud.reconcilePrintPrediction(pos, f.dispatch.hits.size(), placed);
+            hud.acknowledgeBlockAction(f.dispatch.hits.size());
+            assertFalse(f.handler.isBlockPosOnCooldown(pos), "An authoritative placed diode can immediately be adjusted");
+            assertEquals(8, f.runtime.cooldownUtils().getRemainingCooldown(f.client.level, "print", pos));
+
+            // Live state can invalidate the exemption even before another confirmation reaches the tracker.
+            blocks.put(pos, Blocks.AIR.defaultBlockState());
+            assertTrue(f.handler.isBlockPosOnCooldown(pos));
+            blocks.put(pos, placed.setValue(BlockStateProperties.HORIZONTAL_FACING,
+                    placed.getValue(BlockStateProperties.HORIZONTAL_FACING).getOpposite()));
+            assertTrue(f.handler.isBlockPosOnCooldown(pos));
+            blocks.put(pos, placed);
+            hud.confirmBlockUpdate(pos, placed);
+
+            // Simulate the consumed placement item and the packet router's wake for the actual adjustment.
+            f.client.player.getInventory().setItem(0, ItemStack.EMPTY);
+            f.runtime.scanEngine().invalidate(pos);
+            f.targets.wake(pos);
+            f.scanTick.invoke(f.scanFixture, 11L);
+            f.tick(11L);
+            f.handler.prepareIteration();
+            f.handler.runIteration(f.scope);
+            assertEquals(2, f.dispatch.hits.size());
+            assertEquals(pos, f.dispatch.hits.getLast().getBlockPos());
+            assertTrue(hud.isPrintPlacementPending(pos));
+            assertTrue(f.handler.isBlockPosOnCooldown(pos), "The adjustment has its own normal cooldown");
+            var poweredBeforeAdjustment = placed.setValue(BlockStateProperties.POWERED, true);
+            blocks.put(pos, poweredBeforeAdjustment);
+            hud.confirmBlockUpdate(pos, poweredBeforeAdjustment);
+            assertTrue(f.handler.isBlockPosOnCooldown(pos), "A power change cannot authorize a new adjustment");
+            f.runtime.scanEngine().invalidate(pos);
+            f.targets.wake(pos);
+            for (int i = 0; i < 9; i++) f.runtime.cooldownUtils().tick();
+            assertEquals(0, f.runtime.cooldownUtils().getRemainingCooldown(f.client.level, "print", pos));
+            f.scanTick.invoke(f.scanFixture, 24L);
+            f.tick(24L);
+            hud.tick();
+            f.handler.prepareIteration();
+            f.handler.runIteration(f.scope);
+            assertEquals(2, f.dispatch.hits.size(), "The printer must not click again while the first adjustment is pending");
+            assertTrue(hud.isPrintPlacementPending(pos));
+
+            var poweredAfterAdjustment = required.setValue(BlockStateProperties.POWERED, true);
+            blocks.put(pos, poweredAfterAdjustment);
+            hud.confirmBlockUpdate(pos, poweredAfterAdjustment);
+            hud.reconcilePrintPrediction(pos, f.dispatch.hits.size(), poweredAfterAdjustment);
+            hud.acknowledgeBlockAction(f.dispatch.hits.size());
+            assertFalse(hud.isPrintPlacementPending(pos), "The actual mode or delay update completes the adjustment");
+        } finally {
+            Configs.Placement.PLACE_COOLDOWN.setIntegerValue(previousCooldown);
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"unconfirmed", "confirmed", "prepared", "inventoryRecovery", "handLease",
+            "reentered", "comparatorReentered"})
+    void aConfirmedRepeaterContinuationRunsBeforeAddingANewWithdrawal(String scenario) throws Exception {
+        BlockPos missing = BlockPos.ZERO;
+        BlockPos diode = new BlockPos(3, 0, 0);
+        try (var f = new FastPathFixture(0, new PrinterBox(missing, diode))) {
+            boolean comparator = scenario.equals("comparatorReentered");
+            var placed = (comparator ? Blocks.COMPARATOR : Blocks.REPEATER).defaultBlockState();
+            var goal = comparator ? placed.setValue(ComparatorBlock.MODE, ComparatorMode.SUBTRACT)
+                    : placed.setValue(BlockStateProperties.DELAY, 4);
+            @SuppressWarnings("unchecked")
+            var chunks = (Map<Long, ChunkSchematic>) field(f.scanFixture, f.scanFixture.getClass(), "chunks");
+            var section = chunks.get(0L).getSections()[4];
+            section.setBlockState(missing.getX(), 0, 0, Blocks.GLASS.defaultBlockState());
+            section.setBlockState(diode.getX(), 0, 0, goal);
+            @SuppressWarnings("unchecked")
+            var blocks = (Map<BlockPos, BlockState>) field(f.client.level, f.client.level.getClass(), "world");
+            blocks.put(diode.below(), Blocks.STONE.defaultBlockState());
+            blocks.put(diode, placed);
+            f.client.player.getInventory().clearContent();
+            f.targets.invalidateCandidates();
+            f.targets.deferUntil(missing, 0L);
+            f.targets.deferUntil(diode, 0L);
+            f.tick(10L);
+            var hud = f.runtime.hudStats();
+            hud.trackExpectedBlockState(HudStatsManager.Mode.PRINT, diode, goal, null, true);
+            boolean acknowledged = !scenario.equals("unconfirmed");
+            boolean reentered = comparator || scenario.equals("reentered");
+            if (reentered) f.handler.reach = pos -> !pos.equals(diode);
+            if (acknowledged) hud.confirmBlockUpdate(diode, placed);
+
+            long dispatchTick = reentered ? 40L : 11L;
+            f.scanTick.invoke(f.scanFixture, dispatchTick);
+            f.tick(dispatchTick);
+            if (reentered) {
+                hud.tick();
+                assertNull(hud.confirmedDeviceTarget(diode), "The short-lived cooldown exemption expired outside reach");
+                f.handler.reach = pos -> true;
+            }
+            f.handler.prepareIteration();
+            boolean prepared = scenario.equals("prepared");
+            if (prepared) {
+                f.client.player.getInventory().setItem(0, new ItemStack(Items.GLASS, 2));
+                f.targets.waitForHandSwitch(missing, 10L, 31L);
+                f.targets.resumeHandSwitch(11L, receipt -> receipt == 31L);
+            }
+            var precedingUses = new ArrayList<Integer>();
+            f.onRequest = () -> precedingUses.add(f.dispatch.hits.size());
+            boolean inventoryRecovery = scenario.equals("inventoryRecovery");
+            boolean handLease = scenario.equals("handLease");
+            if (inventoryRecovery) {
+                var sync = f.runtime.inventorySwitchGuard().printInventory();
+                var moved = new ItemStack(Items.DIRT, 2);
+                f.client.player.getInventory().setItem(2, moved);
+                sync.recordSwap(9, ItemStack.EMPTY, 2, moved, true);
+                sync.observeInventorySlot(2, ItemStack.EMPTY);
+                assertTrue(sync.isConflicted());
+                var channel = new EmbeddedChannel();
+                try {
+                    set(f.transport, Connection.class, "channel", channel);
+                    f.handler.runIteration(f.scope);
+                    assertEquals(HudStatus.WAITING_ITEM_SYNC, hud.snapshot(HudStatsManager.Mode.PRINT).lastReason());
+                    assertTrue(f.runtime.actionBroker().isResourceHeld(ResourceLease.CONTAINER));
+                    assertTrue(f.dispatch.hits.isEmpty());
+                    assertTrue(precedingUses.isEmpty());
+                    var menu = f.client.player.inventoryMenu;
+                    sync.observeContent(menu.containerId, menu.getItems(), ItemStack.EMPTY);
+                    InventoryRecoveryFence.received(f.transport);
+                    sync.onRuntimeEvent(new RuntimeEvent.InventorySynchronized(f.transport));
+                    assertFalse(sync.isConflicted());
+                    assertFalse(f.runtime.actionBroker().isResourceHeld(ResourceLease.CONTAINER));
+                } finally {
+                    channel.finishAndReleaseAll();
+                }
+            } else if (handLease) {
+                assertTrue(f.runtime.actionBroker().tryAcquire("test", EnumSet.of(ResourceLease.MAIN_HAND), 1_000_000_000L));
+                f.handler.runIteration(f.scope);
+                assertTrue(f.dispatch.hits.isEmpty());
+                assertTrue(precedingUses.isEmpty());
+                f.runtime.actionBroker().releaseOwner("test");
+            }
+            if (inventoryRecovery || handLease) {
+                f.scanTick.invoke(f.scanFixture, 12L);
+                f.tick(12L);
+                f.handler.prepareIteration();
+            }
+            f.handler.runIteration(f.scope);
+
+            if (prepared) {
+                assertEquals(missing, f.dispatch.hits.getFirst().getBlockPos(),
+                        "A previous withdrawal or hand switch keeps its first consumer");
+                assertTrue(precedingUses.isEmpty());
+            } else if (acknowledged) {
+                assertEquals(List.of(diode), f.dispatch.hits.stream().map(BlockHitResult::getBlockPos).toList());
+                assertFalse(precedingUses.contains(0), "A new material request must not run first");
+            } else {
+                assertEquals(List.of(0), precedingUses, "An unconfirmed device must not delay retrieval");
+                assertTrue(f.dispatch.hits.isEmpty(), "Client prediction alone cannot authorize a continuation");
+            }
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"ready", "prepared", "noSnapshot", "outOfReach", "scopeChanged", "disabled", "epochChanged",
+            "wireReady", "wireWorldChanged", "wireExpired", "wireConnectionsChanged"})
+    void aRecoveryReceiptCanOnlyResumeTheConfirmedDeviceWithinItsLastReachTick(String scenario) throws Exception {
+        BlockPos diode = new BlockPos(3, 0, 0);
+        BlockPos prepared = diode.east();
+        boolean hasPreparedTarget = scenario.equals("prepared");
+        boolean work = Configs.Core.WORK_SWITCH.getBooleanValue();
+        var workingMode = Configs.Core.WORK_MODE.getOptionListValue();
+        var feature = Configs.Core.WORK_MODE_TYPE.getOptionListValue();
+        var channel = new EmbeddedChannel();
+        try (var f = new FastPathFixture(0, new PrinterBox(diode, hasPreparedTarget ? prepared : diode))) {
+            //#if MC > 260100
+            //$$ set(f.client, net.minecraft.client.Minecraft.class, "gui", f.allocate(net.minecraft.client.gui.Gui.class));
+            //#endif
+            Configs.Core.WORK_SWITCH.setBooleanValue(true);
+            Configs.Core.WORK_MODE.setOptionListValue(WorkingModeType.SINGLE);
+            Configs.Core.WORK_MODE_TYPE.setOptionListValue(PrintModeType.PRINTER);
+            assertEquals(1, Configs.Placement.PLACE_BLOCKS_PER_TICK.getIntegerValue());
+            boolean wire = scenario.startsWith("wire");
+            var dot = Blocks.REDSTONE_WIRE.defaultBlockState();
+            var side = RedstoneSide.SIDE;
+            var placed = wire ? dot.setValue(BlockStateProperties.NORTH_REDSTONE, side)
+                    .setValue(BlockStateProperties.EAST_REDSTONE, side).setValue(BlockStateProperties.SOUTH_REDSTONE, side)
+                    .setValue(BlockStateProperties.WEST_REDSTONE, side) : Blocks.REPEATER.defaultBlockState();
+            var goal = wire ? dot : placed.setValue(BlockStateProperties.DELAY, 2);
+            @SuppressWarnings("unchecked")
+            var chunks = (Map<Long, ChunkSchematic>) field(f.scanFixture, f.scanFixture.getClass(), "chunks");
+            chunks.get(0L).getSections()[4].setBlockState(diode.getX(), 0, 0, goal);
+            @SuppressWarnings("unchecked")
+            var blocks = (Map<BlockPos, BlockState>) field(f.client.level, f.client.level.getClass(), "world");
+            blocks.put(diode, placed);
+            blocks.put(diode.below(), Blocks.STONE.defaultBlockState());
+            f.client.player.getInventory().clearContent();
+            f.handler.reach = pos -> f.client.level.getGameTime() <= 11L;
+            f.targets.invalidateCandidates();
+
+            f.tick(10L);
+            var hud = f.runtime.hudStats();
+            hud.trackExpectedBlockState(HudStatsManager.Mode.PRINT, diode, goal, null, true);
+            hud.confirmBlockUpdate(diode, placed);
+            f.scanTick.invoke(f.scanFixture, 11L);
+            f.tick(11L);
+            f.handler.prepareIteration();
+            f.handler.playerInteractionBox.set(f.scope);
+            set(f.transport, Connection.class, "channel", channel);
+            var sync = f.runtime.inventorySwitchGuard().printInventory();
+            var moved = new ItemStack(Items.DIRT, 2);
+            f.client.player.getInventory().setItem(2, moved);
+            sync.recordSwap(9, ItemStack.EMPTY, 2, moved, true);
+            sync.placed(150);
+            sync.observeInventorySlot(2, ItemStack.EMPTY);
+            if (hasPreparedTarget) {
+                chunks.get(0L).getSections()[4].setBlockState(prepared.getX(), 0, 0, Blocks.DIRT.defaultBlockState());
+                f.targets.waitForHandSwitch(prepared, 10L, 1L);
+                f.targets.resumeHandSwitch(11L, receipt -> receipt == 1L);
+            }
+
+            f.handler.runIteration(f.scope);
+            assertTrue(f.runtime.actionBroker().isResourceHeld(ResourceLease.CONTAINER));
+            assertTrue(f.dispatch.hits.isEmpty());
+            if (!scenario.equals("noSnapshot")) {
+                var menu = f.client.player.inventoryMenu;
+                sync.observeContent(menu.containerId, menu.getItems(), ItemStack.EMPTY);
+            }
+            sync.onRuntimeEvent(new RuntimeEvent.BlockActionAcknowledged(f.transport, 150));
+            assertTrue(sync.isConflicted(), "An owned recovery still needs its ordered receipt");
+            InventoryRecoveryFence.received(f.transport);
+            sync.onRuntimeEvent(new RuntimeEvent.InventorySynchronized(f.transport));
+            assertFalse(f.runtime.actionBroker().isResourceHeld(ResourceLease.CONTAINER));
+            if (scenario.equals("outOfReach")) f.handler.reach = pos -> !pos.equals(diode);
+            if (scenario.equals("disabled")) Configs.Core.WORK_SWITCH.setBooleanValue(false);
+            if (scenario.equals("epochChanged")) {
+                sync.onRuntimeEvent(new RuntimeEvent.EpochChanged(RuntimeEpoch.INITIAL, RuntimeEpoch.INITIAL.next(), "test"));
+            }
+            ClientLevel level = f.client.level;
+            if (scenario.equals("scopeChanged")) f.client.level = null;
+            if (scenario.equals("wireWorldChanged")) f.client.level = f.allocate(level.getClass());
+            if (scenario.equals("wireExpired")) {
+                f.scanTick.invoke(f.scanFixture, 12L);
+                f.tick(12L);
+            }
+            if (scenario.equals("wireConnectionsChanged")) blocks.put(diode, dot.setValue(BlockStateProperties.EAST_REDSTONE, side));
+            try {
+                // The packet callback drains after the recovery event and its lease release.
+                sync.runRecoveryContinuation();
+                sync.runRecoveryContinuation();
+            } finally {
+                f.client.level = level;
+            }
+
+            var expected = scenario.equals("ready") || scenario.equals("wireReady") || hasPreparedTarget
+                    ? List.of(diode) : List.<BlockPos>of();
+            assertEquals(expected, f.dispatch.hits.stream().map(BlockHitResult::getBlockPos).toList());
+            assertEquals(expected.size(), f.transport.packets.stream().filter(ServerboundUseItemOnPacket.class::isInstance).count());
+            f.scanTick.invoke(f.scanFixture, 12L);
+            f.tick(12L);
+            f.handler.prepareIteration();
+            f.handler.runIteration(f.scope);
+            assertEquals(expected.size(), f.dispatch.hits.size(), "The target is beyond reach on the following tick");
+        } finally {
+            channel.finishAndReleaseAll();
+            Configs.Core.WORK_MODE_TYPE.setOptionListValue(feature);
+            Configs.Core.WORK_MODE.setOptionListValue(workingMode);
+            Configs.Core.WORK_SWITCH.setBooleanValue(work);
+        }
+    }
 
     @ParameterizedTest
     @CsvSource({"true,0,3", "true,1,0", "false,0,0"})

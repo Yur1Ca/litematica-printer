@@ -36,8 +36,10 @@ public abstract class MixinClientLevel implements NetworkUtils.SequenceExtension
         if (client.level != (Object) this || client.getConnection() != this.connection
                 || sequence > this.blockStatePredictionHandler.currentSequence()) return;
         var runtime = RuntimeAccess.currentOrNull();
-        if (runtime != null) runtime.events().publish(new RuntimeEvent.BlockActionAcknowledged(
-                this.connection.getConnection(), sequence));
+        if (runtime != null) {
+            runtime.hudStats().acknowledgeBlockAction(sequence);
+            runtime.events().publish(new RuntimeEvent.BlockActionAcknowledged(this.connection.getConnection(), sequence));
+        }
     }
 
     @Override

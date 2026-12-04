@@ -4,7 +4,9 @@ import net.minecraft.SharedConstants;
 import net.minecraft.core.Direction;
 import net.minecraft.server.Bootstrap;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.ComparatorBlock;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+import net.minecraft.world.level.block.state.properties.ComparatorMode;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
@@ -52,6 +54,40 @@ class ScanClassifierTest {
                         required, false, false));
             }
         }
+    }
+
+    @Test
+    void repeaterScanIgnoresCircuitStateButKeepsFacingAndDelayCorrections() {
+        var goal = Blocks.REPEATER.defaultBlockState().setValue(BlockStateProperties.DELAY, 3)
+                .setValue(BlockStateProperties.HORIZONTAL_FACING, Direction.NORTH);
+        var powered = goal.setValue(BlockStateProperties.POWERED, true);
+        var locked = goal.setValue(BlockStateProperties.LOCKED, true);
+        var poweredAndLocked = powered.setValue(BlockStateProperties.LOCKED, true);
+        for (var circuitState : List.of(powered, locked, poweredAndLocked)) {
+            assertEquals(0, ScanClassifier.flags(ScanIntent.PRINT, circuitState, goal, false, false));
+            assertEquals(0, ScanClassifier.flags(ScanIntent.PRINT, goal, circuitState, false, false));
+        }
+        assertEquals(ScanFlags.SCHEMATIC_SAMPLED | ScanFlags.SCHEMATIC_NON_AIR,
+                ScanClassifier.flags(ScanIntent.PRINT,
+                        poweredAndLocked.setValue(BlockStateProperties.DELAY, 2), goal, false, false));
+        assertEquals(ScanFlags.SCHEMATIC_SAMPLED | ScanFlags.SCHEMATIC_NON_AIR,
+                ScanClassifier.flags(ScanIntent.PRINT,
+                        poweredAndLocked.setValue(BlockStateProperties.HORIZONTAL_FACING, Direction.SOUTH), goal, false, false));
+    }
+
+    @Test
+    void comparatorScanIgnoresPowerButKeepsFacingAndModeCorrections() {
+        var goal = Blocks.COMPARATOR.defaultBlockState().setValue(ComparatorBlock.MODE, ComparatorMode.SUBTRACT)
+                .setValue(BlockStateProperties.HORIZONTAL_FACING, Direction.NORTH);
+        var powered = goal.setValue(BlockStateProperties.POWERED, true);
+        assertEquals(0, ScanClassifier.flags(ScanIntent.PRINT, powered, goal, false, false));
+        assertEquals(0, ScanClassifier.flags(ScanIntent.PRINT, goal, powered, false, false));
+        assertEquals(ScanFlags.SCHEMATIC_SAMPLED | ScanFlags.SCHEMATIC_NON_AIR,
+                ScanClassifier.flags(ScanIntent.PRINT,
+                        powered.setValue(ComparatorBlock.MODE, ComparatorMode.COMPARE), goal, false, false));
+        assertEquals(ScanFlags.SCHEMATIC_SAMPLED | ScanFlags.SCHEMATIC_NON_AIR,
+                ScanClassifier.flags(ScanIntent.PRINT,
+                        powered.setValue(BlockStateProperties.HORIZONTAL_FACING, Direction.SOUTH), goal, false, false));
     }
 
     @Test

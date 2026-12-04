@@ -4,15 +4,24 @@ import me.aleksilassila.litematica.printer.Reference;
 import me.aleksilassila.litematica.printer.config.Configs;
 import me.aleksilassila.litematica.printer.mixin.printer.mc.MixinConnection;
 import me.aleksilassila.litematica.printer.printer.ActionManager;
+import me.aleksilassila.litematica.printer.printer.PlayerLook;
 import me.aleksilassila.litematica.printer.printer.action.PlacementPolicy;
 import me.aleksilassila.litematica.printer.utils.InventoryUtils;
 import me.aleksilassila.litematica.printer.utils.minecraft.NetworkUtils;
+import me.aleksilassila.litematica.printer.utils.minecraft.PredictiveAction;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.network.protocol.Packet;
+import net.minecraft.network.protocol.game.ServerGamePacketListener;
+import net.minecraft.network.protocol.game.ServerboundMovePlayerPacket;
 import net.minecraft.network.protocol.game.ServerboundUseItemOnPacket;
+import net.minecraft.network.protocol.game.ServerboundUseItemPacket;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.ai.attributes.AttributeMap;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -22,6 +31,7 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -29,6 +39,7 @@ import java.util.function.IntPredicate;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -39,6 +50,84 @@ class PrintDispatchRegressionTest {
     @BeforeAll
     static void bootstrap() {
         BedrockPlacementRegressionTest.bootstrap();
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void horizontalPistonWaitsForItsOwnRotationMarker(boolean occupiedOffhand) throws Exception {
+        try (var f = new DispatchFixture()) {
+            f.installSequencedLookWorld();
+            f.client.player.getInventory().setItem(40, occupiedOffhand ? new ItemStack(Items.SHIELD) : ItemStack.EMPTY);
+            f.queueLook(occupiedOffhand ? Items.STICKY_PISTON : Items.PISTON, 14);
+            assertEquals(ActionManager.SendResult.WAITING_FOR_LOOK, f.manager.sendQueue(f.client.player));
+            assertEquals(2, f.transport.packets.size());
+            var rotation = assertInstanceOf(ServerboundMovePlayerPacket.Rot.class, f.transport.packets.get(0));
+            assertEquals(180.0F, rotation.getYRot(0));
+            assertEquals(14.0F, rotation.getXRot(0));
+            var marker = assertInstanceOf(ServerboundUseItemPacket.class, f.transport.packets.get(1));
+            //#if MC >= 260300
+            //$$ var hand = marker.hand();
+            //$$ int sequence = marker.sequence();
+            //#else
+            var hand = marker.getHand();
+            int sequence = marker.getSequence();
+            //#endif
+            assertEquals(occupiedOffhand ? InteractionHand.MAIN_HAND : InteractionHand.OFF_HAND, hand);
+            assertEquals(119, sequence);
+            var tools = f.runtime.toolSwitchService();
+            tools.acknowledgeMiningAction(new Object(), sequence);
+            tools.acknowledgeMiningAction(f.transport, sequence - 1);
+            assertEquals(ActionManager.SendResult.WAITING_FOR_LOOK, f.manager.sendQueue(f.client.player));
+            assertEquals(2, f.transport.packets.size(), "Waiting must neither repeat the marker nor place early");
+            tools.acknowledgeMiningAction(f.transport, sequence);
+            assertEquals(ActionManager.SendResult.SENT, f.manager.sendQueue(f.client.player));
+            assertEquals(3, f.transport.packets.size());
+            assertInstanceOf(ServerboundUseItemOnPacket.class, f.transport.packets.get(2));
+            assertEquals(ActionManager.SendResult.NO_QUEUED_ACTION, f.manager.sendQueue(f.client.player));
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"ordinary", "vertical", "precision"})
+    void otherPlacementPathsDispatchWithoutAnAirUseMarker(String route) throws Exception {
+        try (var f = new DispatchFixture()) {
+            f.installSequencedLookWorld();
+            f.queueLook(route.equals("ordinary") ? Items.STONE : Items.PISTON, route.equals("vertical") ? -90 : 14);
+            if (route.equals("precision")) f.manager.useProtocolHitModifier(Vec3.atCenterOf(TARGET).add(4, 0, 0));
+            assertEquals(ActionManager.SendResult.SENT, f.manager.sendQueue(f.client.player));
+            assertTrue(f.transport.packets.stream().noneMatch(ServerboundUseItemPacket.class::isInstance));
+            assertInstanceOf(ServerboundUseItemOnPacket.class, f.transport.packets.getLast());
+        }
+    }
+
+    @Test
+    void cancelledPistonAndReplacedConnectionCannotReleaseANewerClick() throws Exception {
+        try (var f = new DispatchFixture()) {
+            f.installSequencedLookWorld();
+            var tools = f.runtime.toolSwitchService();
+            f.queueLook(Items.PISTON, 14);
+            assertEquals(ActionManager.SendResult.WAITING_FOR_LOOK, f.manager.sendQueue(f.client.player));
+            f.manager.cancelQueue();
+            f.queueLook(Items.PISTON, 14);
+            assertEquals(ActionManager.SendResult.WAITING_FOR_LOOK, f.manager.sendQueue(f.client.player));
+            tools.acknowledgeMiningAction(f.transport, 119);
+            assertEquals(ActionManager.SendResult.WAITING_FOR_LOOK, f.manager.sendQueue(f.client.player));
+            assertEquals(4, f.transport.packets.size());
+
+            var replacement = f.allocate(BedrockPlacementRegressionTest.CaptureTransport.class);
+            replacement.packets = new ArrayList<>();
+            f.connection.transport = replacement;
+            assertEquals(ActionManager.SendResult.STALE_POSITION, f.manager.sendQueue(f.client.player));
+            assertTrue(replacement.packets.isEmpty());
+            f.queueLook(Items.PISTON, 14);
+            assertEquals(ActionManager.SendResult.WAITING_FOR_LOOK, f.manager.sendQueue(f.client.player));
+            tools.acknowledgeMiningAction(f.transport, 121);
+            assertEquals(ActionManager.SendResult.WAITING_FOR_LOOK, f.manager.sendQueue(f.client.player));
+            tools.acknowledgeMiningAction(replacement, 121);
+            assertEquals(ActionManager.SendResult.SENT, f.manager.sendQueue(f.client.player));
+            assertEquals(3, replacement.packets.size());
+            assertInstanceOf(ServerboundUseItemOnPacket.class, replacement.packets.getLast());
+        }
     }
 
     @Test
@@ -128,6 +217,13 @@ class PrintDispatchRegressionTest {
         OTHER_TARGET
     }
 
+    private static class SequencedLevel extends BedrockPlacementRegressionTest.TestLevel {
+        int nextSequence;
+        @Override public Packet<ServerGamePacketListener> litematica_printer3$predict(PredictiveAction action) {
+            return action.predict(nextSequence++);
+        }
+    }
+
     private static class DispatchGameMode extends BedrockPlacementRegressionTest.TestGameMode {
         DispatchFixture fixture;
         InteractionResult result;
@@ -149,7 +245,7 @@ class PrintDispatchRegressionTest {
                 // The fixture transport does not run transformed mixins. Observe at the same
                 // boundary as the real Connection.sendPacket hook, after emitting a real use packet.
                 NetworkUtils.observeUseItemOn(emission == Emission.OTHER_CONNECTION
-                        ? new Object() : fixture.transport, packet);
+                        ? new Object() : fixture.connection.getConnection(), packet);
             }
             return result;
         }
@@ -181,6 +277,27 @@ class PrintDispatchRegressionTest {
         void queue(int repeats) {
             assertTrue(manager.queueClick(TARGET, Direction.UP, Vec3.ZERO, false, repeats,
                     new Item[]{Items.STONE}, ActionManager.ActionSource.PRINT));
+        }
+
+        void installSequencedLookWorld() throws Exception {
+            var world = allocate(SequencedLevel.class);
+            world.blocks = level.blocks;
+            world.nextSequence = 119;
+            client.level = world;
+            BedrockPlacementRegressionTest.set(client.player, Entity.class, "level", world);
+            BedrockPlacementRegressionTest.set(client.player, LivingEntity.class, "attributes",
+                    new AttributeMap(Player.createAttributes().build()));
+        }
+
+        void queueLook(Item material, float pitch) {
+            client.player.getInventory().setItem(0, new ItemStack(material, 8));
+            client.player.setYRot(180);
+            client.player.setXRot(pitch);
+            assertTrue(manager.queueClick(TARGET, Direction.UP, Vec3.ZERO, false, 1,
+                    new Item[]{material}, ActionManager.ActionSource.PRINT));
+            manager.setLook(new PlayerLook(180, pitch));
+            manager.setWaitForHorizontalLook(false);
+            manager.setNeedWaitModifyLookFromAction(true);
         }
 
         @Override

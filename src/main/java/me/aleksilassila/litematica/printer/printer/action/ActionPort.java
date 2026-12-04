@@ -14,6 +14,7 @@ import org.jetbrains.annotations.Nullable;
 
 import java.util.EnumSet;
 import java.util.function.Consumer;
+import java.util.function.IntConsumer;
 import java.util.function.BooleanSupplier;
 import java.util.function.Predicate;
 
@@ -54,10 +55,14 @@ public interface ActionPort {
 
     boolean setQueueCompletionListener(@Nullable Consumer<SendResult> completionListener);
 
+    default void onQueuedUseItemOnSent(IntConsumer listener) { }
+
     /** Rechecks feature-owned work immediately before a deferred interaction is sent. */
     default boolean setQueueValidity(BooleanSupplier validity) { return false; }
 
     boolean setExpectedStackPredicate(@Nullable Predicate<ItemStack> expectedStackPredicate);
+
+    default boolean usePassiveItemForAdjustment() { return false; }
 
     /** Marks an ordinary block placement to use warehouse stock instead of the held stack. */
     default boolean setWarehousePlacement(BlockPos target, int expectedStateId) { return false; }

@@ -24,6 +24,7 @@ import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.function.Consumer;
+import java.util.function.IntConsumer;
 import java.util.function.BooleanSupplier;
 import java.util.function.Predicate;
 import java.util.EnumSet;
@@ -123,6 +124,11 @@ public final class ActionBroker implements RuntimeComponent, ActionPort {
     }
 
     @Override
+    public void onQueuedUseItemOnSent(IntConsumer listener) {
+        if (this.activeTicket != null) this.delegate.onQueuedUseItemOnSent(listener);
+    }
+
+    @Override
     public boolean setQueueValidity(BooleanSupplier validity) {
         if (this.activeTicket == null) return false;
         this.queueValidity = validity;
@@ -131,6 +137,10 @@ public final class ActionBroker implements RuntimeComponent, ActionPort {
 
     public boolean setExpectedStackPredicate(@Nullable Predicate<ItemStack> expectedStackPredicate) {
         return this.delegate.setExpectedStackPredicate(expectedStackPredicate);
+    }
+
+    @Override public boolean usePassiveItemForAdjustment() {
+        return this.activeTicket != null && this.delegate.usePassiveItemForAdjustment();
     }
 
     public boolean setWarehousePlacement(BlockPos target, int expectedStateId) {

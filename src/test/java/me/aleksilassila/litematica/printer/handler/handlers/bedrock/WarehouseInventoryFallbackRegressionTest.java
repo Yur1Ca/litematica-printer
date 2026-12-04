@@ -385,6 +385,7 @@ class WarehouseInventoryFallbackRegressionTest {
         }
     }
     private static class SneakPlayer extends WaterSupportRegressionTest.WaterPlayer {
+        @Override public double blockInteractionRange() { return getAttributeValue(Attributes.BLOCK_INTERACTION_RANGE); }
         boolean shift;
         @Override public boolean isShiftKeyDown() { return this.shift; }
         @Override public void setShiftKeyDown(boolean shift) { this.shift = shift; }

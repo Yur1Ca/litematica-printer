@@ -23,6 +23,13 @@ public class StairGuide extends Guide {
     }
 
     @Override
+    protected Result onBuildActionWrongState(BlockMatchResult state) {
+        // Neighbours determine the corner. Placing the same stairs again cannot change it.
+        return requiredState.setValue(StairBlock.SHAPE, currentState.getValue(StairBlock.SHAPE)).equals(currentState)
+                ? Result.SKIP : Result.PASS;
+    }
+
+    @Override
     protected Result onBuildActionMissingBlock(BlockMatchResult state) {
         Direction facing = getProperty(requiredState, StairBlock.FACING).orElse(null);
         Half half = getProperty(requiredState, StairBlock.HALF).orElse(null);

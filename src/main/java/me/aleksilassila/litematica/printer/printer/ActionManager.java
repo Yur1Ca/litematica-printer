@@ -1,9 +1,11 @@
 package me.aleksilassila.litematica.printer.printer;
 
+import java.util.Objects;
 import java.util.function.Function;
 import me.aleksilassila.litematica.printer.feature.FeatureActionPolicies;
 import me.aleksilassila.litematica.printer.integration.voidwarehouse.VoidWarehousePlacementPolicy;
 import me.aleksilassila.litematica.printer.integration.voidwarehouse.VoidWarehousePlacementNetwork;
+import me.aleksilassila.litematica.printer.interaction.ToolSwitchService;
 import fi.dy.masa.litematica.util.EasyPlaceUtils;
 import me.aleksilassila.litematica.printer.Reference;
 import me.aleksilassila.litematica.printer.printer.action.PlacementPolicy;
@@ -13,6 +15,7 @@ import me.aleksilassila.litematica.printer.utils.minecraft.DirectionUtils;
 import me.aleksilassila.litematica.printer.utils.InventoryUtils;
 import me.aleksilassila.litematica.printer.utils.VoidWarehouseTriggerItem;
 import me.aleksilassila.litematica.printer.utils.minecraft.NetworkUtils;
+import me.aleksilassila.litematica.printer.runtime.RuntimeAccess;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -20,6 +23,8 @@ import net.minecraft.util.Mth;
 
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.item.Item;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.AnvilBlock;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
@@ -27,6 +32,7 @@ import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.function.Consumer;
+import java.util.function.IntConsumer;
 import java.util.function.Predicate;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.state.BlockState;
@@ -39,6 +45,7 @@ public class ActionManager {
     private static final float LOOK_SETTLED_EPSILON_DEGREES = 1.0F;
     private static final double STALE_WAIT_MOVE_DISTANCE_SQR = 0.75D * 0.75D;
     private QueuedClick queuedClick;
+    private PistonLookWait pistonLookWait;
     private final InteractionScreenSessions screenSessions = new InteractionScreenSessions();
     @Nullable
     private PlayerLook look;
@@ -52,6 +59,9 @@ public class ActionManager {
     private boolean easyPlaceProtocolActive;
     private boolean activeEasyPlacePolicy;
     private final Function<ActionSource, PlacementPolicy> policies;
+
+    private record PistonLookWait(ToolSwitchService tools, LocalPlayer player, Object connection, Level level,
+                                  PlayerLook look, BlockState initialState) {}
 
     public enum ActionSource {
         GENERIC,
@@ -128,7 +138,7 @@ public class ActionManager {
         if (this.queuedClick != null) {
             return false;
         }
-        this.queuedClick = new QueuedClick(target, side, hitModifier, useShift, clickRepeatCount, this.policies.apply(source));
+        this.queuedClick = new QueuedClick(target, side, hitModifier, useShift, clickRepeatCount, this.policies.apply(source), source);
         this.queuedClick.expectItems(expectedItems);
         return true;
     }
@@ -153,11 +163,24 @@ public class ActionManager {
         return true;
     }
 
+    public void onQueuedUseItemOnSent(IntConsumer listener) {
+        if (this.queuedClick != null) this.queuedClick.useItemOnSent = listener;
+    }
+
     public boolean setExpectedStackPredicate(@Nullable Predicate<ItemStack> expectedStackPredicate) {
         if (this.queuedClick == null) {
             return false;
         }
         this.queuedClick.expectStack(expectedStackPredicate);
+        return true;
+    }
+
+    public boolean usePassiveItemForAdjustment() {
+        QueuedClick click = this.queuedClick;
+        if (click == null || click.source != ActionSource.PRINT || click.useShift || click.repeatCount != 1
+                || click.expectedItems == null || click.expectedItems.length != 1
+                || click.expectedItems[0] != Items.AIR) return false;
+        click.passiveItemAdjustment = true;
         return true;
     }
 
@@ -198,21 +221,34 @@ public class ActionManager {
         if (player == null) {
             return this.finish(click, SendResult.NO_PLAYER);
         }
-        if (shouldDropStaleQueuedClick(player, click)) {
+        var runtime = click.source == ActionSource.PRINT ? RuntimeAccess.currentOrNull() : null;
+        var guard = runtime == null || click.warehouseTarget != null ? null : runtime.inventorySwitchGuard();
+        var printInventory = guard == null ? null : guard.printInventory();
+        if (printInventory != null && printInventory.isConflicted()) {
+            return this.finish(click, SendResult.HELD_ITEM_CHANGED);
+        }
+        if (this.pistonLookWait == null && shouldDropStaleQueuedClick(player, click)) {
             return this.finish(click, SendResult.STALE_POSITION);
         }
-        if (!needWaitModifyLook && look != null && shouldSendQueuedLook(look)) {
-            NetworkUtils.sendLookPacket(player, look);
-            this.recordQueuedLook(look);
-        }
-        if (shouldWaitForServerLook(player, click)) {
-            needWaitModifyLook = true;
-            return SendResult.WAITING_FOR_LOOK;
+        var tools = runtime == null || !this.requiresPistonLookTick(click) ? null : runtime.toolSwitchService();
+        if (tools != null || this.pistonLookWait != null) {
+            var lookResult = this.waitForPistonLook(player, click, tools);
+            if (lookResult.isWaiting()) return lookResult;
+            if (!lookResult.isSent()) return this.finish(click, lookResult);
+        } else {
+            if (!needWaitModifyLook && look != null && shouldSendQueuedLook(look)) {
+                NetworkUtils.sendLookPacket(player, look);
+                this.recordQueuedLook(look);
+            }
+            if (shouldWaitForServerLook(player, click)) {
+                needWaitModifyLook = true;
+                return SendResult.WAITING_FOR_LOOK;
+            }
         }
         if (needWaitModifyLook) {
             needWaitModifyLook = false;
         }
-        if (click.warehouseTarget == null && !isHoldingExpectedItem(player, click)) {
+        if (this.pistonLookWait == null && click.warehouseTarget == null && !isHoldingExpectedItem(player, click)) {
             return this.finish(click, SendResult.HELD_ITEM_CHANGED);
         }
         if (click.warehouseTarget != null && (click.useProtocol && click.warehouseDesiredState == null
@@ -220,7 +256,7 @@ public class ActionManager {
                 || !VoidWarehousePlacementPolicy.supportsItems(click.expectedItems))) {
             return this.finish(click, SendResult.INTERACTION_REJECTED);
         }
-        int reserveAllowance = click.warehouseTarget == null
+        int reserveAllowance = click.warehouseTarget == null && !click.passiveItemAdjustment
                 ? getReserveAllowance(player, click) : Integer.MAX_VALUE;
         if (reserveAllowance <= 0) {
             return this.finish(click, SendResult.RESERVE_LIMIT);
@@ -236,7 +272,7 @@ public class ActionManager {
         Vec3 rotatedHitModifier = click.physicalHitModifier.yRot((direction.toYRot() + 90) % 360).scale(0.5);
         Vec3 physicalHitVec = targetCenter.add(sideOffset).add(rotatedHitModifier);
         Vec3 hitVec = click.useProtocol ? click.hitModifier : physicalHitVec;
-        if (click.warehouseTarget == null) QuickShulkerBridge.onMainHandUse(player);
+        if (click.warehouseTarget == null) QuickShulkerBridge.onMainHandUse(player, !click.passiveItemAdjustment);
         boolean wasSneak = player.isShiftKeyDown();
         if (click.useShift && !wasSneak) {
             setShift(player, true);
@@ -289,6 +325,7 @@ public class ActionManager {
                         interactionAccepted = gameModeExtension.litematica_printer$useItem(InteractionHand.MAIN_HAND, this.look)
                                 != net.minecraft.world.InteractionResult.FAIL;
                         interactionDispatched = interactionAccepted || send.wasSent();
+                        if (printInventory != null) printInventory.placed(send.sequence());
                     }
                 } else try (var send = NetworkUtils.trackUseItemOn(
                         player.connection.getConnection(), InteractionHand.MAIN_HAND, blockHitResult)) {
@@ -296,6 +333,10 @@ public class ActionManager {
                             true, InteractionHand.MAIN_HAND, blockHitResult) != net.minecraft.world.InteractionResult.FAIL;
                     // Vanilla may send USE even when its local prediction returns FAIL.
                     interactionDispatched = interactionAccepted || send.wasSent();
+                    if (printInventory != null) printInventory.placed(send.sequence());
+                    if (click.useItemOnSent != null && click.repeatCount == 1 && send.sequence() > 0) {
+                        click.useItemOnSent.accept(send.sequence());
+                    }
                 }
                 dispatched |= interactionDispatched;
                 if (interactionAccepted) {
@@ -356,8 +397,12 @@ public class ActionManager {
     private static int getReserveAllowance(LocalPlayer player, QueuedClick click) {
         int reserveCount = click.policy.reserveCount().getAsInt();
         if (reserveCount < 0) return Integer.MAX_VALUE;
+        // The selected stack has already passed the item/component gate in sendQueue.
+        var held = player.getMainHandItem();
+        int heldSurplus = held.getCount() - reserveCount;
+        if (heldSurplus > 0 && heldSurplus >= click.repeatCount) return heldSurplus;
         return InventoryUtils.getConsumableSurplus(
-                player, player.getMainHandItem(), click.expectedStackPredicate, reserveCount);
+                player, held, click.expectedStackPredicate, reserveCount);
     }
 
     private void restoreShift(LocalPlayer player, QueuedClick click, boolean wasSneak) {
@@ -436,6 +481,34 @@ public class ActionManager {
         this.actionRequiresWaitModifyLook = actionRequiresWaitModifyLook;
     }
 
+    private boolean requiresPistonLookTick(QueuedClick click) {
+        return this.actionRequiresWaitModifyLook && !click.useProtocol && click.warehouseDesiredState == null
+                && click.expectedItems != null && click.expectedItems.length == 1
+                && (click.expectedItems[0] == Items.PISTON || click.expectedItems[0] == Items.STICKY_PISTON)
+                && this.look != null && DirectionUtils.orderedByNearest(this.look.yaw, this.look.pitch)[0].getAxis().isHorizontal();
+    }
+
+    private SendResult waitForPistonLook(LocalPlayer player, QueuedClick click, @Nullable ToolSwitchService tools) {
+        var connection = player.connection == null ? null : player.connection.getConnection();
+        var level = player.level();
+        if (tools == null || connection == null || !player.isWithinBlockInteractionRange(click.target, 1.0)) {
+            return SendResult.STALE_POSITION;
+        }
+        if (this.pistonLookWait == null) {
+            this.pistonLookWait = new PistonLookWait(tools, player, connection, level, this.look, level.getBlockState(click.target));
+        } else if (this.pistonLookWait.tools() != tools || this.pistonLookWait.player() != player
+                || this.pistonLookWait.connection() != connection || this.pistonLookWait.level() != level
+                || !Objects.equals(this.pistonLookWait.look(), this.look)
+                || this.pistonLookWait.initialState() != level.getBlockState(click.target)) {
+            return SendResult.STALE_POSITION;
+        }
+        boolean heldPiston = click.warehouseTarget == null;
+        if (heldPiston && !isHoldingExpectedItem(player, click)) return SendResult.HELD_ITEM_CHANGED;
+        if (tools.lookTickConfirmed(click, this.look, heldPiston)) return SendResult.SENT;
+        this.needWaitModifyLook = true;
+        return SendResult.WAITING_FOR_LOOK;
+    }
+
     private boolean shouldWaitForServerLook(LocalPlayer player, QueuedClick click) {
         if ((!this.waitForHorizontalLook && !this.actionRequiresWaitModifyLook)
                 || click.useProtocol
@@ -461,6 +534,9 @@ public class ActionManager {
 
     private static boolean isHoldingExpectedItem(LocalPlayer player, QueuedClick click) {
         ItemStack mainHand = player.getMainHandItem();
+        if (click.passiveItemAdjustment) {
+            return !click.useProtocol && !player.isSecondaryUseActive() && InventoryUtils.isPassiveInteractionItem(mainHand);
+        }
         // 🔴 最后一米的硬闸：改名成「虚空仓库」的工作台，右键会被服务端接管成「打开仓库界面」，
         // 方块永远放不下。不管这条点击是谁排的队，一律不许用它右键 —— 否则就是
         // 「右键 → 弹界面 → 方块没放下 → 下一 tick 再右键」的死循环（玩家按 Esc 也退不掉）。
@@ -506,6 +582,10 @@ public class ActionManager {
     }
 
     public void clearQueue() {
+        if (this.pistonLookWait != null) {
+            this.pistonLookWait.tools().cancelLookWait(this.queuedClick);
+            this.pistonLookWait = null;
+        }
         this.queuedClick = null;
         this.needWaitModifyLook = false;
         this.waitForHorizontalLook = true;

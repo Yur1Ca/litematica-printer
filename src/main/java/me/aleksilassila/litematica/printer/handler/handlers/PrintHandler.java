@@ -4,6 +4,7 @@ import fi.dy.masa.litematica.world.WorldSchematic;
 import fi.dy.masa.litematica.world.ChunkSchematicState;
 import it.unimi.dsi.fastutil.objects.Reference2IntOpenHashMap;
 import me.aleksilassila.litematica.printer.config.Configs;
+import me.aleksilassila.litematica.printer.core.action.ResourceLease;
 import me.aleksilassila.litematica.printer.enums.BlockMatchResult;
 import me.aleksilassila.litematica.printer.feature.print.PrintPlanner;
 import me.aleksilassila.litematica.printer.enums.PrintModeType;
@@ -29,14 +30,17 @@ import me.aleksilassila.litematica.printer.handler.handlers.print.SortedSchemati
 import me.aleksilassila.litematica.printer.handler.handlers.print.MovingPrintWindow;
 import me.aleksilassila.litematica.printer.printer.*;
 import me.aleksilassila.litematica.printer.printer.action.Action;
+import me.aleksilassila.litematica.printer.printer.action.ClickAction;
 import me.aleksilassila.litematica.printer.runtime.PrinterRuntime;
 import me.aleksilassila.litematica.printer.runtime.RuntimeAccess;
 import me.aleksilassila.litematica.printer.utils.*;
 import net.minecraft.core.BlockPos;
-import net.minecraft.world.item.Item;
+import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.world.entity.player.Inventory;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.item.Items;
 import net.minecraft.core.Direction;
+import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.piston.PistonBaseBlock;
 import net.minecraft.world.level.block.state.BlockState;
 
@@ -459,7 +463,25 @@ public class PrintHandler extends FeatureModuleBase {
         for (BlockPos pos : released) this.scanEngine.reoffer(owner, pos);
         this.targets.retainWithin(sourceBoxes, this.createScanReachPredicate().and(this.createSelectionRangePredicate()));
         List<BlockPos> runnableTasks = this.printTasks.readyTargetPositions();
-        ScanCandidateIterable ready = this.targets.readyOrdinaryTargets(this.level.getGameTime());
+        BlockPos miningPos = this.activeWaterMiningPos();
+        BlockPos continuation = schematic == null || this.player == null
+                || miningPos != null || this.player.containerMenu != this.player.inventoryMenu
+                ? null : this.hudStats.findUnscheduledContinuation((pos, goal) ->
+                    this.canReachIterationPosition(pos) && this.isInSelectionRange(pos) && this.isSchematicBlock(pos)
+                            && sourceBoxes.stream().anyMatch(box -> box.contains(pos))
+                            && !this.printTasks.isActiveTaskPos(pos)
+                            && schematic.getBlockState(pos) == goal
+                            && this.hudStats.matchesUnscheduledContinuation(pos, this.level.getBlockState(pos)));
+        ScanCandidateIterable ready = this.targets.readyOrdinaryTargets(this.level.getGameTime(), continuation,
+                continuation != null && this.inventorySwitchGuard.printInventory().isConflicted(),
+                pos -> {
+                    // The iterator offers this position only once. Keep its priority for
+                    // the next iteration if an existing resource fence prevents dispatch.
+                    if (!this.inventorySwitchGuard.printInventory().isConflicted()
+                            && !this.actionBroker.isResourceHeldByOther(ResourceLease.MAIN_HAND, this.getId())) {
+                        this.hudStats.consumeContinuationPriority(pos);
+                    }
+                });
         boolean hasReady = ready.availability() == ScanAvailability.READY;
         Iterable<BlockPos> normalPositions;
         if (hasReady && Configs.Print.PRINT_SORT_TARGETS.getBooleanValue()) {
@@ -471,7 +493,6 @@ public class PrintHandler extends FeatureModuleBase {
             normalPositions = hasReady ? ScanCandidateIterable.prepend(ready, source)
                     : this.targets.mergeOrdinaryTargets(source, this.level.getGameTime());
         }
-        BlockPos miningPos = this.activeWaterMiningPos();
         if (runnableTasks.isEmpty() && miningPos == null) return normalPositions;
         List<BlockPos> priority = new ArrayList<>();
         if (miningPos != null) priority.add(miningPos);
@@ -684,7 +705,8 @@ public class PrintHandler extends FeatureModuleBase {
         PrintPlacementResult result;
         this.executingPlacement = true;
         try {
-            result = this.placementExecutor.execute(this.ctx, this.action, taskAction);
+            result = this.placementExecutor.execute(this.ctx, this.action, taskAction,
+                    taskAction == null ? this.inventoryRecoveryContinuation() : null);
         } finally {
             this.executingPlacement = false;
         }
@@ -732,6 +754,47 @@ public class PrintHandler extends FeatureModuleBase {
         }
     }
 
+    private @Nullable Runnable inventoryRecoveryContinuation() {
+        if (!(this.action instanceof ClickAction)
+                || !this.ctx.requiredState.is(Blocks.REPEATER) && !this.ctx.requiredState.is(Blocks.COMPARATOR)
+                    && !this.ctx.requiredState.is(Blocks.REDSTONE_WIRE)
+                || !this.inventorySwitchGuard.printInventory().isConflicted()
+                || this.hudStats.confirmedDeviceTarget(this.ctx.blockPos) != this.ctx.requiredState) return null;
+        SchematicBlockContext context = this.ctx;
+        Action adjustment = this.action;
+        LocalPlayer player = this.player;
+        long tick = context.level.getGameTime();
+        return () -> this.resumeRecoveredAdjustment(context, adjustment, player, tick);
+    }
+
+    private void resumeRecoveredAdjustment(SchematicBlockContext context, Action adjustment, LocalPlayer player, long tick) {
+        // The interrupted iteration already admitted this adjustment to its budget for this tick.
+        if (this.ctx != context || this.action != adjustment || this.printTaskAction != null
+                || this.mc.level != context.level || this.mc.player != player || this.mc.gameMode != this.gameMode
+                || this.mc.getConnection() != this.connection || context.level.getGameTime() != tick
+                //#if MC > 260100
+                //$$ || this.mc.gui.screen() != null
+                //#else
+                || this.mc.screen != null
+                //#endif
+                || !ConfigUtils.isEnable() || !ConfigUtils.isPrintMode()
+                || this.litematica.schematicWorld() != context.schematic
+                || player.containerMenu != player.inventoryMenu || !player.inventoryMenu.getCarried().isEmpty()
+                || this.actionBroker.isResourceHeld(ResourceLease.INVENTORY)
+                || this.actionBroker.isResourceHeld(ResourceLease.MAIN_HAND)
+                || this.actionBroker.isResourceHeld(ResourceLease.CONTAINER)
+                || this.actionBroker.isResourceHeld(ResourceLease.LOOK)
+                || this.actionBroker.isResourceHeld(ResourceLease.INTERACTION)) return;
+        BlockPos pos = context.blockPos;
+        PrinterBox scope = this.playerInteractionBox.get();
+        if (scope == null || !this.canReachIterationPosition(pos) || !this.isInSelectionRange(pos)
+                || !this.isSchematicBlock(pos) || this.getScanSourceBoxes(scope).stream().noneMatch(box -> box.contains(pos))
+                || this.hudStats.confirmedDeviceTarget(pos) != context.requiredState
+                || !this.canContinueConfirmedDevice(pos, context.requiredState, context.schematic)
+                || !BlockMatchResult.matchesPlacementConfirmation(context.currentState, context.level.getBlockState(pos))) return;
+        this.executeIteration(pos, new AtomicReference<>(false));
+    }
+
     private void applyTaskEvent(PrintTaskAction taskAction, PrintPlacementResult result) {
         switch (result.taskEvent()) {
             case SUCCESS -> this.printTasks.onActionSuccess(taskAction, this.ctx, this.action);
@@ -752,7 +815,15 @@ public class PrintHandler extends FeatureModuleBase {
         if (this.printTasks.isActiveTaskPos(pos)) {
             return false;
         }
-        return super.isBlockPosOnCooldown(pos);
+        if (!super.isBlockPosOnCooldown(pos)) return false;
+        if (pos == null || this.level == null) return true;
+        var expected = this.hudStats.confirmedDeviceTarget(pos);
+        return expected == null || !this.canContinueConfirmedDevice(pos, expected, this.litematica.schematicWorld());
+    }
+
+    private boolean canContinueConfirmedDevice(BlockPos pos, BlockState expected, @Nullable WorldSchematic schematic) {
+        return schematic != null && schematic.getBlockState(pos) == expected
+                && this.hudStats.matchesConfirmedDeviceState(pos, this.level.getBlockState(pos));
     }
 
 }

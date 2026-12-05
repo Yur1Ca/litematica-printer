@@ -51,22 +51,18 @@ private val Project.ciBuildVersion: String?
 val Project.javaVersion get() = if (mcVersionInt == 12111) JavaVersion.VERSION_21 else JavaVersion.VERSION_25
 val Project.mixinJavaVersion get() = "JAVA_${javaVersion}"
 
-val Project.fullProjectVersion: String get() {
-    return ciBuildVersion ?: "$modVersion-local"
-}
+val Project.fullProjectVersion: String get() = ciBuildVersion ?: modVersion
 
 private val Project.modVersionFlavorSuffix: String
     get() = modVersion.substringAfter('-', "").let { if (it.isEmpty()) "" else "-$it" }
 
 val Project.artifactVersion: String get() {
-    val buildNumber = githubRunNumber
-    val baseVersion = mcVersion ?: modVersion.substringBefore('-')
-    val flavorSuffix = modVersionFlavorSuffix
-    return when {
-        buildNumber != null && isReleaseWorkflow -> "$baseVersion$flavorSuffix-beta$buildNumber"
-        buildNumber != null -> "$baseVersion$flavorSuffix-dev$buildNumber"
-        else -> "$baseVersion$flavorSuffix-local"
+    val buildVersion = ciBuildVersion
+    if (buildVersion == null) {
+        return mcVersion?.let { "$modVersion-mc$it" } ?: modVersion
     }
+    val baseVersion = mcVersion ?: modVersion.substringBefore('-')
+    return "$baseVersion$modVersionFlavorSuffix-$buildVersion"
 }
 
 val Project.placeholderProps: Map<String, Any?>

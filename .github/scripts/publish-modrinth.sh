@@ -8,6 +8,7 @@ MODRINTH_FILE_DIR="${MODRINTH_FILE_DIR:-fabricWrapper/build/libs}"
 MODRINTH_GAME_VERSIONS="${MODRINTH_GAME_VERSIONS:-[\"1.21.11\",\"26.1\",\"26.1.1\",\"26.1.2\",\"26.2\",\"26.3\"]}"
 MODRINTH_DRY_RUN="${MODRINTH_DRY_RUN:-false}"
 MODRINTH_REPOSITORY="${MODRINTH_REPOSITORY:-Yur1Ca/litematica-printer}"
+MODRINTH_SERVER_URL="${MODRINTH_SERVER_URL:-https://github.com}"
 
 : "${MODRINTH_VERSION_TYPE:?MODRINTH_VERSION_TYPE must be alpha or beta}"
 
@@ -70,9 +71,10 @@ elif [[ -n "${MODRINTH_COMMIT_SHA:-}" ]]; then
   fi
   commit_message="$(git log -1 --format=%B "$MODRINTH_COMMIT_SHA")"
   short_commit="$(git rev-parse --short=12 "$MODRINTH_COMMIT_SHA")"
-  changelog="$(printf '%s\n\nAutomated development build from [`%s`](https://github.com/%s/commit/%s).' \
+  changelog="$(printf '%s\n\nAutomated development build from [`%s`](%s/%s/commit/%s).' \
     "$commit_message" \
     "$short_commit" \
+    "${MODRINTH_SERVER_URL%/}" \
     "$MODRINTH_REPOSITORY" \
     "$MODRINTH_COMMIT_SHA")"
 else

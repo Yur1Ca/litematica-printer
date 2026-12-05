@@ -1,0 +1,90 @@
+name: build
+
+on:
+  push:
+    branches: [master]
+    paths:
+      - 'src/**'
+      - 'versions/**'
+      - 'fabricWrapper/src/**'
+      - 'fabricWrapper/build.gradle.kts'
+      - 'buildSrc/**'
+      - 'gradle/**'
+      - '*.gradle.kts'
+      - 'gradle.properties'
+      - 'gradlew'
+      - 'gradlew.bat'
+      - '.forgejo/**'
+      - '.github/scripts/**'
+  pull_request:
+    branches: [master]
+    paths:
+      - 'src/**'
+      - 'versions/**'
+      - 'fabricWrapper/src/**'
+      - 'fabricWrapper/build.gradle.kts'
+      - 'buildSrc/**'
+      - 'gradle/**'
+      - '*.gradle.kts'
+      - 'gradle.properties'
+      - 'gradlew'
+      - 'gradlew.bat'
+      - '.forgejo/**'
+      - '.github/scripts/**'
+  workflow_dispatch:
+    inputs:
+      validation:
+        description: Test scope (all versions are always compiled and packaged)
+        type: choice
+        default: full
+        options: [full, main]
+
+env:
+  IS_THIS_RELEASE: 'false'
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    container:
+      image: node:22-bookworm
+    steps:
+      - uses: https://data.forgejo.org/actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: ./.forgejo/actions/gradle-package
+        with:
+          validation: ${{ github.event_name == 'push' && 'main' || inputs.validation || 'full' }}
+
+      - name: Capture versionpack
+        uses: https://data.forgejo.org/actions/upload-artifact@v3
+        with:
+          name: versionpack
+          path: fabricWrapper/build/libs/litematica-printer-dev*.jar
+          if-no-files-found: error
+          retention-days: 1
+
+      - name: Capture standalone version JARs
+        uses: https://data.forgejo.org/actions/upload-artifact@v3
+        with:
+          name: version-jars
+          path: fabricWrapper/build/libs/jars/
+          if-no-files-found: error
+          retention-days: 1
+
+      - name: Publish development build to Modrinth
+        if: >-
+          github.event_name == 'push' &&
+          github.ref == 'refs/heads/master' &&
+          github.repository == 'hana/litematica-printer'
+        shell: bash
+        env:
+          MODRINTH_TOKEN: ${{ secrets.MODRINTH_TOKEN }}
+          MODRINTH_VERSION_TYPE: alpha
+          MODRINTH_COMMIT_SHA: ${{ github.sha }}
+          MODRINTH_REPOSITORY: ${{ github.repository }}
+          MODRINTH_SERVER_URL: ${{ github.server_url }}
+        run: |
+          apt-get update -qq
+          apt-get install -y -qq --no-install-recommends jq
+          bash .github/scripts/publish-modrinth.sh

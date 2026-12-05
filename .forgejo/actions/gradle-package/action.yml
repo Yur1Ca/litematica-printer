@@ -1,0 +1,76 @@
+name: Build all Minecraft versions
+description: Run the shared Gradle build within the router runner's resource limits.
+inputs:
+  validation:
+    description: Test scope. All versions are packaged in either scope.
+    default: full
+
+runs:
+  using: composite
+  steps:
+    - name: Verify runner limits
+      shell: bash
+      run: |
+        # Runner 6.4 applies Docker limits from its config.yml, not from the workflow.
+        cgroups=/sys/fs/cgroup
+        memory_limit=
+        cpu_quota=
+        cpu_period=
+        if [[ -r "$cgroups/memory.max" && -r "$cgroups/cpu.max" ]]; then
+          read -r memory_limit < "$cgroups/memory.max"
+          read -r cpu_quota cpu_period < "$cgroups/cpu.max"
+        else
+          if [[ -r "$cgroups/memory/memory.limit_in_bytes" ]]; then
+            read -r memory_limit < "$cgroups/memory/memory.limit_in_bytes"
+          fi
+          for cpu in "$cgroups/cpu" "$cgroups/cpu,cpuacct"; do
+            if [[ -r "$cpu/cpu.cfs_quota_us" && -r "$cpu/cpu.cfs_period_us" ]]; then
+              read -r cpu_quota < "$cpu/cpu.cfs_quota_us"
+              read -r cpu_period < "$cpu/cpu.cfs_period_us"
+              break
+            fi
+          done
+        fi
+
+        if ! [[ "$memory_limit" =~ ^[0-9]+$ && "$cpu_quota" =~ ^[0-9]+$ && "$cpu_period" =~ ^[0-9]+$ ]] ||
+            (( memory_limit <= 0 || memory_limit > 2 * 1024 * 1024 * 1024 || cpu_quota <= 0 || cpu_quota > 2 * cpu_period )); then
+          echo 'Set container.options to --cpus=2 --memory=2g --memory-swap=2g in the Forgejo Runner config, then restart the runner.' >&2
+          echo "Detected memory=${memory_limit:-unknown} bytes and CPU quota=${cpu_quota:-unknown}/${cpu_period:-unknown}." >&2
+          exit 1
+        fi
+
+    - name: Set up Java
+      uses: https://data.forgejo.org/actions/setup-java@v4
+      with:
+        java-version: '25'
+        distribution: temurin
+
+    - name: Build the wrapper and standalone JARs
+      shell: bash
+      env:
+        CI_VALIDATION: ${{ inputs.validation }}
+        GRADLE_OPTS: --sun-misc-unsafe-memory-access=allow
+        JAVA_TOOL_OPTIONS: -XX:ActiveProcessorCount=1 -XX:+UseSerialGC
+      run: |
+        # The new server's run numbers can overlap with older Modrinth versions.
+        export GITHUB_RUN_NUMBER="${GITHUB_RUN_NUMBER:?Missing workflow run number}-forgejo"
+        args=(
+          :fabricWrapper:build
+          --init-script .github/scripts/ci-build.init.gradle "-PciValidation=$CI_VALIDATION" -PciTestMaxHeap=384m
+          --no-daemon --no-parallel --max-workers=1 --stacktrace --console=plain --profile
+          '-Dorg.gradle.jvmargs=-Xmx768m -Dfile.encoding=UTF-8'
+          -Pkotlin.compiler.execution.strategy=in-process
+        )
+        if [[ "$IS_THIS_RELEASE" != true ]]; then
+          args+=(-x jacocoTestCoverageVerification)
+        fi
+        bash ./gradlew "${args[@]}"
+
+    - name: Capture Gradle timing report
+      if: ${{ !cancelled() }}
+      uses: https://data.forgejo.org/actions/upload-artifact@v3
+      with:
+        name: gradle-profile
+        path: build/reports/profile/
+        if-no-files-found: ignore
+        retention-days: 7

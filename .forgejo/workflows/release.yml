@@ -1,0 +1,64 @@
+name: release
+
+on:
+  workflow_dispatch:
+    inputs:
+      target_release_tag:
+        description: Existing or new Forgejo release tag
+        type: string
+        required: true
+
+env:
+  IS_THIS_RELEASE: 'true'
+
+jobs:
+  release:
+    if: github.ref == 'refs/heads/master' && github.repository == 'hana/litematica-printer'
+    runs-on: ubuntu-latest
+    container:
+      image: node:22-bookworm
+    steps:
+      - name: Validate release tag
+        shell: bash
+        env:
+          RELEASE_TAG: ${{ inputs.target_release_tag }}
+        run: |
+          if ! [[ "$RELEASE_TAG" =~ ^[a-zA-Z0-9][a-zA-Z0-9._/-]*$ ]] ||
+              ! git check-ref-format "refs/tags/$RELEASE_TAG"; then
+            echo 'Enter a valid release tag such as v0.7.2.1-beta31.' >&2
+            exit 1
+          fi
+
+      - uses: https://data.forgejo.org/actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: ./.forgejo/actions/gradle-package
+
+      - name: Collect release JARs
+        shell: bash
+        run: |
+          mkdir -p release-artifacts
+          cp fabricWrapper/build/libs/litematica-printer-beta*.jar \
+            fabricWrapper/build/libs/jars/*.jar release-artifacts/
+
+      - name: Upload JARs to Forgejo Release
+        uses: https://data.forgejo.org/actions/forgejo-release@v2.6.2
+        with:
+          url: ${{ github.server_url }}
+          repo: ${{ github.repository }}
+          tag: ${{ inputs.target_release_tag }}
+          direction: upload
+          release-dir: release-artifacts
+          prerelease: true
+
+      - name: Publish beta wrapper to Modrinth
+        shell: bash
+        env:
+          MODRINTH_TOKEN: ${{ secrets.MODRINTH_TOKEN }}
+          MODRINTH_VERSION_TYPE: beta
+          MODRINTH_CHANGELOG: |
+            Beta release `${{ inputs.target_release_tag }}`.
+
+            [View Forgejo release](${{ github.server_url }}/${{ github.repository }}/releases/tag/${{ inputs.target_release_tag }})
+        run: bash .github/scripts/publish-modrinth.sh

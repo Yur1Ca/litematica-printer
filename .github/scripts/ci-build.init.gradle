@@ -7,6 +7,15 @@ if (!(validation in ['main', 'full'])) {
     throw new GradleException("ciValidation must be 'main' or 'full', got '${validation}'")
 }
 
+def testMaxHeap = gradle.startParameter.projectProperties['ciTestMaxHeap']
+if (testMaxHeap) {
+    gradle.beforeProject { project ->
+        project.tasks.withType(Test).configureEach { test ->
+            test.maxHeapSize = testMaxHeap
+        }
+    }
+}
+
 if (validation == 'main') {
     gradle.projectsEvaluated { build ->
         // Init scripts also run for buildSrc; change only this repository's root build.

@@ -33,11 +33,12 @@ runs:
         fi
 
         if ! [[ "$memory_limit" =~ ^[0-9]+$ && "$cpu_quota" =~ ^[0-9]+$ && "$cpu_period" =~ ^[0-9]+$ ]] ||
-            (( memory_limit <= 0 || memory_limit > 2 * 1024 * 1024 * 1024 || cpu_quota <= 0 || cpu_quota > 2 * cpu_period )); then
-          echo 'Set container.options to --cpus=2 --memory=2g --memory-swap=2g in the Forgejo Runner config, then restart the runner.' >&2
+            (( memory_limit <= 0 || memory_limit > 4 * 1024 * 1024 * 1024 || cpu_quota <= 0 || cpu_quota > 2 * cpu_period )); then
+          echo 'Set container.options to --cpus=2 --memory=4g --memory-swap=4g in the Forgejo Runner config, then restart the runner.' >&2
           echo "Detected memory=${memory_limit:-unknown} bytes and CPU quota=${cpu_quota:-unknown}/${cpu_period:-unknown}." >&2
           exit 1
         fi
+        echo "Build container limits: memory=$memory_limit bytes, CPU quota=$cpu_quota/$cpu_period."
 
     - name: Set up Java
       uses: https://data.forgejo.org/actions/setup-java@v4
@@ -55,16 +56,25 @@ runs:
         # The new server's run numbers can overlap with older Modrinth versions.
         export GITHUB_RUN_NUMBER="${GITHUB_RUN_NUMBER:?Missing workflow run number}-forgejo"
         args=(
-          :fabricWrapper:build
-          --init-script .github/scripts/ci-build.init.gradle "-PciValidation=$CI_VALIDATION" -PciTestMaxHeap=384m
           --no-daemon --no-parallel --max-workers=1 --stacktrace --console=plain --profile
-          '-Dorg.gradle.jvmargs=-Xmx768m -Dfile.encoding=UTF-8'
           -Pkotlin.compiler.execution.strategy=in-process
         )
-        if [[ "$IS_THIS_RELEASE" != true ]]; then
-          args+=(-x jacocoTestCoverageVerification)
+        if [[ -r /sys/fs/cgroup/memory.events ]]; then
+          trap 'cat /sys/fs/cgroup/memory.events' EXIT
         fi
-        bash ./gradlew "${args[@]}"
+
+        # Exit the compile JVM before starting the test workers.
+        bash ./gradlew "${args[@]}" '-Dorg.gradle.jvmargs=-Xmx768m -Dfile.encoding=UTF-8' \
+          :fabricWrapper:build -x test -x jacocoTestCoverageVerification
+
+        checks=(
+          test -x :fabricWrapper:processResources
+          --init-script .github/scripts/ci-build.init.gradle "-PciValidation=$CI_VALIDATION" -PciTestMaxHeap=384m
+        )
+        if [[ "$IS_THIS_RELEASE" == true ]]; then
+          checks+=(jacocoTestCoverageVerification)
+        fi
+        bash ./gradlew "${args[@]}" '-Dorg.gradle.jvmargs=-Xmx512m -Dfile.encoding=UTF-8' "${checks[@]}"
 
     - name: Capture Gradle timing report
       if: ${{ !cancelled() }}

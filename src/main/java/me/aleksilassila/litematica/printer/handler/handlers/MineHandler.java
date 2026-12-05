@@ -39,6 +39,7 @@ import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.FallingBlock;
 import net.minecraft.world.level.block.LiquidBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.Vec3;
@@ -394,10 +395,26 @@ public class MineHandler extends FeatureModuleBase {
     }
 
     @Nullable
-    private MineBreakExecutor.Target refreshCandidate(BlockPos pos) {
+    private MineBreakExecutor.Target refreshCandidate(BlockPos queuedPos) {
+        BlockPos pos = queuedPos;
         BlockState state = this.isInSelectionRange(pos) ? this.getMineCandidateState(pos, true) : null;
-        MineBreakExecutor.Target target = state == null ? null : this.analyzer.analyze(pos, state);
-        if (target == null) this.candidates.remove(pos);
+        if (state != null && Configs.Mine.MINE_TRENCH_MODE.getBooleanValue()) {
+            // Keep discovery near the player and remove reachable falling blocks before their support.
+            for (BlockPos above = pos.above(); ; above = above.above()) {
+                BlockState upper = this.level.getBlockState(above);
+                if (!(upper.getBlock() instanceof FallingBlock) || !this.isInSelectionRange(above)
+                        || !this.isMineStateAllowed(above, upper, true)) break;
+                if (!this.canInspectMineTarget(above)) {
+                    this.candidates.remove(queuedPos);
+                    this.scanEngine.reoffer(NAME, queuedPos);
+                    return null;
+                }
+                pos = above;
+                state = upper;
+            }
+        }
+        MineBreakExecutor.Target target = state == null ? null : this.analyzer.analyze(pos, state, queuedPos);
+        if (target == null) this.candidates.remove(queuedPos);
         return target;
     }
 
@@ -460,27 +477,26 @@ public class MineHandler extends FeatureModuleBase {
             return null;
         }
 
-        if (!MinePlanner.canInspect(InteractionUtils.getRuntime().isRecentlyBroken(pos),
-                InteractionUtils.getRuntime().isPendingDelayedDestroy(pos))) {
-            return null;
-        }
-
+        if (!this.canInspectMineTarget(pos)) return null;
         BlockState state = this.level.getBlockState(pos);
-        if (!MinePlanner.isSolidTarget(state)) {
-            return null;
-        }
+        return this.isMineStateAllowed(pos, state, checkReach) ? state : null;
+    }
 
+    private boolean canInspectMineTarget(BlockPos pos) {
+        var interactions = InteractionUtils.getRuntime();
+        return MinePlanner.canInspect(interactions.isRecentlyBroken(pos), interactions.isPendingDelayedDestroy(pos));
+    }
+
+    private boolean isMineStateAllowed(BlockPos pos, BlockState state, boolean checkReach) {
+        if (!MinePlanner.isSolidTarget(state)) return false;
         boolean checkHardness = Configs.Break.BREAK_CHECK_HARDNESS.getBooleanValue();
         if (!MinePlanner.hardnessAllowed(checkHardness, checkHardness ? state.getDestroySpeed(this.level, pos) : 0.0F)) {
-            return null;
+            return false;
         }
 
-        if (!MinePlanner.allowed(!checkReach || this.canReachIterationPosition(pos),
+        return MinePlanner.allowed(!checkReach || this.canReachIterationPosition(pos),
                 () -> !this.player.blockActionRestricted(this.level, pos, this.gameMode.getPlayerMode()),
-                () -> mineRestriction(state))) {
-            return null;
-        }
-        return state;
+                () -> mineRestriction(state));
     }
 
     private void executeToolSession(Iterator<MineBreakExecutor.Target> orderedCandidates) {
@@ -504,7 +520,7 @@ public class MineHandler extends FeatureModuleBase {
                 failedPreparations.add(preparation);
             }
             if (blocked == null) blocked = new ArrayList<>();
-            blocked.add(firstTarget.pos());
+            blocked.add(firstTarget.queuedPos());
             // Keep a durability-blocked target at its rank for the next pass, while allowing
             // a later target to prepare a different safe tool through the same guard.
             if (!orderedCandidates.hasNext()) {
@@ -823,7 +839,7 @@ public class MineHandler extends FeatureModuleBase {
     }
 
     private boolean canBreakTrenchTarget(BlockPos pos) {
-        if (this.level == null) return false;
+        if (this.level == null || !this.canInspectMineTarget(pos)) return false;
         BlockState state = this.level.getBlockState(pos);
         return this.isTrenchBreakTarget(pos, state) && InteractionUtils.canBreakBlock(pos) && this.mineRestriction(state);
     }
@@ -846,7 +862,8 @@ public class MineHandler extends FeatureModuleBase {
             this.setIterationConsumedEffectiveExecution(false);
             return;
         }
-        if (this.activeMinePos != null && !this.activeMinePos.equals(pos)) {
+        if (!this.toolSession.hasInstantBudget() || this.activeMinePos != null && !this.activeMinePos.equals(pos)) {
+            this.setIterationConsumedEffectiveExecution(false);
             skipIteration.set(true);
             return;
         }
@@ -863,7 +880,7 @@ public class MineHandler extends FeatureModuleBase {
         } else {
             this.trenchFill.removeBreakTarget(pos);
         }
-        skipIteration.set(true);
+        skipIteration.set(this.toolSession.shouldStop(result, this.activeMinePos != null));
     }
 
     private static List<PrinterBox> trenchSourceBoxes(List<PrinterBox> boxes) {

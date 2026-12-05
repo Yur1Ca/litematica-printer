@@ -177,6 +177,48 @@ class MineSelectionRefreshTest {
         }
     }
 
+    @ParameterizedTest @CsvSource({"0,3", "2,2"})
+    void instantTrenchBreaksCanShareOneTickWithinTheMiningBudget(int budget, long expected) throws Exception {
+        try (var f = new Fixture(false)) {
+            Configs.Mine.MINE_TRENCH_MODE.setBooleanValue(true);
+            Configs.Break.BREAK_BLOCKS_PER_TICK.setIntegerValue(budget);
+            f.callToolSession("beginTick");
+            f.bounds(FIRST, FIRST);
+            for (BlockPos pos : List.of(FIRST.north(), FIRST.east(), FIRST.west())) {
+                f.candidates.state(pos, Blocks.SEAGRASS.defaultBlockState());
+            }
+            f.refreshTrench();
+            var ready = f.readyBreakTargets();
+            assertEquals(3, ready.size());
+            var stop = new AtomicReference<>(false);
+            for (BlockPos pos : ready) {
+                invoke(MineHandler.class, f.mining.mineHandler, "executeIteration",
+                        new Class<?>[]{BlockPos.class, AtomicReference.class}, pos, stop);
+                if (stop.get()) break;
+            }
+            assertEquals(expected, f.actions().stream().filter(action -> action == Action.START_DESTROY_BLOCK).count());
+        }
+    }
+
+    @ParameterizedTest @CsvSource({"true,2,2", "true,1,1", "false,2,0"})
+    void miningAColumnPrefersReachableSelectedSandAboveItsSupportOnlyInTrenches(
+            boolean trench, int selectionHeight, int firstBreakHeight) throws Exception {
+        try (var f = new Fixture(true)) {
+            Configs.Mine.MINE_TRENCH_MODE.setBooleanValue(trench);
+            f.bounds(FIRST, FIRST.above(selectionHeight));
+            f.candidates.state(FIRST, Blocks.STONE.defaultBlockState());
+            f.candidates.state(FIRST.above(), Blocks.SAND.defaultBlockState());
+            f.candidates.state(FIRST.above(2), Blocks.SAND.defaultBlockState());
+            f.iterate(FIRST);
+
+            f.dispatch();
+
+            assertEquals(List.of(FIRST.above(firstBreakHeight)), f.mining.connection.packets.stream()
+                    .filter(packet -> packet.getAction() == Action.START_DESTROY_BLOCK)
+                    .map(net.minecraft.network.protocol.game.ServerboundPlayerActionPacket::getPos).toList());
+        }
+    }
+
     @Test void aDryTrenchQueuesBuddingAmethystOnlyOnItsSidesAndFloor() throws Exception {
         try (var f = new Fixture(false)) {
             Configs.Mine.MINE_TRENCH_MODE.setBooleanValue(true);

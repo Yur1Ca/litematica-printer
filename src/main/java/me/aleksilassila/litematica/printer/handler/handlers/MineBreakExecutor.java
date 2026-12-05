@@ -52,7 +52,7 @@ final class MineBreakExecutor {
     }
 
     @Nullable
-    public Target analyze(BlockPos pos, BlockState state) {
+    public Target analyze(BlockPos pos, BlockState state, BlockPos queuedPos) {
         LocalPlayer player = this.client.player;
         ClientLevel level = this.client.level;
         if (player == null || level == null || !level.getWorldBorder().isWithinBounds(pos)) {
@@ -62,6 +62,7 @@ final class MineBreakExecutor {
         if (player.getAbilities().instabuild) {
             return new Target(
                     pos.immutable(),
+                    queuedPos,
                     state,
                     1.0F,
                     1.0F,
@@ -80,6 +81,7 @@ final class MineBreakExecutor {
         }
         return new Target(
                 pos.immutable(),
+                queuedPos,
                 state,
                 currentProgress,
                 bestProgress,
@@ -209,6 +211,7 @@ final class MineBreakExecutor {
 
     public static final class Target {
         private final BlockPos pos;
+        private final BlockPos queuedPos;
         private final BlockState state;
         private final float currentProgress;
         private final float bestProgress;
@@ -217,9 +220,10 @@ final class MineBreakExecutor {
         private final boolean currentPreservesDrops;
         private final boolean bestPreservesDrops;
 
-        private Target(BlockPos pos, BlockState state, float currentProgress, float bestProgress, Direction direction, Item bestToolItem,
+        private Target(BlockPos pos, BlockPos queuedPos, BlockState state, float currentProgress, float bestProgress, Direction direction, Item bestToolItem,
                        boolean currentPreservesDrops, boolean bestPreservesDrops) {
             this.pos = pos;
+            this.queuedPos = queuedPos;
             this.state = state;
             this.currentProgress = currentProgress;
             this.bestProgress = bestProgress;
@@ -231,6 +235,10 @@ final class MineBreakExecutor {
 
         public BlockPos pos() {
             return this.pos;
+        }
+
+        BlockPos queuedPos() {
+            return this.queuedPos;
         }
 
         public BlockState state() {

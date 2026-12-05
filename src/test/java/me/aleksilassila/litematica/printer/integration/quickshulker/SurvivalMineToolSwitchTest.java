@@ -65,6 +65,7 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.ClassWriter;
 import org.objectweb.asm.Opcodes;
@@ -578,6 +579,31 @@ class SurvivalMineToolSwitchTest {
             mine(tool, TARGET.east(2), true);
             assertCalibrationBatch(transport, 1);
             assertEquals(1, tool.connection.stacksAtStart.size(), "A tool disappearing from its recorded slot still invalidates its budget");
+        }
+    }
+
+    @ParameterizedTest @ValueSource(ints = {63, 0})
+    void heldFillMaterialConsumptionDoesNotRecalibrateMiningTools(int remainingSandstone) throws Exception {
+        try (var reserve = new ReserveSetting(20);
+             var f = new MineSelectionRefreshTest.Fixture(false);
+             var optional = new OptionalToolBindings(false);
+             var tool = new ToolFixture(f)) {
+            var transport = tool.enableCalibrationTransport();
+            prepareProtectedMining(f, tool, 100, true, true);
+            f.candidates.setSlot(5, new ItemStack(Items.SANDSTONE, 64));
+            advanceMiningTick(f, tool, 0);
+            mine(tool, TARGET, true);
+            assertEquals(1, tool.connection.stacksAtStart.size());
+
+            f.candidates.selectSlot(5);
+            f.candidates.setSlot(5, remainingSandstone == 0 ? ItemStack.EMPTY : new ItemStack(Items.SANDSTONE, remainingSandstone));
+            advanceMiningTick(f, tool, 1);
+            mine(tool, TARGET.east(), true);
+            advanceMiningTick(f, tool, 2);
+            mine(tool, TARGET.east(), true);
+
+            assertTrue(transport.batches.isEmpty(), "The selected material has no durability balance to recalibrate");
+            assertEquals(2, tool.connection.stacksAtStart.size(), "Mining should resume with the protected tool");
         }
     }
 

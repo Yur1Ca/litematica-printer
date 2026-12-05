@@ -591,7 +591,7 @@ class TrenchFillIntegrationTest {
                 f.level.tick += 10;
             }
             assertTrue(handler.canIterationBlockPos(target));
-            assertTrue(handler.iterate(target));
+            assertFalse(handler.iterate(target), "A missing fill material should only end the fill turn");
             assertEquals(1, f.requests.size());
             assertEquals(List.of(Items.COBBLESTONE), f.requests.getFirst().acceptedItems());
             assertFalse(handler.canIterationBlockPos(target), "Wait for the pending request before asking again");

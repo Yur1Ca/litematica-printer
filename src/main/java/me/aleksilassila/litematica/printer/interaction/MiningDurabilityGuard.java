@@ -77,11 +77,8 @@ public final class MiningDurabilityGuard {
         if (!this.enabled() || this.client.player.getAbilities().instabuild) return true;
         if (slot < 0 || slot >= SLOTS || !this.initialized || this.dirty || this.pending != null
                 || this.calibratedMutation != this.mutations.get()) return false;
-        ItemStack stack = this.stack(slot);
-        // Material counts can change while collecting drops; they carry no durability credit.
-        ItemStack baseline = this.baselines[slot];
-        if (!stack.isDamageableItem() && baseline != null && !baseline.isDamageableItem()) return true;
         if (!this.observeSlot(slot)) return false;
+        ItemStack stack = this.stack(slot);
         int cost = this.cost(stack, state, pos);
         return cost == 0 || (long) this.remaining[slot] >= this.reserveFloor(stack) + cost;
     }
@@ -250,6 +247,9 @@ public final class MiningDurabilityGuard {
         if (slot < 0 || slot >= SLOTS) return false;
         ItemStack current = this.stack(slot);
         ItemStack before = this.baselines[slot];
+        // Consumption and pickups can replace a material stack while it is selected.
+        // Neither state holds durability credit. A slot that held a tool still needs verification.
+        if (before != null && !before.isDamageableItem() && !current.isDamageableItem()) return true;
         if (current == this.identities[slot]) {
             if (before != null && current.getDamageValue() < before.getDamageValue()) {
                 this.dirty = true;

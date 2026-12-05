@@ -5,6 +5,8 @@ import com.google.common.collect.ImmutableList;
 import me.aleksilassila.litematica.printer.config.Configs;
 import me.aleksilassila.litematica.printer.core.runtime.RuntimeComponent;
 import me.aleksilassila.litematica.printer.core.runtime.RuntimeEvent;
+import me.aleksilassila.litematica.printer.enums.FillBlockModeType;
+import me.aleksilassila.litematica.printer.handler.handlers.FillHandler;
 import me.aleksilassila.litematica.printer.handler.handlers.GuiHandler;
 import me.aleksilassila.litematica.printer.core.action.ResourceLease;
 import me.aleksilassila.litematica.printer.utils.ConfigUtils;
@@ -13,11 +15,14 @@ import me.aleksilassila.litematica.printer.runtime.PrinterRuntime;
 
 
 final class TickScheduler implements RuntimeComponent {
+    private static final int MINE_FILL_BATCH_TICKS = 4;
     private final ImmutableList<FeatureModuleBase> modules;
     private final PrinterRuntime runtime;
     private int packetTick;
     private String lastPauseReason;
     private int roundRobinOffset;
+    private boolean fillFirst;
+    private int mineFillBatchTicks;
 
     TickScheduler(ImmutableList<FeatureModuleBase> modules, PrinterRuntime runtime) {
         this.modules = modules;
@@ -51,6 +56,26 @@ final class TickScheduler implements RuntimeComponent {
         if (lagPaused || inventoryBusy) {
             return;
         }
+        if (!this.tickActions(context)) return;
+        if (this.runtime.actionBroker().isWaitingForLook()) this.pause("send_queue_wait_modify_look");
+        else this.resume();
+    }
+
+    private boolean tickActions(TickContext context) {
+        if (ConfigUtils.isMultiMode() && context.player != null && !context.player.getAbilities().instabuild
+                && Configs.Core.MINE.getBooleanValue() && Configs.Core.FILL.getBooleanValue()
+                && Configs.Fill.FILL_BLOCK_MODE.getOptionListValue() == FillBlockModeType.BLOCKLIST
+                && !Configs.Core.PRINT.getBooleanValue() && !Configs.Core.FLUID.getBooleanValue()
+                && !Configs.Core.COVER.getBooleanValue() && !Configs.Hotkeys.BEDROCK.getBooleanValue()
+                && !Configs.Mine.MINE_TRENCH_MODE.getBooleanValue()) {
+            if (this.tickMineFillBatch(context)) return true;
+            if (this.pauseForInventoryState("between_modules")) return false;
+            this.changeMineFillTurn();
+            this.tickMineFillBatch(context);
+            return true;
+        }
+        this.fillFirst = false;
+        this.mineFillBatchTicks = 0;
         int actionableCount = Math.max(0, this.modules.size() - 1);
         if (actionableCount > 0) {
             int startIndex = this.roundRobinOffset % actionableCount;
@@ -61,14 +86,34 @@ final class TickScheduler implements RuntimeComponent {
                 FeatureModuleBase module = this.modules.get(1 + (startIndex + offset) % actionableCount);
                 if (multiMode && module.isConfigAllowExecute()) {
                     // A preceding feature may have started a hand switch or opened a container this tick.
-                    if (ranEnabledModule && this.pauseForInventoryState("between_modules")) return;
+                    if (ranEnabledModule && this.pauseForInventoryState("between_modules")) return false;
                     ranEnabledModule = true;
                 }
                 module.tick(context);
             }
         }
-        if (this.runtime.actionBroker().isWaitingForLook()) this.pause("send_queue_wait_modify_look");
-        else this.resume();
+        return true;
+    }
+
+    private boolean tickMineFillBatch(TickContext context) {
+        var features = this.runtime.modules();
+        if (this.fillFirst) {
+            features.fill().tick(context);
+            if (!features.fill().sentPlacementThisTick()) return false;
+        } else {
+            features.mine().tick(context);
+            if (!features.mine().madeMiningProgress()) {
+                return this.runtime.actionBroker().isResourceHeldByOther(ResourceLease.MAIN_HAND, FillHandler.NAME);
+            }
+        }
+        // Keep using the current hand while doing work. An idle turn yields immediately.
+        if (++this.mineFillBatchTicks >= MINE_FILL_BATCH_TICKS) this.changeMineFillTurn();
+        return true;
+    }
+
+    private void changeMineFillTurn() {
+        this.fillFirst = !this.fillFirst;
+        this.mineFillBatchTicks = 0;
     }
 
     int getPacketTick() {
@@ -87,6 +132,8 @@ final class TickScheduler implements RuntimeComponent {
         this.packetTick = 0;
         this.lastPauseReason = null;
         this.roundRobinOffset = 0;
+        this.fillFirst = false;
+        this.mineFillBatchTicks = 0;
     }
 
     @Override

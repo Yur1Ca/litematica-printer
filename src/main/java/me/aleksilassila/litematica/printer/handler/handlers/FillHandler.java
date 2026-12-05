@@ -12,6 +12,7 @@ import me.aleksilassila.litematica.printer.enums.FillBlockModeType;
 import me.aleksilassila.litematica.printer.enums.PrintModeType;
 import me.aleksilassila.litematica.printer.handler.HudStatsManager;
 import me.aleksilassila.litematica.printer.handler.HudStatus;
+import me.aleksilassila.litematica.printer.handler.TickContext;
 import me.aleksilassila.litematica.printer.I18n;
 import me.aleksilassila.litematica.printer.handler.FeatureModuleBase;
 import me.aleksilassila.litematica.printer.core.runtime.RuntimeEvent;
@@ -62,6 +63,7 @@ public class FillHandler extends FeatureModuleBase {
     private int fillScanConfigHash;
     private Item rejectedPlacementItem;
     private int observedFillScanConfigHash = Integer.MIN_VALUE;
+    private boolean sentPlacementThisTick;
     private final Set<BlockPos> retryTargets = new BoundedTargetSet(BoundedTargetSet.DEFAULT_CAPACITY, null,
             pos -> this.scanEngine.reoffer(this.getId(), pos));
     private final Set<BlockPos> inFlightTargets = new LinkedHashSet<>();
@@ -70,6 +72,14 @@ public class FillHandler extends FeatureModuleBase {
     public FillHandler(PrinterRuntime runtime) {
         this(runtime, new ConfiguredPlacementSettings());
     }
+
+    @Override
+    public void tick(TickContext context) {
+        this.sentPlacementThisTick = false;
+        super.tick(context);
+    }
+
+    public boolean sentPlacementThisTick() { return this.sentPlacementThisTick; }
 
     public FillHandler(PrinterRuntime runtime, SharedPlacementSettings placementSettings) {
         super(runtime, NAME, PrintModeType.FILL, Configs.Core.FILL, Configs.Fill.FILL_SELECTION_TYPE, true);
@@ -462,6 +472,7 @@ public class FillHandler extends FeatureModuleBase {
             return;
         }
         BlockPos retainedPos = blockPos.immutable();
+        this.sentPlacementThisTick = true;
         this.retryTargets.remove(blockPos);
         this.inFlightTargets.add(retainedPos);
         this.inFlightSince.put(retainedPos, this.level.getGameTime());

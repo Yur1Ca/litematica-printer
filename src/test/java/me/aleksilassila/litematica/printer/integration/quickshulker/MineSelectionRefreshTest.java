@@ -464,6 +464,8 @@ class MineSelectionRefreshTest {
             f.mining.controller.confirmServerBlockUpdate(FIRST, true);
             f.advanceTick();
             f.continueActive();
+            assertTrue(f.mining.mineHandler.madeMiningProgress(),
+                    "A server-confirmed break counts as progress even if no new packets were sent this tick");
             assertTrue(broker.tryAcquire("print", EnumSet.of(ResourceLease.MAIN_HAND, ResourceLease.LOOK), 0L),
                     "The same hand becomes available when the server confirms the break");
         }

@@ -179,6 +179,12 @@ final class MineCandidateRefreshFixture implements AutoCloseable {
             if (this.trenchWorld != null) return this.trenchWorld.getOrDefault(pos, Blocks.AIR.defaultBlockState());
             return section.getBlockState(pos.getX() & 15, pos.getY() & 15, pos.getZ() & 15);
         }
+
+        @Override void predictDestroy(BlockPos pos) {
+            if (this.trenchWorld != null) this.state = this.getBlockState(pos);
+            super.predictDestroy(pos);
+            if (this.trenchWorld != null) this.trenchWorld.put(pos.immutable(), this.state);
+        }
     }
 
     void state(BlockPos pos, BlockState state) {

@@ -376,7 +376,7 @@ public class MineHandler extends FeatureModuleBase {
                 || this.trenchFillStopped && this.trenchHandBusy()) {
             return;
         }
-        this.executeToolSession(this.refreshCandidateTargets(work, actionNanos));
+        this.executeToolSession(work, actionNanos);
     }
 
     private Iterator<MineBreakExecutor.Target> refreshCandidateTargets(@Nullable ScanWorkSlice work, long actionNanos) {
@@ -499,7 +499,8 @@ public class MineHandler extends FeatureModuleBase {
                 () -> mineRestriction(state));
     }
 
-    private void executeToolSession(Iterator<MineBreakExecutor.Target> orderedCandidates) {
+    private void executeToolSession(@Nullable ScanWorkSlice work, long actionNanos) {
+        var orderedCandidates = this.refreshCandidateTargets(work, actionNanos);
         if (!orderedCandidates.hasNext()) return;
         MineBreakExecutor.Target firstTarget = orderedCandidates.next();
         List<BlockPos> blocked = null;
@@ -537,11 +538,13 @@ public class MineHandler extends FeatureModuleBase {
         // 0 = unlimited). The controller has no per-call fast budget — delta>=0.7 blocks always
         // take the same-tick START+STOP path, throttled only by the session budget and the
         // durability guard.
-        if (this.toolSession.shouldStop(result, this.activeMinePos != null)) {
-            return;
-        }
-        while (this.toolSession.hasInstantBudget() && orderedCandidates.hasNext()) {
-            MineBreakExecutor.Target queuedTarget = orderedCandidates.next();
+        MineBreakExecutor.Target previousTarget = firstTarget;
+        while (!this.toolSession.shouldStop(result, this.activeMinePos != null)) {
+            MineBreakExecutor.Target queuedTarget = this.nextTrenchColumnTarget(previousTarget, result, work, actionNanos);
+            if (queuedTarget == null) {
+                if (!orderedCandidates.hasNext()) break;
+                queuedTarget = orderedCandidates.next();
+            }
             boolean switchTool = !this.toolSession.matchesSessionTool(this.analyzer, queuedTarget)
                     || !this.analyzer.isCurrentToolEffective(queuedTarget);
             if (!this.toolSession.ensureHandToolProtected(this.player, queuedTarget)) {
@@ -550,10 +553,22 @@ public class MineHandler extends FeatureModuleBase {
             // Prepare the next construction rank now; the controller retains any switch wait.
             if (switchTool) this.toolSession.startSession(queuedTarget);
             result = this.executeSessionTarget(queuedTarget, switchTool);
-            if (this.toolSession.shouldStop(result, this.activeMinePos != null)) {
-                break;
-            }
+            previousTarget = queuedTarget;
         }
+    }
+
+    @Nullable
+    private MineBreakExecutor.Target nextTrenchColumnTarget(MineBreakExecutor.Target previous, BlockBreakResult result,
+                                                            @Nullable ScanWorkSlice work, long actionNanos) {
+        if (result != BlockBreakResult.COMPLETED || previous.pos().equals(previous.queuedPos())
+                || !this.level.getBlockState(previous.pos()).isAir()) return null;
+        if (work != null && (work.isTimeExceeded(actionNanos + this.additionalIterationActionNanos())
+                || !work.tryAdvance())) return null;
+
+        // The cleared block was reached through this column, so only recheck its immediate support.
+        BlockPos pos = previous.pos().below();
+        BlockState state = this.isInSelectionRange(pos) ? this.getMineCandidateState(pos, true) : null;
+        return state == null ? null : this.analyzer.analyze(pos, state, previous.queuedPos());
     }
 
     private record ToolPreparationKey(BlockState state, Item bestToolItem, Item heldItem,

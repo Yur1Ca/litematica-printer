@@ -219,6 +219,32 @@ class MineSelectionRefreshTest {
         }
     }
 
+    @ParameterizedTest @CsvSource({"0,false,4", "2,false,2", "0,true,1"})
+    void aTrenchColumnContinuesDownwardWithinTheCurrentBreakBudget(int budget, boolean delayed, int count)
+            throws Exception {
+        try (var f = new Fixture(false)) {
+            Configs.Mine.MINE_TRENCH_MODE.setBooleanValue(true);
+            Configs.Break.BREAK_USE_DELAYED_DESTROY.setBooleanValue(delayed);
+            Configs.Break.BREAK_BLOCKS_PER_TICK.setIntegerValue(budget);
+            f.callToolSession("beginTick");
+            f.mining.player.speed = 30.0F;
+            var column = List.of(FIRST.above(3), FIRST.above(2), FIRST.above(), FIRST);
+            f.bounds(FIRST, column.getFirst());
+            f.candidates.level.trenchWorld = new java.util.HashMap<>();
+            for (BlockPos pos : column) {
+                f.candidates.level.trenchWorld.put(pos, Blocks.SAND.defaultBlockState());
+            }
+            f.iterate(FIRST);
+
+            f.dispatch();
+
+            assertEquals(column.subList(0, count), f.mining.connection.packets.stream()
+                    .filter(packet -> packet.getAction() == Action.START_DESTROY_BLOCK)
+                    .map(net.minecraft.network.protocol.game.ServerboundPlayerActionPacket::getPos).toList());
+            assertEquals(delayed ? 0 : count, f.mining.port.localDestroys);
+        }
+    }
+
     @Test void aDryTrenchQueuesBuddingAmethystOnlyOnItsSidesAndFloor() throws Exception {
         try (var f = new Fixture(false)) {
             Configs.Mine.MINE_TRENCH_MODE.setBooleanValue(true);

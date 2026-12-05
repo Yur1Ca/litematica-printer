@@ -130,6 +130,14 @@ Litematica Printer — Hana 是一个客户端 Fabric 模组，为 Litematica �
 
 ![推荐的快捷选择栏位](预设位置.png)
 
+### 客户端调试日志
+
+1. 在启动器里找到当前实例的 **JVM 参数**，添加 `-Dprint.debug=true`，然后重启游戏。
+2. 复现问题，记下当时的操作和大致时间。
+3. 在下次启动游戏前，把当前实例的 `logs/latest.log` 附到反馈中。搜索 `[PrinterDebug] client started` 可以确认调试已开启。其他带 `[PrinterDebug]` 的记录可以查到工作暂停的原因、材料取自哪里，以及放置、挖掘或容器搬运的结果。
+
+调试日志默认关闭。同类高频事件会抽样记录，连续放很多方块或多次切换工具时，可能只看到其中一次。排查完后移除参数并重启即可关闭。如果还保留着旧的调试参数，改用 `-Dprint.debug=false` 并重启即可统一关闭。
+
 ## 反馈与交流
 
 - 安装帮助、配置问题、兼容性讨论和一般交流请使用 [GitHub Discussions](https://github.com/Yur1Ca/litematica-printer/discussions)。

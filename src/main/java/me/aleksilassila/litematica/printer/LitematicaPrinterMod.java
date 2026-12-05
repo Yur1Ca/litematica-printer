@@ -20,6 +20,7 @@ public class LitematicaPrinterMod implements ModInitializer, ClientModInitialize
 
     @Override
     public void onInitializeClient() {
+        if (PrinterDebug.ENABLED) PrinterDebug.log("client started version={}", Reference.VERSION);
         // 必须在这一步注册：再晚就来不及和服务端协商通道了
         VoidWarehouseRestockNetwork.init();
         // 材料列表的库存查询：注册两条通道 + 收包器；真正发包由下面的 tick 驱动

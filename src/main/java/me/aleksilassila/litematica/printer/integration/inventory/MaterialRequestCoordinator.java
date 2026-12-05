@@ -1,5 +1,6 @@
 package me.aleksilassila.litematica.printer.integration.inventory;
 
+import me.aleksilassila.litematica.printer.PrinterDebug;
 import me.aleksilassila.litematica.printer.core.runtime.RuntimeComponent;
 import me.aleksilassila.litematica.printer.core.runtime.RuntimeEvent;
 import net.minecraft.client.player.LocalPlayer;
@@ -221,15 +222,15 @@ public final class MaterialRequestCoordinator implements RuntimeComponent {
                 result = provider.status(this.active.request);
             } else {
                 result = provider.request(this.active.request, inventoryChecked);
+                if (PrinterDebug.ENABLED && result.state() != MaterialReservation.State.UNAVAILABLE && PrinterDebug.MATERIAL_REQUEST.sample()) PrinterDebug.log("material request token={} source={} item={} provider={} result={}",
+                        this.active.request.token(), this.active.request.source(), this.active.request.preferredItem(), provider.id(), result.state());
                 this.active = this.active.startedAt(this.tick);
             }
 
-            if (result.state() == MaterialReservation.State.CANCELLED) {
-                this.active = null;
-                return result;
-            }
-            if (result.state() == MaterialReservation.State.AVAILABLE) {
-                if (this.active.request.source() == MaterialRequest.Source.PICK_BLOCK) {
+            if (result.state() == MaterialReservation.State.AVAILABLE || result.state() == MaterialReservation.State.CANCELLED) {
+                if (PrinterDebug.MATERIAL_RESULT.sample()) PrinterDebug.log("material finished token={} source={} item={} provider={} result={}",
+                        this.active.request.token(), this.active.request.source(), this.active.request.preferredItem(), provider.id(), result.state());
+                if (result.state() == MaterialReservation.State.AVAILABLE && this.active.request.source() == MaterialRequest.Source.PICK_BLOCK) {
                     this.deliveredPickToken = this.active.request.token();
                 }
                 this.active = null;
@@ -251,12 +252,20 @@ public final class MaterialRequestCoordinator implements RuntimeComponent {
                 // A timed-out provider may still own inventory/main-hand leases. Release its
                 // operation before advancing, otherwise an unavailable material can permanently
                 // block printing even though the coordinator itself is no longer busy.
+                if (PrinterDebug.MATERIAL_TIMEOUT.sample()) PrinterDebug.log("material timeout token={} source={} item={} provider={} waitedTicks={}",
+                        this.active.request.token(), this.active.request.source(), this.active.request.preferredItem(), provider.id(),
+                        this.tick - this.active.providerStartedTick);
                 provider.reset();
+            } else if (PrinterDebug.MATERIAL_FALLBACK.sample()) {
+                PrinterDebug.log("material provider unavailable token={} item={} provider={}", this.active.request.token(),
+                        this.active.request.preferredItem(), provider.id());
             }
             this.active = this.active.nextProvider(this.tick);
         }
 
         long token = this.active == null ? 0L : this.active.request.token();
+        if (this.active != null && PrinterDebug.MATERIAL_MISSING.sample()) PrinterDebug.log("material unavailable token={} source={} item={}",
+                token, this.active.request.source(), this.active.request.preferredItem());
         this.active = null;
         return new MaterialReservation(token, MaterialReservation.State.UNAVAILABLE);
     }

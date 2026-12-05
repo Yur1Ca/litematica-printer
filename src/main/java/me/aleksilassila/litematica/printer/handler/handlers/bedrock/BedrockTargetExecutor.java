@@ -1,5 +1,6 @@
 package me.aleksilassila.litematica.printer.handler.handlers.bedrock;
 
+import me.aleksilassila.litematica.printer.PrinterDebug;
 import me.aleksilassila.litematica.printer.config.Configs;
 import me.aleksilassila.litematica.printer.handler.HudStatsManager;
 import me.aleksilassila.litematica.printer.utils.InventoryUtils;
@@ -239,7 +240,7 @@ final class BedrockTargetExecutor {
             String reason,
             ClientLevel level
     ) {
-        BedrockDiagnostics.trace(target, reason == null ? "retired" : "retired:" + reason);
+        BedrockDiagnostics.trace(PrinterDebug.BEDROCK_END, target, reason);
         if (target.getStatus() == BedrockTarget.Status.FAILED
                 || target.getStatus() == BedrockTarget.Status.STUCK) {
             this.retryCooldown.accept(target.getBedrockPos(), FAILURE_RETRY_COOLDOWN_TICKS);

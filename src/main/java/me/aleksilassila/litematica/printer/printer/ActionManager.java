@@ -1,5 +1,6 @@
 package me.aleksilassila.litematica.printer.printer;
 
+import me.aleksilassila.litematica.printer.PrinterDebug;
 import java.util.Objects;
 import java.util.function.Function;
 import me.aleksilassila.litematica.printer.feature.FeatureActionPolicies;
@@ -314,8 +315,6 @@ public class ActionManager {
                 if (reserveAllowance <= 0) {
                     break;
                 }
-                me.aleksilassila.litematica.printer.integration.quickshulker.QuickShulkerDiagnostics.placement(
-                        player, click.target, click.side, click.expectedItems);
                 boolean interactionAccepted;
                 boolean interactionDispatched;
                 if (click.waterSurfacePlacement) {
@@ -414,6 +413,9 @@ public class ActionManager {
     }
 
     private SendResult finish(QueuedClick click, SendResult result) {
+        if (PrinterDebug.ENABLED && (result == SendResult.SENT ? PrinterDebug.PLACE_SENT : PrinterDebug.PLACE_REJECTED).sample()) {
+            PrinterDebug.log("placement result={} target={} face={}", result, click.target, click.side);
+        }
         Consumer<SendResult> completionListener = click.completionListener;
         this.clearQueue();
         if (completionListener != null) {

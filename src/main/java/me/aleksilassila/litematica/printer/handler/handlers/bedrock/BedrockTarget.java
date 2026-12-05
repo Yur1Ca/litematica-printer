@@ -1,5 +1,6 @@
 package me.aleksilassila.litematica.printer.handler.handlers.bedrock;
 
+import me.aleksilassila.litematica.printer.PrinterDebug;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.block.Block;
@@ -240,14 +241,17 @@ public class BedrockTarget implements BedrockTargetStatusResolver.Host, BedrockT
         // An in-flight reverse placement can replace this anchor after the bedrock is gone.
         this.footprint.recordTemporary(this.bedrockPos);
         if (this.networkSync != null) this.networkSync.beginAttempt(this.bedrockPos, this.getMachineFootprint());
-        BedrockDiagnostics.trace(this, "dispatched");
+        BedrockDiagnostics.trace(PrinterDebug.BEDROCK_START, this, "dispatched");
     }
 
     @Override
     public int postExecuteSyncTimeoutTicks() { return BedrockNetworkSync.DEFAULT_CONFIRMATION_TIMEOUT_TICKS; }
 
     @Override
-    public void recordNetworkTimeout() { if (this.networkSync != null) this.networkSync.recordTimeout(this.bedrockPos); }
+    public void recordNetworkTimeout() {
+        if (this.networkSync != null) this.networkSync.recordTimeout(this.bedrockPos);
+        BedrockDiagnostics.trace(PrinterDebug.BEDROCK_TIMEOUT, this, "confirmation_timeout");
+    }
 
     @Override
     public boolean canBuildInitialMachine() {
@@ -270,7 +274,7 @@ public class BedrockTarget implements BedrockTargetStatusResolver.Host, BedrockT
 
     @Override
     public void resetPostExecuteAttempt(Status recoveryStatus) {
-        BedrockDiagnostics.trace(this, "restart:" + recoveryStatus);
+        BedrockDiagnostics.trace(PrinterDebug.BEDROCK_RETRY, this, recoveryStatus);
         if (this.networkSync != null) {
             this.networkSync.recordRetry(this.bedrockPos);
         }

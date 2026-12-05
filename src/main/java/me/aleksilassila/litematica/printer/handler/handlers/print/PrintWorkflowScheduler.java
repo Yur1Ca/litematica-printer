@@ -1,5 +1,6 @@
 package me.aleksilassila.litematica.printer.handler.handlers.print;
 
+import me.aleksilassila.litematica.printer.PrinterDebug;
 import fi.dy.masa.litematica.world.WorldSchematic;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
@@ -296,6 +297,8 @@ public final class PrintWorkflowScheduler {
         this.readyKeys.remove(key);
         this.wakeKeys.remove(key);
         var stage = task instanceof WaterPrintTask water ? water.stage() : null;
+        if (PrinterDebug.WORKFLOW.sample()) PrinterDebug.log("workflow waiting pos={} target={} waterStage={} pending={}",
+                context.blockPos, context.requiredState, stage, pending);
         this.materialWaits.put(key, new MaterialWait(alternatives, this.tickClock.getAsLong() + (pending ? 1L : 20L), stage));
     }
 

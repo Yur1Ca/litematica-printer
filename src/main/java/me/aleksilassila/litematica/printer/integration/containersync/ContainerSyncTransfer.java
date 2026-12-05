@@ -152,8 +152,6 @@ public final class ContainerSyncTransfer {
         unexpected = null;
         sentAt = now;
         port.click(step.slot(), step.button());
-        me.aleksilassila.litematica.printer.integration.quickshulker.QuickShulkerDiagnostics.log(
-                "container-sync click step=" + next + " slot=" + step.slot() + " button=" + step.button());
     }
 
     public void observe(Object context, List<ItemStack> items, ItemStack carried) {
@@ -178,8 +176,6 @@ public final class ContainerSyncTransfer {
             unexpected = null;
             if (recovery != null) finish(cancellationRecovery ? null : "SERVER_CHANGED");
             else {
-                me.aleksilassila.litematica.printer.integration.quickshulker.QuickShulkerDiagnostics.log(
-                        "container-sync confirmed step=" + next);
                 next++;
             }
         } else if (items.size() == expected.items().size()) {

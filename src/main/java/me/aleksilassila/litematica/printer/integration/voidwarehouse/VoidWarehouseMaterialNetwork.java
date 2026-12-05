@@ -1,5 +1,6 @@
 package me.aleksilassila.litematica.printer.integration.voidwarehouse;
 
+import me.aleksilassila.litematica.printer.PrinterDebug;
 import com.google.common.collect.ImmutableList;
 import fi.dy.masa.litematica.data.DataManager;
 import fi.dy.masa.litematica.gui.GuiMaterialList;
@@ -164,6 +165,7 @@ public final class VoidWarehouseMaterialNetwork {
                 return;
             }
             // 超时：放行下一轮，否则一次丢包会把刷新永久卡死。
+            if (PrinterDebug.WAREHOUSE_QUERY.sample()) PrinterDebug.log("warehouse material list timeout nonce={} waitedTicks={}", latestNonce, now - sentAtTick);
             pending = false;
         }
         if (now < rejectedUntilTick) {
@@ -286,6 +288,7 @@ public final class VoidWarehouseMaterialNetwork {
             return;
         }
         pending = false;
+        if (PrinterDebug.WAREHOUSE_QUERY_RESULT.sample()) PrinterDebug.log("warehouse material list nonce={} status={}", payload.nonce(), payload.status());
         if (payload.status() == PrinterQueryResultPayload.RULE_OFF) {
             // 服主没开规则：退避到一分钟一次，中途开了也能自动恢复。
             rejectedUntilTick = currentTick() + REJECT_BACKOFF_TICKS;

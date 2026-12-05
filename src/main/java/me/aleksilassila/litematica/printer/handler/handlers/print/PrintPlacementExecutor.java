@@ -1,5 +1,6 @@
 package me.aleksilassila.litematica.printer.handler.handlers.print;
 
+import me.aleksilassila.litematica.printer.PrinterDebug;
 import me.aleksilassila.litematica.printer.I18n;
 import me.aleksilassila.litematica.printer.config.Configs;
 import me.aleksilassila.litematica.printer.core.action.ResourceLease;
@@ -218,7 +219,7 @@ public final class PrintPlacementExecutor {
             this.hudStats.recordDeferred(HudStatsManager.Mode.PRINT, HudStatus.PLACEMENT_NOT_SENT);
             return PrintPlacementResult.deferred(false);
         }
-        if (warehouseConfigured && warehouseRoute == VoidWarehousePlacementPolicy.Route.INVENTORY) {
+        if (PrinterDebug.ENABLED && warehouseConfigured && warehouseRoute == VoidWarehousePlacementPolicy.Route.INVENTORY) {
             VoidWarehousePlacementNetwork.recordInventoryFallback(requiredItems, blockPos,
                     action.getClass().getSimpleName(), warehouseEligible, hitModifier != null);
         }

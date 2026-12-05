@@ -130,6 +130,14 @@ If a vanilla block is placed incorrectly even at a conservative work interval, s
 
 ![Recommended pick-block slots](预设位置.png)
 
+### Client debug logging
+
+1. In your launcher's **JVM arguments** for this Minecraft instance, add `-Dprint.debug=true` and restart the game.
+2. Reproduce the issue and note what you were doing and the approximate time.
+3. Before starting the game again, attach the instance's `logs/latest.log` to your report. Search for `[PrinterDebug] client started` to check that logging was enabled. Other `[PrinterDebug]` entries show why work paused, which source supplied materials, and what happened during placement, mining or container transfers.
+
+Logging is off by default. Repeated events of the same kind are sampled, so a log line can represent one of many placements or tool changes. To turn logging off, remove the argument and restart. If you still use an older debug flag, set `-Dprint.debug=false` and restart to override it.
+
 ## Support and contributing
 
 - Use [GitHub Discussions](https://github.com/Yur1Ca/litematica-printer/discussions) for installation help, configuration questions, compatibility discussions, and general feedback.

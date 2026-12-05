@@ -1,5 +1,6 @@
 package me.aleksilassila.litematica.printer.handler.handlers.print;
 
+import me.aleksilassila.litematica.printer.PrinterDebug;
 import fi.dy.masa.litematica.world.WorldSchematic;
 import me.aleksilassila.litematica.printer.config.Configs;
 import me.aleksilassila.litematica.printer.mixin_extension.BlockBreakResult;
@@ -302,6 +303,9 @@ public final class WaterPrintTask implements PrintTask {
     private void transition(WaterTaskStage next) {
         if (this.stage == next) {
             return;
+        }
+        if ((next == WaterTaskStage.RETRY_WAIT ? PrinterDebug.WATER_RETRY : PrinterDebug.WATER_STAGE).sample()) {
+            PrinterDebug.log("water workflow pos={} from={} to={}", this.pos, this.stage, next);
         }
         this.stage = next;
         this.stageSinceTick = this.tickClock.getAsLong();

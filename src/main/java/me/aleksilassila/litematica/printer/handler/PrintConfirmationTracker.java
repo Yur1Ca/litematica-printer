@@ -1,5 +1,6 @@
 package me.aleksilassila.litematica.printer.handler;
 
+import me.aleksilassila.litematica.printer.PrinterDebug;
 import me.aleksilassila.litematica.printer.enums.BlockMatchResult;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.block.Blocks;
@@ -167,6 +168,10 @@ final class PrintConfirmationTracker {
             return Resolution.NOT_TRACKED;
         }
         this.pendingStates.remove(pos);
+        if ((matched ? PrinterDebug.PLACE_CONFIRMED : PrinterDebug.PLACE_MISMATCH).sample()) {
+            PrinterDebug.log("placement confirmation matched={} pos={} sequence={} expected={} actual={}",
+                    matched, pos, pending.sequence(), pending.expectedState(), authoritativeState);
+        }
         return matched ? Resolution.MATCHED : Resolution.MISMATCHED;
     }
 

@@ -36,6 +36,9 @@ public class InitHandler implements IInitializationHandler {
 
         // 工作开关
         Core.WORK_SWITCH.setValueChangeCallback(b -> {
+            if (PrinterDebug.ENABLED) PrinterDebug.log("work enabled={} mode={} trench={} quickBox={} ordered={}",
+                    b.getBooleanValue(), Core.WORK_MODE_TYPE.getOptionListValue(), Mine.MINE_TRENCH_MODE.getBooleanValue(),
+                    Placement.QUICK_SHULKER.getBooleanValue(), Placement.STORE_ORDERLY.getBooleanValue());
             if (!b.getBooleanValue()) {
                 RuntimeAccess.get().reset("work_switch_off");
             }

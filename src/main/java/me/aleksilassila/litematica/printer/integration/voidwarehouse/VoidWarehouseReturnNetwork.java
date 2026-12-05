@@ -1,5 +1,6 @@
 package me.aleksilassila.litematica.printer.integration.voidwarehouse;
 
+import me.aleksilassila.litematica.printer.PrinterDebug;
 import neko.voidwarehouse.restock.PrinterReturnDetailPayload;
 import neko.voidwarehouse.restock.PrinterReturnPayload;
 import neko.voidwarehouse.restock.PrinterReturnResultPayload;
@@ -222,6 +223,8 @@ public final class VoidWarehouseReturnNetwork {
         latestNonce = payload.nonce();
         latestStatus = payload.status();
         latestReturned = payload.returned();
+        if (PrinterDebug.WAREHOUSE_RETURN.sample()) PrinterDebug.log("warehouse return nonce={} status={} returned={}",
+                payload.nonce(), payload.status(), payload.returned());
     }
 
     /**

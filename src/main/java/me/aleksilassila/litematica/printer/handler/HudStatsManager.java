@@ -1,5 +1,6 @@
 package me.aleksilassila.litematica.printer.handler;
 
+import me.aleksilassila.litematica.printer.PrinterDebug;
 import me.aleksilassila.litematica.printer.core.runtime.RuntimeComponent;
 import me.aleksilassila.litematica.printer.core.runtime.RuntimeEvent;
 import me.aleksilassila.litematica.printer.runtime.RuntimeAccess;
@@ -80,15 +81,23 @@ public final class HudStatsManager implements RuntimeComponent {
     }
 
     public void recordFailure(Mode mode, String reason) {
-        this.stats.get(mode).recordFailure(reason);
+        ModeStats stats = this.stats.get(mode);
+        stats.recordFailure(reason);
+        if (PrinterDebug.ENABLED && stats.failureLog.sample()) PrinterDebug.log("feature={} failed reason={}", mode, reason);
     }
 
     public void recordDeferred(Mode mode, String reason) {
-        this.stats.get(mode).recordDeferred(reason);
+        ModeStats stats = this.stats.get(mode);
+        stats.recordDeferred(reason);
+        if (PrinterDebug.ENABLED && stats.waitLog.sample()) PrinterDebug.log("feature={} deferred reason={}", mode, reason);
     }
 
     public void recordStatus(Mode mode, String reason) {
-        this.stats.get(mode).recordStatus(reason);
+        ModeStats stats = this.stats.get(mode);
+        stats.recordStatus(reason);
+        if (PrinterDebug.ENABLED && !HudStatus.RUNNING.equals(reason) && !HudStatus.IDLE.equals(reason) && stats.waitLog.sample()) {
+            PrinterDebug.log("feature={} status={}", mode, reason);
+        }
     }
 
     public void trackExpectedBlockState(Mode mode, BlockPos pos, BlockState expectedState) {
@@ -257,6 +266,7 @@ public final class HudStatsManager implements RuntimeComponent {
     private void flushExpiredPrintPlacements(long now, int maxChecks) {
         List<BlockPos> expired = this.printConfirmationTracker.expire(now, maxChecks);
         for (BlockPos pos : expired) {
+            if (PrinterDebug.PLACE_TIMEOUT.sample()) PrinterDebug.log("placement confirmation expired pos={} tick={}", pos, now);
             RuntimeAccess.get().scanEngine().invalidate(pos);
         }
     }
@@ -331,6 +341,8 @@ public final class HudStatsManager implements RuntimeComponent {
     }
 
     private static final class ModeStats {
+        private final PrinterDebug.Window waitLog = PrinterDebug.ENABLED ? new PrinterDebug.Window() : null;
+        private final PrinterDebug.Window failureLog = PrinterDebug.ENABLED ? new PrinterDebug.Window() : null;
         private final RollingCounter rateCounter = new RollingCounter();
         private final RollingCounter completedCounter = new RollingCounter();
         private final RollingCounter failureCounter = new RollingCounter();

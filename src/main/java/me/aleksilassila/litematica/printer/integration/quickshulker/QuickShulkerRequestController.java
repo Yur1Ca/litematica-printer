@@ -1,5 +1,6 @@
 package me.aleksilassila.litematica.printer.integration.quickshulker;
 
+import me.aleksilassila.litematica.printer.PrinterDebug;
 import me.aleksilassila.litematica.printer.Reference;
 import me.aleksilassila.litematica.printer.utils.mods.ModLoadUtils;
 import me.aleksilassila.litematica.printer.utils.mods.ShulkerUtils;
@@ -226,7 +227,6 @@ public final class QuickShulkerRequestController {
         if (expirePendingOpen()) return;
         if (this.isOpenHandler || this.orderedStorage.isWaitingForRestoreContainer()) {
             this.containerSession.opened(containerId, type);
-            QuickShulkerDiagnostics.log("open-candidate menu=" + containerId + " type=" + type);
         }
     }
 
@@ -238,7 +238,7 @@ public final class QuickShulkerRequestController {
         if (this.containerSession.owns(containerId)) return this.containerSession.ownsCurrentMenu();
         if (!this.containerSession.isCandidate(containerId)) return false;
         if (!this.orderedStorage.canConfirmRestoreOpening() || !this.containerSession.confirm(containerId, items, carried)) {
-            QuickShulkerDiagnostics.log("open-rejected contents differ from source box menu=" + containerId);
+            if (PrinterDebug.BOX_REJECTED.sample()) PrinterDebug.log("box open rejected menu={} reason=contents_mismatch", containerId);
             // This is not our container: do not hide it, click it, close it or discard cursor ownership.
             if (this.orderedStorage.isWaitingForRestoreContainer()) {
                 this.orderedStorage.rejectRestoreContainer();
@@ -258,7 +258,7 @@ public final class QuickShulkerRequestController {
         this.orderedStorage.onContainerOpen(containerId);
         ShulkerUtils.clearOpenAttempt();
         ModLoadUtils.closeScreen = 0;
-        QuickShulkerDiagnostics.log("open-confirmed menu=" + containerId);
+        if (PrinterDebug.BOX_READY.sample()) PrinterDebug.log("box open confirmed menu={}", containerId);
         // Only hide the screen after the server contents identify the expected box.
         // Removing this screen does not send a container-close packet (unlike onClose()).
         //#if MC > 260100
@@ -398,7 +398,7 @@ public final class QuickShulkerRequestController {
         var connection = client == null ? null : client.getConnection();
         if (this.cancellation.needsRequest(menu, connection)) {
             this.cancellation.requested(menu);
-            QuickShulkerDiagnostics.log("cancel-sync-request menu=" + menu.containerId);
+            if (PrinterDebug.INVENTORY_RECOVERY.sample()) PrinterDebug.log("box cancel requested sync menu={}", menu.containerId);
             QuickShulkerClicks.requestFullSync(menu);
         }
     }
@@ -425,7 +425,6 @@ public final class QuickShulkerRequestController {
             this.orderedStorage.finishStoppedWithdrawal();
         }
         this.cancellation.reset();
-        QuickShulkerDiagnostics.log("cancel-synchronized menu=" + containerId);
         if (close) client.player.closeContainer();
         return true;
     }
@@ -674,10 +673,8 @@ public final class QuickShulkerRequestController {
         transfer.begin(menu.containerId, source, target,
                 menu.slots.get(source).getItem(), menu.slots.get(target).getItem());
         openHandlerTimeout = OPEN_HANDLER_MAX_TIMEOUT_TICKS;
-        QuickShulkerDiagnostics.log("swap-send menu=" + menu.containerId + " revision=" + menu.getStateId()
-                + " source=" + source + " target=" + target + " hotbar=" + hotbar
-                + " sourceStack=" + QuickShulkerDiagnostics.stack(menu.slots.get(source).getItem())
-                + " targetStack=" + QuickShulkerDiagnostics.stack(menu.slots.get(target).getItem()));
+        if (PrinterDebug.BOX_SWAP.sample()) PrinterDebug.log("box swap menu={} revision={} source={} target={} hotbar={}",
+                    menu.containerId, menu.getStateId(), source, target, hotbar);
         if (!clearingHotbar && shulkerInventoryMenuSlot >= 0) {
             int boxInventorySlot = client.player.inventoryMenu.getSlot(shulkerInventoryMenuSlot).getContainerSlot();
             // Vanilla broadcasts changed slots in menu order. Closing on the swap's two replies
@@ -718,7 +715,7 @@ public final class QuickShulkerRequestController {
         if (player == null || player.containerMenu.containerId != automatedContainerId
                 || !player.containerMenu.getCarried().isEmpty()) return;
         transfer.reset();
-        QuickShulkerDiagnostics.log("swap-confirmed menu=" + automatedContainerId + " clearing=" + clearingHotbar);
+        if (PrinterDebug.BOX_CONFIRMED.sample()) PrinterDebug.log("box swap confirmed menu={} clearingHotbar={}", automatedContainerId, clearingHotbar);
         if (clearingHotbar) {
             orderedStorage.moveTrackedItem(targetHotbarSlot, movedInventorySlot);
             switchInv();
@@ -753,10 +750,12 @@ public final class QuickShulkerRequestController {
         if (printBatch == null) return;
         var result = printBatch.transaction.result();
         if (result == ConfirmedMenuBatch.Result.WAITING) return;
+        if ((result == ConfirmedMenuBatch.Result.CONFIRMED ? PrinterDebug.BOX_CONFIRMED : PrinterDebug.BOX_REJECTED).sample()) {
+            PrinterDebug.log("box batch result={} boxSlot={}", result, shulkerInventoryMenuSlot);
+        }
         if (result != ConfirmedMenuBatch.Result.SCOPE_LOST) {
-            if (result == ConfirmedMenuBatch.Result.CONFIRMED && containerSession.ownsCurrentMenu()
-                    && printBatch.transaction.reusePrintInventoryReceipt(result)) {
-                QuickShulkerDiagnostics.log("print_batch reused inventory receipt");
+            if (result == ConfirmedMenuBatch.Result.CONFIRMED && containerSession.ownsCurrentMenu()) {
+                printBatch.transaction.reusePrintInventoryReceipt(result);
             }
             boolean delivered = printBatch.recordConfirmed(orderedStorage, containerSession.sourceBox(), shulkerInventoryMenuSlot,
                     Configs.Core.WORK_SWITCH.getBooleanValue() || orderedStorage.returnsAfterStop());
@@ -875,8 +874,8 @@ public final class QuickShulkerRequestController {
                         reservedSourceSlots = reserved;
                         firstSourceSlot = source;
                         this.storedCounterpart = counterpart;
-                        QuickShulkerDiagnostics.log("open-send source=" + i + " wanted=" + item
-                                + " mode=" + Configs.Placement.QUICK_SHULKER_MODE.getOptionListValue());
+                        if (PrinterDebug.BOX_OPEN.sample()) PrinterDebug.log("box open sourceSlot={} item={} mode={}",
+                                i, item, Configs.Placement.QUICK_SHULKER_MODE.getOptionListValue());
                         this.containerSession.begin(stack, Configs.Placement.QUICK_SHULKER_MODE.getOptionListValue()
                                 == me.aleksilassila.litematica.printer.enums.QuickShulkerModeType.CLICK_SLOT, storedItems);
                         var requestSource = requestSource();
@@ -929,7 +928,7 @@ public final class QuickShulkerRequestController {
         }
         if (expirePendingOpen()) return;
         if (this.isOpenHandler && this.printBatch == null && this.openHandlerTimeout > 0 && --this.openHandlerTimeout <= 0) {
-            QuickShulkerDiagnostics.log("timeout menu=" + automatedContainerId + " transfer=" + transfer.active());
+            if (PrinterDebug.BOX_TIMEOUT.sample()) PrinterDebug.log("box timeout menu={} transfer={}", automatedContainerId, transfer.active());
             resetRuntime();
             return;
         }
@@ -963,7 +962,7 @@ public final class QuickShulkerRequestController {
             return true;
         }
         if (this.nanoTime.getAsLong() - open.sentAt < open.waitNanos) return false;
-        QuickShulkerDiagnostics.log("timeout waiting for opening contents");
+        if (PrinterDebug.BOX_TIMEOUT.sample()) PrinterDebug.log("box timeout waiting for contents");
         this.pendingOpen = null;
         resetRuntime();
         return true;

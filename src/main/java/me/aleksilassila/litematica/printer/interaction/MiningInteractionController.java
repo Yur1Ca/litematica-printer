@@ -1,6 +1,6 @@
 package me.aleksilassila.litematica.printer.interaction;
 
-import me.aleksilassila.litematica.printer.handler.handlers.MineDebugLog;
+import me.aleksilassila.litematica.printer.PrinterDebug;
 import me.aleksilassila.litematica.printer.config.Configs;
 import me.aleksilassila.litematica.printer.mixin_extension.BlockBreakResult;
 import me.aleksilassila.litematica.printer.utils.minecraft.NetworkUtils;
@@ -37,9 +37,6 @@ public final class MiningInteractionController {
     private int projectedDurabilityCost;
     private boolean suppressFastBreak;
     private long selectedHotbarTick = Long.MIN_VALUE;
-    private BlockPos lastLoggedProgressPos;
-    private long lastLoggedProgressTick = Long.MIN_VALUE;
-    private String lastLoggedStage;
 
     public MiningInteractionController(MiningInteractionPort port, ToolSwitchService toolSwitchService) {
         this.port = port;
@@ -66,9 +63,6 @@ public final class MiningInteractionController {
         this.projectedDurabilityCost = 0;
         this.suppressFastBreak = false;
         this.selectedHotbarTick = Long.MIN_VALUE;
-        this.lastLoggedProgressPos = null;
-        this.lastLoggedProgressTick = Long.MIN_VALUE;
-        this.lastLoggedStage = null;
         this.feedback.reset();
     }
 
@@ -257,11 +251,10 @@ public final class MiningInteractionController {
         if (state.isAir() || state.getBlock() instanceof LiquidBlock) {
             this.feedback.removePending(pos);
             this.feedback.resetHitSound();
-            if (MineDebugLog.ENABLED) MineDebugLog.write("mine break completed pos=" + MineDebugLog.pos(pos) + " path=air_or_liquid");
             return BlockBreakResult.COMPLETED;
         }
         if (!level.getWorldBorder().isWithinBounds(pos)) {
-            if (MineDebugLog.ENABLED) MineDebugLog.write("mine break failed pos=" + MineDebugLog.pos(pos) + " reason=out_of_world_border");
+            if (PrinterDebug.MINE_PROGRESS.sample()) PrinterDebug.log("mine blocked pos={} reason=world_border", pos);
             return BlockBreakResult.FAILED;
         }
         if (player.getAbilities().instabuild) {
@@ -421,7 +414,7 @@ public final class MiningInteractionController {
     private void abortPrevious(LocalPlayer player, BlockPos next, Direction direction) {
         BlockPos previous = this.port.destroyPos();
         NetworkUtils.sendPacket(this.port.actionPacket(Action.ABORT_DESTROY_BLOCK, previous, direction, 0));
-        if (MineDebugLog.ENABLED) MineDebugLog.write("mine break abort previous=" + MineDebugLog.pos(previous) + " next=" + MineDebugLog.pos(next));
+        if (PrinterDebug.MINE_PROGRESS.sample()) PrinterDebug.log("mine interrupted previous={} next={}", previous, next);
         this.resetDestroyState(player, previous);
         this.feedback.resetHitSound();
     }
@@ -455,20 +448,14 @@ public final class MiningInteractionController {
             if (same && this.toolSwitchService.canContinueReservedBreak(pos, state)) return null;
             this.abortPrevious(player, pos, Direction.DOWN);
         }
-        boolean trace = MineDebugLog.ENABLED && mineTarget;
+        boolean trace = PrinterDebug.ENABLED && mineTarget;
         int beforeSlot = trace ? InventoryUtils.getSelectedSlot(player.getInventory()) : -1;
-        ItemStack before = trace ? player.getMainHandItem() : null;
         var prepared = this.toolSwitchService.prepareForBreak(pos, state, allowToolSwitch, mineTarget);
-        if (trace && prepared != ToolPreparationResult.READY) {
-            int slot = InventoryUtils.getSelectedSlot(player.getInventory());
-            ItemStack held = player.getMainHandItem();
-            if (slot != beforeSlot || !ItemStack.matches(before, held)) {
-                MineDebugLog.write("tool switch pos=" + MineDebugLog.pos(pos) + " tick=" + this.clientTick()
-                        + " fromSlot=" + beforeSlot + " from=" + before.getItem() + " toSlot=" + slot
-                        + " held=" + held.getItem() + " damage=" + held.getDamageValue() + " result=" + prepared);
-            } else {
-                this.logProgress(pos, prepared.name());
-            }
+        if (trace && prepared != ToolPreparationResult.READY && PrinterDebug.TOOL_SWITCH.sample()) {
+            var held = player.getMainHandItem();
+            PrinterDebug.log("mine tool result={} pos={} tick={} fromSlot={} toSlot={} held={} damage={}",
+                    prepared, pos, this.clientTick(), beforeSlot, InventoryUtils.getSelectedSlot(player.getInventory()),
+                    held.getItem(), held.getDamageValue());
         }
         return switch (prepared) {
             case READY -> null;
@@ -502,26 +489,18 @@ public final class MiningInteractionController {
         if (this.port.client().getConnection() == null) return;
         NetworkUtils.sendPacket(sequence -> {
             if (mineTarget) this.heldToolProgress.started(sequence);
-            if (MineDebugLog.ENABLED && mineTarget) {
+            if (mineTarget && PrinterDebug.MINE_START.sample()) {
                 var player = this.port.client().player;
-                MineDebugLog.write("mine start pos=" + MineDebugLog.pos(pos) + " tick=" + this.clientTick()
-                        + " sequence=" + sequence + " slot=" + InventoryUtils.getSelectedSlot(player.getInventory())
-                        + " held=" + player.getMainHandItem().getItem());
+                PrinterDebug.log("mine start pos={} tick={} sequence={} slot={} held={}", pos, this.clientTick(),
+                        sequence, InventoryUtils.getSelectedSlot(player.getInventory()), player.getMainHandItem().getItem());
             }
             return this.port.actionPacket(Action.START_DESTROY_BLOCK, pos, direction, sequence);
         });
     }
 
     private void logProgress(BlockPos pos, String stage) {
-        if (!MineDebugLog.ENABLED) return;
-        long tick = this.clientTick();
-        if (!stage.equals(this.lastLoggedStage) || !pos.equals(this.lastLoggedProgressPos) || tick - this.lastLoggedProgressTick >= 10) {
-            MineDebugLog.write("mine break " + stage + " pos=" + MineDebugLog.pos(pos)
-                    + " tick=" + tick + " progress=" + this.port.destroyProgress());
-            this.lastLoggedProgressPos = pos.immutable();
-            this.lastLoggedProgressTick = tick;
-            this.lastLoggedStage = stage;
-        }
+        if (PrinterDebug.MINE_PROGRESS.sample()) PrinterDebug.log("mine stage={} pos={} tick={} progress={}",
+                stage, pos, this.clientTick(), this.port.destroyProgress());
     }
 
     private long clientTick() {

@@ -1,5 +1,6 @@
 package me.aleksilassila.litematica.printer.integration.voidwarehouse;
 
+import me.aleksilassila.litematica.printer.PrinterDebug;
 import me.aleksilassila.litematica.printer.Reference;
 import me.aleksilassila.litematica.printer.config.Configs;
 import me.aleksilassila.litematica.printer.core.runtime.RuntimeComponent;
@@ -451,8 +452,8 @@ public final class VoidWarehouseReturnController implements RuntimeComponent {
             adoptedKinds++;
             adoptedCount += entry.getValue();
         }
-        if (adoptedKinds > 0) {
-            Reference.LOGGER.info("[虚空仓库] 接着上次的账：认回 {} 种 / {} 件余料（丢弃 {} 条对不上的）",
+        if (PrinterDebug.ENABLED && adoptedKinds > 0) {
+            PrinterDebug.log("[虚空仓库] 接着上次的账：认回 {} 种 / {} 件余料（丢弃 {} 条对不上的）",
                     adoptedKinds, adoptedCount, dropped);
         }
         if (dropped > 0) {
@@ -626,7 +627,8 @@ public final class VoidWarehouseReturnController implements RuntimeComponent {
     }
 
     private void logSwitch(boolean enabled) {
-        Reference.LOGGER.info("[虚空仓库] 余料返还已{}（账上 {} 件 / {} 种，背包 {} 个空槽）",
+        if (!PrinterDebug.ENABLED) return;
+        PrinterDebug.log("[虚空仓库] 余料返还已{}（账上 {} 件 / {} 种，背包 {} 个空槽）",
                 enabled ? "启用" : "关闭",
                 pendingCount(),
                 pendingKinds(),

@@ -1,5 +1,6 @@
 package me.aleksilassila.litematica.printer.integration.quickshulker;
 
+import me.aleksilassila.litematica.printer.PrinterDebug;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.BooleanSupplier;
@@ -180,7 +181,6 @@ final class OrderedStorageDrain {
             public void click(int slot, int button) {
                 requestedMenu = menu;
                 revision = menu.getStateId();
-                QuickShulkerDiagnostics.log("orderly-return click menu=" + menu.containerId + " slot=" + slots.get(slot));
                 QuickShulkerClicks.sendWithFullSync(menu, slots.get(slot), button,
                         swap ? ContainerInput.SWAP : ContainerInput.PICKUP);
             }
@@ -228,6 +228,10 @@ final class OrderedStorageDrain {
                             && pressureBatch.matchesConfirmed(move.entry().sourceContainerSlot, move.stack()))
                     .map(WholeReturn::entry).toList();
             restored = result == ConfirmedMenuBatch.Result.CONFIRMED;
+            if ((restored ? PrinterDebug.RETURN_DONE : PrinterDebug.RETURN_FAILED).sample()) {
+                PrinterDebug.log("ordered batch menu={} result={} confirmed={} requested={}",
+                        ownedMenu.containerId, result, confirmedReturns.size(), batchReturns.size());
+            }
             boolean closeOwned = !restored && current == ownedMenu && current.getCarried().isEmpty();
             if (closeOwned && !confirmedReturns.isEmpty()) {
                 var origin = confirmedReturns.getFirst().origin;
@@ -246,6 +250,9 @@ final class OrderedStorageDrain {
             transfer.tick(System.nanoTime() / 1_000_000L, returnsEnabled.getAsBoolean());
             if (transfer.finished()) {
                 restored = transfer.completed();
+                if ((restored ? PrinterDebug.RETURN_DONE : PrinterDebug.RETURN_FAILED).sample()) {
+                    PrinterDebug.log("ordered return menu={} completed={} problem={}", ownedMenu.containerId, restored, transfer.problem());
+                }
                 if (current.getCarried().isEmpty()) {
                     discard();
                     // On success the controller may start another confirmed return in this menu.
@@ -260,7 +267,7 @@ final class OrderedStorageDrain {
             requestedMenu = current;
             revision = current.getStateId();
             needsAttention = false;
-            QuickShulkerDiagnostics.log("orderly-drain request menu=" + current.containerId);
+            if (PrinterDebug.INVENTORY_RECOVERY.sample()) PrinterDebug.log("ordered return resync menu={}", current.containerId);
             QuickShulkerClicks.requestFullSync(current);
         }
     }
@@ -285,10 +292,9 @@ final class OrderedStorageDrain {
             return true;
         }
         if (cursor.isEmpty()) {
-            QuickShulkerDiagnostics.log("orderly-drain replacement confirmed menu=" + id);
             discard();
         } else {
-            if (!needsAttention) QuickShulkerDiagnostics.log("orderly-drain cursor needs manual attention menu=" + id);
+            if (!needsAttention && PrinterDebug.RETURN_FAILED.sample()) PrinterDebug.log("ordered return needs cursor recovery menu={}", id);
             needsAttention = true;
         }
         return true;

@@ -1,5 +1,6 @@
 package me.aleksilassila.litematica.printer.integration.inventory;
 
+import me.aleksilassila.litematica.printer.PrinterDebug;
 import fi.dy.masa.litematica.config.Configs;
 import fi.dy.masa.litematica.data.DataManager;
 import fi.dy.masa.litematica.tool.ToolMode;
@@ -106,6 +107,7 @@ public final class ManualEasyPlace {
         if (target == null) return;
         if (!target.inScope(client) || target.camera != camera(client, target.modern)
                 || target.viewChanged() && !target.aimedAt(client)) {
+            if (PrinterDebug.EASY_PLACE_CANCEL.sample()) PrinterDebug.log("easy_place stopped reason=target_changed pos={}", target.pos);
             cancel();
             return;
         }
@@ -122,6 +124,7 @@ public final class ManualEasyPlace {
             var requests = RuntimeAccess.get().materialRequests();
             if (requests.activeToken() == target.token) return;
             if (!requests.wasPickDelivered(target.token)) {
+                if (PrinterDebug.EASY_PLACE_CANCEL.sample()) PrinterDebug.log("easy_place stopped reason=undelivered token={} pos={}", target.token, target.pos);
                 retire(client, target);
                 return;
             }
@@ -137,6 +140,8 @@ public final class ManualEasyPlace {
                 || target.schematic.getBlockState(target.pos) != target.expected) return;
         // QuickCraft may intercept the legacy wrapper before doEasyPlaceAction; validate its ray first.
         if (!target.modern && LEGACY_HEAD && !target.aimedAt(client)) return;
+        if (PrinterDebug.EASY_PLACE.sample()) PrinterDebug.log("easy_place replay pos={} item={} nativeTio={} token={}",
+                target.pos, target.stack.getItem(), nativePick, target.token);
         replay = target;
         try {
             if (target.modern) EasyPlaceUtils.handleEasyPlaceWithMessage();

@@ -1,10 +1,10 @@
 package me.aleksilassila.litematica.printer.utils.mods;
 
+import me.aleksilassila.litematica.printer.PrinterDebug;
 import me.aleksilassila.litematica.printer.integration.inventory.MaterialRequest;
 import me.aleksilassila.litematica.printer.integration.inventory.MaterialReservation;
 import me.aleksilassila.litematica.printer.integration.inventory.PickBlockRequestPolicy;
 import me.aleksilassila.litematica.printer.integration.quickshulker.QuickShulkerInvocationPolicy;
-import me.aleksilassila.litematica.printer.integration.quickshulker.QuickShulkerDiagnostics;
 import me.aleksilassila.litematica.printer.config.Configs;
 import me.aleksilassila.litematica.printer.core.action.ResourceLease;
 import me.aleksilassila.litematica.printer.runtime.RuntimeAccess;
@@ -60,7 +60,10 @@ public final class QuickShulkerBridge {
                 )) {
             return false;
         }
-        if (TakeItOutUtils.isAwaitingStack()) return true;
+        if (TakeItOutUtils.isAwaitingStack()) {
+            if (PrinterDebug.TIO_WAIT.sample()) PrinterDebug.log("pick waiting provider=take_it_out item={}", item);
+            return true;
+        }
         if (player.containerMenu != player.inventoryMenu) return inventoryOperationPending();
         if (exactStack != null ? player.getInventory().findSlotMatchingItem(exactStack) >= 0
                 : InventoryUtils.playerHasItemInInventory(player, item)) {
@@ -75,7 +78,10 @@ public final class QuickShulkerBridge {
         if (inventoryOperationPending()) return true;
         var player = client.player;
         if (player.containerMenu != player.inventoryMenu || !player.inventoryMenu.getCarried().isEmpty()) return true;
-        if (InventoryUtils.pickBlockToHand(client, picked)) return true;
+        if (InventoryUtils.pickBlockToHand(client, picked)) {
+            if (PrinterDebug.PICK.sample()) PrinterDebug.log("pick source=inventory item={}", picked.getItem());
+            return true;
+        }
         return requestMissingPick(picked.getItem(), picked);
     }
 
@@ -171,22 +177,12 @@ public final class QuickShulkerBridge {
     }
 
     public static void onSlotUpdate(int containerId, int slot, ItemStack stack) {
-        if (QuickShulkerDiagnostics.enabled()) logServerSlot(containerId, slot, stack);
         RuntimeAccess.get().quickShulkerAdapter().onSlotUpdate(containerId, slot, stack);
-    }
-
-    private static void logServerSlot(int containerId, int slot, ItemStack stack) {
-        QuickShulkerDiagnostics.log("server-slot menu=" + containerId + " slot=" + slot
-                + " stack=" + QuickShulkerDiagnostics.stack(stack));
     }
 
     public static void onInventoryContent(int containerId, java.util.List<ItemStack> items, ItemStack carried) {
         var player = Minecraft.getInstance().player;
         if (player != null && containerId == player.containerMenu.containerId) {
-            if (QuickShulkerDiagnostics.enabled()) {
-                for (int i = 0; i < items.size(); i++) logServerSlot(containerId, i, items.get(i));
-                logServerSlot(-1, -1, carried);
-            }
             RuntimeAccess.get().quickShulkerAdapter().onInventoryContent(containerId, items, carried);
         }
     }

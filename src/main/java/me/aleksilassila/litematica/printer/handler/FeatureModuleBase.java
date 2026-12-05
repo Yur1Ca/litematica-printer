@@ -1,5 +1,6 @@
 package me.aleksilassila.litematica.printer.handler;
 
+import me.aleksilassila.litematica.printer.PrinterDebug;
 import fi.dy.masa.malilib.config.options.ConfigBoolean;
 import fi.dy.masa.malilib.config.options.ConfigOptionList;
 import me.aleksilassila.litematica.printer.config.Configs;
@@ -41,6 +42,8 @@ public abstract class FeatureModuleBase extends ConfigUtils implements RuntimeCo
     private final AtomicReference<PrinterBox> externalScanBoxRef;
     private final InteractionBoxTracker interactionBoxTracker;
     private final ModuleScanCoordinator scanCoordinator;
+    private IterationOutcome lastLoggedScan;
+    private PrinterDebug.Window scanLog;
     private final ModuleSelectionScope selectionScope;
     private final ModuleRuntimeLoop runtimeLoop;
     private final String id;
@@ -172,6 +175,8 @@ public abstract class FeatureModuleBase extends ConfigUtils implements RuntimeCo
 
     @Override
     public final void onEpochChanged(RuntimeEvent.EpochChanged event) {
+        this.lastLoggedScan = null;
+        this.scanLog = null;
         this.resetRuntimeState();
     }
 
@@ -233,8 +238,20 @@ public abstract class FeatureModuleBase extends ConfigUtils implements RuntimeCo
 
     public final IterationOutcome runIteration(PrinterBox playerInteractionBox) {
         long start = this.timing.start();
-        try { return ModuleIterationRunner.run(this, playerInteractionBox); }
-        finally { this.timing.finish(this.id, Stage.MODULE_ITERATION, start); }
+        try {
+            IterationOutcome result = ModuleIterationRunner.run(this, playerInteractionBox);
+            if (PrinterDebug.ENABLED) logScanChange(result);
+            return result;
+        } finally { this.timing.finish(this.id, Stage.MODULE_ITERATION, start); }
+    }
+
+    private void logScanChange(IterationOutcome result) {
+        if (result.equals(this.lastLoggedScan)) return;
+        if (this.scanLog == null) this.scanLog = new PrinterDebug.Window();
+        if (!this.scanLog.sample()) return;
+        this.lastLoggedScan = result;
+        PrinterDebug.log("scan feature={} candidate={} worked={} complete={} paused={} interrupted={}",
+                this.id, result.foundCandidate(), result.didWork(), result.completedPass(), result.scanPaused(), result.interrupt());
     }
 
     public record IterationOutcome(

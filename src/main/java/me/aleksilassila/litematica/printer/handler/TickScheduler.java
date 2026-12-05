@@ -1,11 +1,11 @@
 package me.aleksilassila.litematica.printer.handler;
 
+import me.aleksilassila.litematica.printer.PrinterDebug;
 import com.google.common.collect.ImmutableList;
 import me.aleksilassila.litematica.printer.config.Configs;
 import me.aleksilassila.litematica.printer.core.runtime.RuntimeComponent;
 import me.aleksilassila.litematica.printer.core.runtime.RuntimeEvent;
 import me.aleksilassila.litematica.printer.handler.handlers.GuiHandler;
-import me.aleksilassila.litematica.printer.handler.handlers.MineDebugLog;
 import me.aleksilassila.litematica.printer.core.action.ResourceLease;
 import me.aleksilassila.litematica.printer.utils.ConfigUtils;
 import net.minecraft.client.Minecraft;
@@ -100,16 +100,14 @@ final class TickScheduler implements RuntimeComponent {
 
     private void pause(String reason) {
         if (!reason.equals(this.lastPauseReason)) {
-            if (MineDebugLog.ENABLED) MineDebugLog.write("scheduler pause reason=" + reason + " packetTick=" + this.packetTick);
-            me.aleksilassila.litematica.printer.integration.quickshulker.QuickShulkerDiagnostics.log("scheduler pause " + reason);
+            if (PrinterDebug.PAUSE.sample()) PrinterDebug.log("scheduler paused reason={} packetTick={}", reason, this.packetTick);
             this.lastPauseReason = reason;
         }
     }
 
     private void resume() {
         if (this.lastPauseReason != null) {
-            if (MineDebugLog.ENABLED) MineDebugLog.write("scheduler resume after=" + this.lastPauseReason + " packetTick=" + this.packetTick);
-            me.aleksilassila.litematica.printer.integration.quickshulker.QuickShulkerDiagnostics.log("scheduler resume after=" + this.lastPauseReason);
+            if (PrinterDebug.RESUME.sample()) PrinterDebug.log("scheduler resumed after={} packetTick={}", this.lastPauseReason, this.packetTick);
             this.lastPauseReason = null;
         }
     }

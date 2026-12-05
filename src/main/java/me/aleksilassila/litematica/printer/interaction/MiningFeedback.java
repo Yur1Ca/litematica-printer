@@ -1,6 +1,6 @@
 package me.aleksilassila.litematica.printer.interaction;
 
-import me.aleksilassila.litematica.printer.handler.handlers.MineDebugLog;
+import me.aleksilassila.litematica.printer.PrinterDebug;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.player.LocalPlayer;
@@ -50,15 +50,12 @@ final class MiningFeedback {
             BlockState state = level.getBlockState(pos);
             if (state.isAir() || state.getBlock() instanceof LiquidBlock) {
                 iterator.remove();
-                if (MineDebugLog.ENABLED) MineDebugLog.write("mine pending cleared pos=" + MineDebugLog.pos(pos) + " reason=state_cleared");
                 continue;
             }
             if (currentTick >= entry.getValue()) {
                 iterator.remove();
-                if (MineDebugLog.ENABLED) {
-                    MineDebugLog.write("mine pending timeout pos=" + MineDebugLog.pos(pos)
-                            + " deadline=" + entry.getValue() + " state=" + MineDebugLog.describeState(state));
-                }
+                if (PrinterDebug.MINE_TIMEOUT.sample()) PrinterDebug.log("mine confirmation expired pos={} deadline={} state={}",
+                        pos, entry.getValue(), state);
             }
         }
     }

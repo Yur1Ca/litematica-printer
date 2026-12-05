@@ -1,5 +1,6 @@
 package me.aleksilassila.litematica.printer.integration.containersync;
 
+import me.aleksilassila.litematica.printer.PrinterDebug;
 import me.aleksilassila.litematica.printer.core.action.ResourceLease;
 import me.aleksilassila.litematica.printer.core.runtime.RuntimeComponent;
 import me.aleksilassila.litematica.printer.core.runtime.RuntimeEvent;
@@ -126,8 +127,7 @@ public final class ContainerSyncController implements RuntimeComponent {
                 resyncMenu = current; resyncRevision = current.getStateId();
                 resyncCursor = null; resyncNeedsAttention = false;
                 requestedAt = now();
-                me.aleksilassila.litematica.printer.integration.quickshulker.QuickShulkerDiagnostics.log(
-                        "container-sync closed-menu resync menu=" + current.containerId);
+                if (PrinterDebug.CONTAINER_PAUSED.sample()) PrinterDebug.log("container resync menu={}", current.containerId);
                 // A previous click can also request a full snapshot for this menu. The marker
                 // orders our read after all old clicks, including manual cursor recovery.
                 QuickShulkerClicks.requestFullSync(current);
@@ -155,6 +155,7 @@ public final class ContainerSyncController implements RuntimeComponent {
             if (transfer.finished()) {
                 boolean complete = transfer.completed();
                 String problem = transfer.problem();
+                if (PrinterDebug.CONTAINER_DONE.sample()) PrinterDebug.log("container transfer target={} complete={} problem={}", target, complete, problem);
                 transfer = null;
                 if (problem != null) { pause("changed"); return; }
                 closeOwned();
@@ -193,7 +194,7 @@ public final class ContainerSyncController implements RuntimeComponent {
         if (!acquire()) return;
         candidate = -1; menu = null; phase = Phase.OPENING; requestedAt = now();
         openingInventoryRevision = client.player.inventoryMenu.getStateId();
-        me.aleksilassila.litematica.printer.integration.quickshulker.QuickShulkerDiagnostics.log("container-sync open target=" + target);
+        if (PrinterDebug.CONTAINER_OPEN.sample()) PrinterDebug.log("container open target={}", target);
         client.gameMode.useItemOn(client.player, InteractionHand.MAIN_HAND,
                 new BlockHitResult(Vec3.atCenterOf(target), Direction.UP, target, false));
         // Ordered behind the open: rejection leaves menu 0 active and returns a full snapshot;
@@ -246,7 +247,6 @@ public final class ContainerSyncController implements RuntimeComponent {
         if (layout == null || layout.size != size || type != layout.type) { pause("changed"); return; }
         slotStatesSeen = 0; openingContents = null; openingCursor = null;
         candidate = id; phase = Phase.CONTENT;
-        me.aleksilassila.litematica.printer.integration.quickshulker.QuickShulkerDiagnostics.log("container-sync opened menu=" + id);
     }
 
     /** Vanilla has already installed the menu when it asks to show its screen. */
@@ -509,8 +509,7 @@ public final class ContainerSyncController implements RuntimeComponent {
     }
 
     private void pause(String reason) {
-        me.aleksilassila.litematica.printer.integration.quickshulker.QuickShulkerDiagnostics.log(
-                "container-sync paused reason=" + reason + " target=" + target);
+        if (PrinterDebug.CONTAINER_PAUSED.sample()) PrinterDebug.log("container paused reason={} target={}", reason, target);
         if (hiddenScreen != null && menu == hiddenScreen.getMenu() && client.player.containerMenu == menu
                 && !menu.getCarried().isEmpty()) {
             // Keep ownership until the server confirms where the unexpected cursor ended up.

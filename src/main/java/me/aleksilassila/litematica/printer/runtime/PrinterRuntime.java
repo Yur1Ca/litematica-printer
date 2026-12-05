@@ -1,5 +1,6 @@
 package me.aleksilassila.litematica.printer.runtime;
 
+import me.aleksilassila.litematica.printer.PrinterDebug;
 import me.aleksilassila.litematica.printer.core.runtime.RuntimeEpoch;
 import me.aleksilassila.litematica.printer.core.diagnostics.RuntimeTiming;
 import me.aleksilassila.litematica.printer.core.diagnostics.RuntimeTiming.Stage;
@@ -367,6 +368,10 @@ public final class PrinterRuntime {
         try {
             RuntimeEpoch previous = this.epoch;
             this.epoch = previous.next();
+            if (PrinterDebug.ENABLED) {
+                PrinterDebug.resetSamples();
+                PrinterDebug.log("session epoch={} reason={}", this.epoch.value(), reason);
+            }
             this.currentTick = Long.MIN_VALUE;
             RuntimeEvent.EpochChanged event = new RuntimeEvent.EpochChanged(previous, this.epoch, reason);
             this.scope.changeEpoch(event);

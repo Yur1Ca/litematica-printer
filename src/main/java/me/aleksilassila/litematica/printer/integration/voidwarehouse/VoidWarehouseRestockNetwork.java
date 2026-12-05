@@ -1,5 +1,6 @@
 package me.aleksilassila.litematica.printer.integration.voidwarehouse;
 
+import me.aleksilassila.litematica.printer.PrinterDebug;
 import neko.voidwarehouse.restock.PrinterTakePayload;
 import neko.voidwarehouse.restock.PrinterTakeResultPayload;
 import me.aleksilassila.litematica.printer.integration.quickshulker.QuickShulkerClicks;
@@ -8,8 +9,6 @@ import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
 
 import java.util.List;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 
 /**
  * 客户端一侧的收发管家：把取货包发出去，并把服务端回来的回执记住。
@@ -54,8 +53,6 @@ public final class VoidWarehouseRestockNetwork {
 
     private static volatile int latestNonce = 0;
     private static volatile int latestStatus = PrinterTakeResultPayload.NONE;
-    private static final Logger LOGGER = LoggerFactory.getLogger("litematica-printer/warehouse-restock");
-    private static long lastInventorySyncLog;
 
     private VoidWarehouseRestockNetwork() {
     }
@@ -178,11 +175,7 @@ public final class VoidWarehouseRestockNetwork {
                 return;
             }
             QuickShulkerClicks.requestFullSync(client.player.inventoryMenu);
-            long now = System.nanoTime();
-            if (lastInventorySyncLog == 0L || now - lastInventorySyncLog >= 5_000_000_000L) {
-                lastInventorySyncLog = now;
-                LOGGER.info("[VoidWarehouseRestock] requesting inventory snapshot after delivery nonce={}", latestNonce);
-            }
+            if (PrinterDebug.WAREHOUSE_SYNC.sample()) PrinterDebug.log("warehouse restock resync nonce={}", latestNonce);
         } catch (RuntimeException disconnected) {
             // World teardown may follow an OK receipt; recovery never starts another withdrawal.
         }
@@ -199,6 +192,7 @@ public final class VoidWarehouseRestockNetwork {
         // or resurrect a cancelled request while the adapter waits for authoritative inventory.
         if (payload.nonce() <= 0 || payload.nonce() != latestNonce) return;
         latestStatus = payload.status();
+        if (PrinterDebug.WAREHOUSE_TAKE.sample()) PrinterDebug.log("warehouse take nonce={} status={}", payload.nonce(), latestStatus);
     }
 
     private static synchronized int allocateNonce() {

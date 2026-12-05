@@ -1,5 +1,6 @@
 package me.aleksilassila.litematica.printer.handler;
 
+import me.aleksilassila.litematica.printer.PrinterDebug;
 import me.aleksilassila.litematica.printer.core.runtime.RuntimeComponent;
 import me.aleksilassila.litematica.printer.core.runtime.FeatureLifecycle;
 import me.aleksilassila.litematica.printer.core.runtime.RuntimeEvent;
@@ -64,6 +65,7 @@ public final class FeatureModuleSet implements RuntimeComponent {
         for (FeatureModuleBase module : this.values) {
             boolean enabled = ModuleEnablePolicy.allows(module);
             if (!this.lifecycle.observe(module.getId(), enabled)) continue;
+            if (PrinterDebug.ENABLED) PrinterDebug.log("feature={} enabled={}", module.getId(), enabled);
             this.runtime.actionBroker().cancelOwnerQueue(module.getId());
             this.runtime.cancelMaterialsFor(module.getId());
             if (module == this.print) this.runtime.interactionUtils().cancelPlannedWork();

@@ -1,5 +1,6 @@
 package me.aleksilassila.litematica.printer.integration.quickshulker;
 
+import me.aleksilassila.litematica.printer.PrinterDebug;
 import me.aleksilassila.litematica.printer.config.Configs;
 import me.aleksilassila.litematica.printer.enums.QuickShulkerModeType;
 import me.aleksilassila.litematica.printer.utils.minecraft.InventorySyncPackets;
@@ -215,11 +216,16 @@ final class QuickShulkerContainerSession {
     ReturnOpening openForReturn(LocalPlayer player, OrderedStorageEntry entry, boolean afterStop) {
         int menuSlot = afterStop ? StoppedWorkReturns.originalBoxSlot(entry, player)
                 : OrderedStorageStacks.findBestShulkerMenuSlot(player, entry, this);
-        if (menuSlot < 0) return ReturnOpening.NO_BOX;
+        if (menuSlot < 0) {
+            if (PrinterDebug.RETURN_FAILED.sample()) PrinterDebug.log("ordered return failed reason=box_missing originalSlot={}", entry.sourceContainerSlot);
+            return ReturnOpening.NO_BOX;
+        }
         entry.shulkerInventoryMenuSlot = menuSlot;
         ItemStack stack = player.inventoryMenu.slots.get(menuSlot).getItem();
         begin(stack, Configs.Placement.QUICK_SHULKER_MODE.getOptionListValue() == QuickShulkerModeType.CLICK_SLOT);
         if (ShulkerUtils.openShulker(stack, menuSlot)) {
+            if (PrinterDebug.RETURN_OPEN.sample()) PrinterDebug.log("ordered return open boxSlot={} originalSlot={} item={} afterStop={}",
+                    menuSlot, entry.sourceContainerSlot, entry.itemStack.getItem(), afterStop);
             ModLoadUtils.closeScreen++;
             return ReturnOpening.OPENED;
         }

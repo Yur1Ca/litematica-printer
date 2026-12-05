@@ -8,9 +8,6 @@ import net.minecraft.client.multiplayer.ClientPacketListener;
 import net.minecraft.network.protocol.game.ClientboundContainerSetContentPacket;
 import net.minecraft.network.protocol.game.ClientboundContainerSetSlotPacket;
 import net.minecraft.network.protocol.game.ClientboundSetPlayerInventoryPacket;
-import net.minecraft.network.protocol.game.ClientboundBlockUpdatePacket;
-import net.minecraft.network.protocol.game.ClientboundSectionBlocksUpdatePacket;
-import me.aleksilassila.litematica.printer.integration.quickshulker.QuickShulkerDiagnostics;
 import net.minecraft.network.protocol.game.ClientboundOpenScreenPacket;
 import net.minecraft.network.protocol.game.ServerboundContainerClosePacket;
 import net.minecraft.world.inventory.MenuType;
@@ -118,14 +115,5 @@ public abstract class MixinClientPacketListener {
     private void printer$trackCursor(ClientboundSetCursorItemPacket packet, CallbackInfo ci) {
         if ((Object) this != Minecraft.getInstance().getConnection()) return;
         QuickShulkerBridge.onSlotUpdate(-1, -1, packet.contents());
-    }
-    @Inject(at = @At("TAIL"), method = "handleBlockUpdate")
-    private void printer$logBlockReply(ClientboundBlockUpdatePacket packet, CallbackInfo ci) {
-        QuickShulkerDiagnostics.blockReply(packet.getPos(), packet.getBlockState());
-    }
-
-    @Inject(at = @At("TAIL"), method = "handleChunkBlocksUpdate")
-    private void printer$logSectionReply(ClientboundSectionBlocksUpdatePacket packet, CallbackInfo ci) {
-        if (QuickShulkerDiagnostics.enabled()) packet.runUpdates(QuickShulkerDiagnostics::blockReply);
     }
 }

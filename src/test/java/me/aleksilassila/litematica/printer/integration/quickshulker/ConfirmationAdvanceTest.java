@@ -422,9 +422,7 @@ public class ConfirmationAdvanceTest {
                 assertTrue(read[27] && read[56], "Both ends of the pending swap must precede the next click");
             };
             f.content(audited, ItemStack.EMPTY);
-            if (!QuickShulkerDiagnostics.enabled()) {
-                for (int i = 0; i < read.length; i++) assertEquals(i == 27 || i == 56, read[i], "Snapshot slot " + i);
-            }
+            for (int i = 0; i < read.length; i++) assertEquals(i == 27 || i == 56, read[i], "Snapshot slot " + i);
             assertEquals(2, f.clicks().size());
             assertEquals(0, f.clicks().getLast().slotNum());
             assertFalse(f.player.closed);

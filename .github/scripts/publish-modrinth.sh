@@ -10,12 +10,15 @@ MODRINTH_DRY_RUN="${MODRINTH_DRY_RUN:-false}"
 MODRINTH_REPOSITORY="${MODRINTH_REPOSITORY:-Yur1Ca/litematica-printer}"
 MODRINTH_SERVER_URL="${MODRINTH_SERVER_URL:-https://github.com}"
 
-: "${MODRINTH_VERSION_TYPE:?MODRINTH_VERSION_TYPE must be alpha or beta}"
+: "${MODRINTH_VERSION_TYPE:?MODRINTH_VERSION_TYPE must be release, beta, or alpha}"
 
-if [[ "$MODRINTH_VERSION_TYPE" != "alpha" && "$MODRINTH_VERSION_TYPE" != "beta" ]]; then
-  echo "Unsupported Modrinth version type: $MODRINTH_VERSION_TYPE" >&2
-  exit 1
-fi
+case "$MODRINTH_VERSION_TYPE" in
+  release|beta|alpha) ;;
+  *)
+    echo "Unsupported Modrinth version type: $MODRINTH_VERSION_TYPE" >&2
+    exit 1
+    ;;
+esac
 
 if [[ "$MODRINTH_DRY_RUN" != "true" ]]; then
   : "${MODRINTH_TOKEN:?MODRINTH_TOKEN is required}"
@@ -28,7 +31,7 @@ fi
 
 mapfile -t wrapper_jars < <(
   find "$MODRINTH_FILE_DIR" -maxdepth 1 -type f \
-    -name 'litematica-printer-*.jar' \
+    -name 'Litematica-Printer-*.jar' \
     ! -name '*-sources.jar' \
     ! -name '*-dev.jar' \
     ! -name '*-shadow.jar' \
@@ -43,7 +46,7 @@ fi
 
 wrapper_jar="${wrapper_jars[0]}"
 filename="$(basename "$wrapper_jar")"
-artifact_version="${filename#litematica-printer-}"
+artifact_version="${filename#Litematica-Printer-}"
 artifact_version="${artifact_version%.jar}"
 
 if [[ -z "$artifact_version" || "$artifact_version" == "$filename" ]]; then
@@ -53,15 +56,18 @@ fi
 
 display_version="${artifact_version}"
 case "$display_version" in
-  dev*) display_version="Dev${display_version#dev}" ;;
-  beta*) display_version="Beta${display_version#beta}" ;;
-  local) display_version="Local" ;;
+  Hana-*) ;;
+  dev*) display_version="Hana-Dev${display_version#dev}" ;;
+  beta*) display_version="Hana-Beta${display_version#beta}" ;;
+  rc*) display_version="Hana-RC${display_version#rc}" ;;
+  RC*) display_version="Hana-${display_version}" ;;
+  local) display_version="Hana-Local" ;;
+  *) display_version="Hana-${display_version}" ;;
 esac
 
-# Keep the downloadable filename short, while giving Modrinth a stable,
-# human-readable title that is independent of the Minecraft base version.
-version_number="${MODRINTH_VERSION_NUMBER:-Hana-${display_version}}"
-version_name="${MODRINTH_VERSION_NAME:-Litematica-Printer}"
+# Keep the downloadable filename and Modrinth title aligned (e.g. Hana-RC2).
+version_number="${MODRINTH_VERSION_NUMBER:-${display_version}}"
+version_name="${MODRINTH_VERSION_NAME:-${display_version}}"
 if [[ -n "${MODRINTH_CHANGELOG:-}" ]]; then
   changelog="$MODRINTH_CHANGELOG"
 elif [[ -n "${MODRINTH_COMMIT_SHA:-}" ]]; then

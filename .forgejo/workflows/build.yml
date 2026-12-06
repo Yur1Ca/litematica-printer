@@ -60,7 +60,7 @@ jobs:
         uses: https://data.forgejo.org/actions/upload-artifact@v3
         with:
           name: versionpack
-          path: fabricWrapper/build/libs/litematica-printer-dev*.jar
+          path: fabricWrapper/build/libs/Litematica-Printer-*.jar
           if-no-files-found: error
           retention-days: 1
 
@@ -71,20 +71,3 @@ jobs:
           path: fabricWrapper/build/libs/jars/
           if-no-files-found: error
           retention-days: 1
-
-      - name: Publish development build to Modrinth
-        if: >-
-          github.event_name == 'push' &&
-          github.ref == 'refs/heads/master' &&
-          github.repository == 'hana/litematica-printer'
-        shell: bash
-        env:
-          MODRINTH_TOKEN: ${{ secrets.MODRINTH_TOKEN }}
-          MODRINTH_VERSION_TYPE: alpha
-          MODRINTH_COMMIT_SHA: ${{ github.sha }}
-          MODRINTH_REPOSITORY: ${{ github.repository }}
-          MODRINTH_SERVER_URL: ${{ github.server_url }}
-        run: |
-          apt-get update -qq
-          apt-get install -y -qq --no-install-recommends jq
-          bash .github/scripts/publish-modrinth.sh

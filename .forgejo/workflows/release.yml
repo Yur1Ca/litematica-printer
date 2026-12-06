@@ -38,8 +38,9 @@ jobs:
       - name: Collect release JARs
         shell: bash
         run: |
+          rm -rf release-artifacts
           mkdir -p release-artifacts
-          cp fabricWrapper/build/libs/litematica-printer-beta*.jar \
+          cp fabricWrapper/build/libs/Litematica-Printer-*.jar \
             fabricWrapper/build/libs/jars/*.jar release-artifacts/
 
       - name: Upload JARs to Forgejo Release
@@ -50,15 +51,17 @@ jobs:
           tag: ${{ inputs.target_release_tag }}
           direction: upload
           release-dir: release-artifacts
-          prerelease: true
+          prerelease: false
 
-      - name: Publish beta wrapper to Modrinth
+      - name: Publish release wrapper to Modrinth
         shell: bash
         env:
           MODRINTH_TOKEN: ${{ secrets.MODRINTH_TOKEN }}
-          MODRINTH_VERSION_TYPE: beta
+          MODRINTH_VERSION_TYPE: release
           MODRINTH_CHANGELOG: |
-            Beta release `${{ inputs.target_release_tag }}`.
+            Release `${{ inputs.target_release_tag }}`.
 
             [View Forgejo release](${{ github.server_url }}/${{ github.repository }}/releases/tag/${{ inputs.target_release_tag }})
-        run: bash .github/scripts/publish-modrinth.sh
+        run: |
+          command -v jq >/dev/null || (apt-get update -qq && apt-get install -y -qq --no-install-recommends jq)
+          bash .github/scripts/publish-modrinth.sh

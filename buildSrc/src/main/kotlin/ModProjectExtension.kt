@@ -44,17 +44,21 @@ val Project.githubRunNumber get() = System.getenv("GITHUB_RUN_NUMBER")?.takeIf {
 val Project.isReleaseWorkflow get() = System.getenv("IS_THIS_RELEASE")?.equals("true", ignoreCase = true) == true
 
 private val Project.ciBuildVersion: String?
-    get() = githubRunNumber?.let { buildNumber ->
-        if (isReleaseWorkflow) "beta$buildNumber" else "dev$buildNumber"
-    }
+    get() = githubRunNumber?.let { buildNumber -> "RC$buildNumber" }
 
 val Project.javaVersion get() = if (mcVersionInt == 12111) JavaVersion.VERSION_21 else JavaVersion.VERSION_25
 val Project.mixinJavaVersion get() = "JAVA_${javaVersion}"
 
-val Project.fullProjectVersion: String get() = ciBuildVersion ?: modVersion
+private val Project.modVersionFlavor: String
+    get() = modVersion.substringAfter('-', "")
 
 private val Project.modVersionFlavorSuffix: String
-    get() = modVersion.substringAfter('-', "").let { if (it.isEmpty()) "" else "-$it" }
+    get() = modVersionFlavor.let { if (it.isEmpty()) "" else "-$it" }
+
+val Project.fullProjectVersion: String get() {
+    val buildVersion = ciBuildVersion ?: return modVersion
+    return if (modVersionFlavor.isEmpty()) buildVersion else "$modVersionFlavor-$buildVersion"
+}
 
 val Project.artifactVersion: String get() {
     val buildVersion = ciBuildVersion

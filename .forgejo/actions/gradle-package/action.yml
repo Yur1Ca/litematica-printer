@@ -53,8 +53,7 @@ runs:
         GRADLE_OPTS: --sun-misc-unsafe-memory-access=allow
         JAVA_TOOL_OPTIONS: -XX:ActiveProcessorCount=1 -XX:+UseSerialGC
       run: |
-        # The new server's run numbers can overlap with older Modrinth versions.
-        export GITHUB_RUN_NUMBER="${GITHUB_RUN_NUMBER:?Missing workflow run number}-forgejo"
+        : "${GITHUB_RUN_NUMBER:?Missing workflow run number}"
         args=(
           --no-daemon --no-parallel --max-workers=1 --stacktrace --console=plain --profile
           -Pkotlin.compiler.execution.strategy=in-process

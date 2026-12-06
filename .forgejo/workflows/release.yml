@@ -52,6 +52,7 @@ jobs:
           direction: upload
           release-dir: release-artifacts
           prerelease: false
+          override: true
 
       - name: Publish release wrapper to Modrinth
         shell: bash

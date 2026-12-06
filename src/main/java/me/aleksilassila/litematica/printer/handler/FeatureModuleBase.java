@@ -376,10 +376,6 @@ public abstract class FeatureModuleBase extends ConfigUtils implements RuntimeCo
         return 0;
     }
 
-    public boolean usesDirtyRegionWakeup() {
-        return true;
-    }
-
     protected boolean canReachIterationPosition(BlockPos pos) {
         return ConfigUtils.canInteracted(pos);
     }

@@ -159,6 +159,9 @@ public final class InteractionUtils implements RuntimeComponent {
                 }
                 BlockBreakResult result = continueDestroyBlock(pos, Direction.DOWN);
                 this.observeBreakResult(pos, result);
+                if (result == BlockBreakResult.BLOCKED) {
+                    break;
+                }
                 if (result == BlockBreakResult.IN_PROGRESS) {
                     this.breakState.activePos(pos);
                     break;
@@ -182,9 +185,14 @@ public final class InteractionUtils implements RuntimeComponent {
                 this.breakState.clearActive();
                 return;
             }
-            // 检查当前目标是否仍可破坏（如冰挖掘后生成水/流体，流体不可破坏）
-            if (!canBreakBlock(activePos)) {
+            // 检查当前目标是否仍可破坏（如冰挖掘后生成水/流体，流体不可破坏），以及是否仍在交互范围与限制内
+            if (!canBreakBlock(activePos) || !ConfigUtils.canInteracted(activePos)
+                    || !breakRestriction(level.getBlockState(activePos))) {
                 this.guardedBreaks.remove(activePos);
+                if (client.gameMode instanceof MiningInteractionPort port
+                        && port.isDestroying() && activePos.equals(port.destroyPos())) {
+                    client.gameMode.stopDestroyBlock();
+                }
                 this.breakState.clearActive();
                 onTick();
                 return;

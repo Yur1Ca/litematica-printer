@@ -75,12 +75,8 @@ public class FluidHandler extends FeatureModuleBase {
         runtime.events().subscribe(event -> {
             if (event instanceof RuntimeEvent.BlockUpdated update) {
                 BlockPos pos = new BlockPos(update.x(), update.y(), update.z());
-                boolean pending = this.inFlightTargets.remove(pos);
-                if (pending) this.inFlightSince.remove(pos);
-                if (pending || this.retryTargets.contains(pos)) {
-                    if (!this.isTargetFluid(pos)) this.retryTargets.remove(pos);
-                    else if (pending) this.retryTargets.add(pos);
-                }
+                InFlightTargetSupport.onBlockUpdated(pos, this.inFlightTargets, this.inFlightSince,
+                        this.retryTargets, this::isTargetFluid);
             }
         });
     }
@@ -157,22 +153,8 @@ public class FluidHandler extends FeatureModuleBase {
     }
 
     private void refreshTargetStates() {
-        if (this.level == null) return;
-        long now = this.level.getGameTime();
-        List<BlockPos> stale = new ArrayList<>();
-        for (Map.Entry<BlockPos, Long> entry : this.inFlightSince.entrySet()) {
-            BlockPos pos = entry.getKey();
-            if (!this.inFlightTargets.contains(pos) || !this.isTargetFluid(pos)) {
-                stale.add(pos);
-            } else if (now > entry.getValue()) {
-                this.retryTargets.add(pos);
-                stale.add(pos);
-            }
-        }
-        for (BlockPos pos : stale) {
-            this.inFlightTargets.remove(pos);
-            this.inFlightSince.remove(pos);
-        }
+        InFlightTargetSupport.refresh(this.level, this.inFlightTargets, this.inFlightSince,
+                this.retryTargets, this::isTargetFluid);
     }
 
     @Override

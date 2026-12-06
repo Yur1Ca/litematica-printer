@@ -711,10 +711,12 @@ public class PrintHandler extends FeatureModuleBase {
     protected void executeIteration(BlockPos blockPos, AtomicReference<Boolean> skipIteration) {
         PrintTaskAction taskAction = this.printTaskAction;
         PrintPlacementResult result;
+        BlockPos deferredOrigin = blockPos.immutable();
         this.executingPlacement = true;
         try {
             result = this.placementExecutor.execute(this.ctx, this.action, taskAction,
-                    taskAction == null ? this.inventoryRecoveryContinuation() : null);
+                    taskAction == null ? this.inventoryRecoveryContinuation() : null,
+                    taskAction == null ? () -> this.targets.onDeferredCancelled(deferredOrigin) : null);
         } finally {
             this.executingPlacement = false;
         }

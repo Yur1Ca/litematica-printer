@@ -290,12 +290,12 @@ public final class PrinterRuntime {
         try {
             Object currentLevel = client.level;
             Object currentConnection = client.getConnection();
-            this.currentTick = currentLevel == null ? Long.MIN_VALUE : client.level.getGameTime();
             if (currentLevel != this.levelIdentity || currentConnection != this.connectionIdentity) {
                 this.levelIdentity = currentLevel;
                 this.connectionIdentity = currentConnection;
                 this.reset("client_scope_changed");
             }
+            this.currentTick = currentLevel == null ? Long.MIN_VALUE : client.level.getGameTime();
 
             this.modules.synchronizeActivation();
             this.cooldownUtils.tick();

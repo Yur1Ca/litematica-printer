@@ -14,9 +14,9 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
-// Priority rationale: placement protocol state must be finalized after the normal BlockItem
-// context has been assembled, while still winning over Litematica's default-priority hook.
-@Mixin(value = BlockItem.class, priority = 1020)
+// Priority rationale: cancellable HEAD callbacks run in ascending priority order; 950 runs before
+// Litematica's MixinBlockItem_easyPlace (980) so Printer enforces its own placement protocol policy.
+@Mixin(value = BlockItem.class, priority = 950)
 public abstract class MixinBlockItem extends Item {
     private MixinBlockItem(Item.Properties builder) {
         super(builder);
@@ -30,6 +30,9 @@ public abstract class MixinBlockItem extends Item {
 
     @Inject(method = "getPlacementState", at = @At("HEAD"), cancellable = true)
     private void modifyPlacementState(BlockPlaceContext ctx, CallbackInfoReturnable<BlockState> cir) {
+        if (!ctx.getLevel().isClientSide()) {
+            return;
+        }
         boolean usePrinterProtocol = Configs.Print.EASY_PLACE_PROTOCOL.getBooleanValue()
                 && RuntimeAccess.get().actionBroker().isEasyPlaceProtocolActive();
         if (!RuntimeAccess.get().actionBroker().isPrinterInteractionActive()) {

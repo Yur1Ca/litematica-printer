@@ -87,12 +87,8 @@ public class FillHandler extends FeatureModuleBase {
         runtime.events().subscribe(event -> {
             if (event instanceof RuntimeEvent.BlockUpdated update) {
                 BlockPos pos = new BlockPos(update.x(), update.y(), update.z());
-                boolean pending = this.inFlightTargets.remove(pos);
-                if (pending) this.inFlightSince.remove(pos);
-                if (pending || this.retryTargets.contains(pos)) {
-                    if (!this.isFillTarget(pos)) this.retryTargets.remove(pos);
-                    else if (pending) this.retryTargets.add(pos);
-                }
+                InFlightTargetSupport.onBlockUpdated(pos, this.inFlightTargets, this.inFlightSince,
+                        this.retryTargets, this::isFillTarget);
             }
         });
     }
@@ -130,15 +126,13 @@ public class FillHandler extends FeatureModuleBase {
                 break;
             case HANDHELD:  // 手持物品
                 this.blocklistMaterialsActive = false;
-                if (Configs.Fill.FILL_BLOCK_MODE.getOptionListValue() == FillBlockModeType.HANDHELD) {
-                    ItemStack heldStack = player.getMainHandItem(); // 获取主手物品
-                    if (!heldStack.isEmpty() && heldStack.getCount() > 0 && heldStack.getItem() instanceof BlockItem) {
-                        fillModeItemList = new Item[]{player.getMainHandItem().getItem()};
-                        this.hudStats.recordStatus(HudStatsManager.Mode.FILL, HudStatus.RUNNING);
-                    } else {
-                        fillModeItemList = new Item[0];
-                        this.hudStats.recordStatus(HudStatsManager.Mode.FILL, HudStatus.MAIN_HAND_NO_BLOCK);
-                    }
+                ItemStack heldStack = player.getMainHandItem(); // 获取主手物品
+                if (!heldStack.isEmpty() && heldStack.getCount() > 0 && heldStack.getItem() instanceof BlockItem) {
+                    fillModeItemList = new Item[]{heldStack.getItem()};
+                    this.hudStats.recordStatus(HudStatsManager.Mode.FILL, HudStatus.RUNNING);
+                } else {
+                    fillModeItemList = new Item[0];
+                    this.hudStats.recordStatus(HudStatsManager.Mode.FILL, HudStatus.MAIN_HAND_NO_BLOCK);
                 }
                 break;
         }
@@ -183,24 +177,8 @@ public class FillHandler extends FeatureModuleBase {
     }
 
     private void refreshTargetStates() {
-        if (this.level == null) {
-            return;
-        }
-        long now = this.level.getGameTime();
-        List<BlockPos> stale = new ArrayList<>();
-        for (Map.Entry<BlockPos, Long> entry : this.inFlightSince.entrySet()) {
-            BlockPos pos = entry.getKey();
-            if (!this.inFlightTargets.contains(pos) || !this.isFillTarget(pos)) {
-                stale.add(pos);
-            } else if (now > entry.getValue()) {
-                this.retryTargets.add(pos);
-                stale.add(pos);
-            }
-        }
-        for (BlockPos pos : stale) {
-            this.inFlightTargets.remove(pos);
-            this.inFlightSince.remove(pos);
-        }
+        InFlightTargetSupport.refresh(this.level, this.inFlightTargets, this.inFlightSince,
+                this.retryTargets, this::isFillTarget);
     }
 
     private void updateReplaceableFilterCache() {

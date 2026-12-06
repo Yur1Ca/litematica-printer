@@ -44,7 +44,6 @@ public class HighlightBlockRenderer implements IRenderer {
     private static final Object HIGHLIGHT_LOCK = new Object();
     public static Map<String, HighlightTheProject> highlightTheProjectMap = new HashMap<>();
     public static String threadName = Reference.MOD_ID + "-render";
-    public static boolean shaderIng = false;
     private static boolean renderFailureLogged = false;
     public static List<String> clearList = new LinkedList<>();
     public static Map<String, Set<BlockPos>> setMap = new HashMap<>();
@@ -158,15 +157,12 @@ public class HighlightBlockRenderer implements IRenderer {
             }
         }
 
-        shaderIng = true;
         try {
             for (HighlightRenderSnapshot snapshot : snapshots) {
                 test3(snapshot.color, snapshot.pos);
             }
         } catch (RuntimeException exception) {
             logRenderFailure(exception);
-        } finally {
-            shaderIng = false;
         }
     }
 

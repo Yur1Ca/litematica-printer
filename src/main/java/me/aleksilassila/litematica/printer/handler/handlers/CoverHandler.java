@@ -66,12 +66,8 @@ public final class CoverHandler extends FeatureModuleBase {
                     this.scanEngine.reoffer(NAME, pos.above());
                     this.scanEngine.reoffer(NAME, pos.below());
                 }
-                boolean pending = this.inFlightTargets.remove(pos);
-                if (pending) this.inFlightSince.remove(pos);
-                if (pending || this.retryTargets.contains(pos)) {
-                    if (!this.isCoverTarget(pos)) this.retryTargets.remove(pos);
-                    else if (pending) this.retryTargets.add(pos);
-                }
+                InFlightTargetSupport.onBlockUpdated(pos, this.inFlightTargets, this.inFlightSince,
+                        this.retryTargets, this::isCoverTarget);
             }
         });
     }
@@ -113,8 +109,6 @@ public final class CoverHandler extends FeatureModuleBase {
             }
             if (configured.isEmpty()) {
                 this.coverItems = new Item[0];
-            }
-            if (configured.isEmpty()) {
                 this.hudStats.recordStatus(HudStatsManager.Mode.COVER, HudStatus.LIST_NO_MATCH);
             } else if (this.coverItems.length == 0) {
                 this.hudStats.recordStatus(HudStatsManager.Mode.COVER, HudStatus.LIST_NO_MATCH);
@@ -195,6 +189,12 @@ public final class CoverHandler extends FeatureModuleBase {
 
     @Override
     public boolean canIterationBlockPos(BlockPos pos) {
+        if (Configs.Cover.COVER_BLOCK_MODE.getOptionListValue() == FillBlockModeType.HANDHELD) {
+            ItemStack held = this.player == null ? ItemStack.EMPTY : this.player.getMainHandItem();
+            if (held.isEmpty() || held.getCount() <= 0 || !(held.getItem() instanceof BlockItem)) {
+                return false;
+            }
+        }
         return this.coverItems.length > 0 && this.isCoverTarget(pos);
     }
 
@@ -217,6 +217,12 @@ public final class CoverHandler extends FeatureModuleBase {
 
         ItemStack held = this.player.getMainHandItem();
         boolean handheld = Configs.Cover.COVER_BLOCK_MODE.getOptionListValue() == FillBlockModeType.HANDHELD;
+        if (handheld && (held.isEmpty() || held.getCount() <= 0 || !(held.getItem() instanceof BlockItem))) {
+            this.hudStats.recordStatus(HudStatsManager.Mode.COVER, HudStatus.MAIN_HAND_NO_BLOCK);
+            this.setIterationConsumedEffectiveExecution(false);
+            skipIteration.set(true);
+            return;
+        }
         if (Configs.Placement.FALLING_CHECK.getBooleanValue()
                 && held.getItem() instanceof BlockItem blockItem
                 && blockItem.getBlock() instanceof FallingBlock block
@@ -318,24 +324,8 @@ public final class CoverHandler extends FeatureModuleBase {
     }
 
     private void refreshTargetStates() {
-        if (this.level == null) {
-            return;
-        }
-        long now = this.level.getGameTime();
-        List<BlockPos> stale = new ArrayList<>();
-        for (Map.Entry<BlockPos, Long> entry : this.inFlightSince.entrySet()) {
-            BlockPos pos = entry.getKey();
-            if (!this.inFlightTargets.contains(pos) || !this.isCoverTarget(pos)) {
-                stale.add(pos);
-            } else if (now > entry.getValue()) {
-                this.retryTargets.add(pos);
-                stale.add(pos);
-            }
-        }
-        for (BlockPos pos : stale) {
-            this.inFlightTargets.remove(pos);
-            this.inFlightSince.remove(pos);
-        }
+        InFlightTargetSupport.refresh(this.level, this.inFlightTargets, this.inFlightSince,
+                this.retryTargets, this::isCoverTarget);
     }
 
     private int getScanConfigHash() {

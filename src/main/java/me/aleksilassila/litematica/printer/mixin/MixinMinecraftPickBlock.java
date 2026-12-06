@@ -19,7 +19,7 @@ import net.minecraft.world.phys.HitResult;
 @Mixin(value = Minecraft.class, priority = 900)
 public abstract class MixinMinecraftPickBlock {
 
-    //#if MC > 260100
+    //#if MC >= 260100
     @Inject(method = "pickBlockOrEntity", at = @At("HEAD"), cancellable = true)
     //#else
     //$$ @Inject(method = "pickBlock", at = @At("HEAD"), cancellable = true)

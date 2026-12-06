@@ -115,8 +115,6 @@ dependencies {
             add(modImplementation, files(quickshulkerFile))
         }
     }
-
-    add(modImplementation, "me.fallenbreath:conditional-mixin-fabric:0.6.4")
 }
 
 tasks.withType<Test>().configureEach {

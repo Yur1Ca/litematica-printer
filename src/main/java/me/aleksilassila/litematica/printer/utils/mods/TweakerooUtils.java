@@ -104,7 +104,7 @@ public class TweakerooUtils {
     private static Class<?> loadClass(String name) {
         try {
             return Class.forName(name);
-        } catch (ReflectiveOperationException exception) {
+        } catch (ReflectiveOperationException | LinkageError exception) {
             logBindingWarning(name, exception);
             return null;
         }
@@ -114,13 +114,13 @@ public class TweakerooUtils {
     private static Object loadField(Class<?> owner, String name) {
         try {
             return owner.getField(name).get(null);
-        } catch (ReflectiveOperationException exception) {
+        } catch (ReflectiveOperationException | LinkageError exception) {
             logBindingWarning(owner.getName() + "." + name, exception);
             return null;
         }
     }
 
-    private static void logBindingWarning(String binding, Exception exception) {
+    private static void logBindingWarning(String binding, Throwable exception) {
         if (!bindingWarningLogged) {
             bindingWarningLogged = true;
             Reference.LOGGER.warn("Tweakeroo integration partially unavailable; missing {}. That optional capability is disabled", binding);
@@ -151,7 +151,7 @@ public class TweakerooUtils {
         try {
             trySwitchToEffectiveToolMethod.invoke(null, pos);
         } catch (Exception e) {
-            e.printStackTrace();
+            logBindingWarning("InventoryUtils.trySwitchToEffectiveTool", e);
         }
     }
 
@@ -162,7 +162,7 @@ public class TweakerooUtils {
         try {
             trySwapCurrentToolIfNearlyBrokenMethod.invoke(null);
         } catch (Exception e) {
-            e.printStackTrace();
+            logBindingWarning("InventoryUtils.trySwapCurrentToolIfNearlyBroken", e);
         }
     }
 

@@ -103,11 +103,17 @@ public final class PrintPlacementExecutor {
     }
 
     public PrintPlacementResult execute(SchematicBlockContext context, Action action, @Nullable PrintTaskAction taskAction) {
-        return this.execute(context, action, taskAction, null);
+        return this.execute(context, action, taskAction, null, null);
     }
 
     public PrintPlacementResult execute(SchematicBlockContext context, Action action, @Nullable PrintTaskAction taskAction,
                                         @Nullable Runnable afterInventoryRecovery) {
+        return this.execute(context, action, taskAction, afterInventoryRecovery, null);
+    }
+
+    public PrintPlacementResult execute(SchematicBlockContext context, Action action, @Nullable PrintTaskAction taskAction,
+                                        @Nullable Runnable afterInventoryRecovery,
+                                        @Nullable Runnable onDeferredCancel) {
         BlockPos blockPos = context.blockPos;
         if (Configs.Placement.FALLING_CHECK.getBooleanValue() && context.requiredState.getBlock() instanceof FallingBlock) {
             BlockPos downPos = blockPos.below();
@@ -454,6 +460,8 @@ public final class PrintPlacementExecutor {
                 );
                 if (taskAction != null) {
                     taskAction.onCancelled(context, action);
+                } else if (onDeferredCancel != null) {
+                    onDeferredCancel.run();
                 }
             }
         });

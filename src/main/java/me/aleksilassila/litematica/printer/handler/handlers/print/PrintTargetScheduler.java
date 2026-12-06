@@ -582,4 +582,12 @@ public final class PrintTargetScheduler {
             this.retryTargets.remove(pos);
         }
     }
+
+    public void onDeferredCancelled(BlockPos pos) {
+        if (pos == null) return;
+        this.retryAfter.remove(pos);
+        this.materialWaiting.remove(pos);
+        this.retainRetry(pos);
+        this.refreshRetryOrder = true;
+    }
 }

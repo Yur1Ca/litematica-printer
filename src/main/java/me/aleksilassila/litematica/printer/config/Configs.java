@@ -180,6 +180,18 @@ public class Configs extends ConfigBuilders implements IConfigHandler {
                 .defaultValue(false)
                 .build();
 
+        public static final ConfigBoolean PROGRESS_HUD = bool("progressHud").defaultValue(false).build();
+        public static final ConfigInteger PROGRESS_HUD_X = integer("progressHudX").defaultValue(10).range(0, 4096)
+                .setVisible(PROGRESS_HUD::getBooleanValue).build();
+        public static final ConfigInteger PROGRESS_HUD_Y = integer("progressHudY").defaultValue(10).range(0, 4096)
+                .setVisible(PROGRESS_HUD::getBooleanValue).build();
+        public static final ConfigBoolean PROGRESS_HUD_BAR = bool("progressHudBar").defaultValue(true)
+                .setVisible(PROGRESS_HUD::getBooleanValue).build();
+        public static final ConfigInteger PROGRESS_HUD_INTERVAL = integer("progressHudUpdateInterval")
+                .defaultValue(5).range(1, 100).setVisible(PROGRESS_HUD::getBooleanValue).build();
+        public static final ConfigBoolean PROGRESS_HUD_HIDE_EMPTY = bool("progressHudHideWhenEmpty").defaultValue(true)
+                .setVisible(PROGRESS_HUD::getBooleanValue).build();
+
         public static final ConfigInteger RENDER_HUD_X = integer("renderHudX")
                 .defaultValue(10)
                 .range(0, 4096)
@@ -225,6 +237,12 @@ public class Configs extends ConfigBuilders implements IConfigHandler {
                 RENDER_HUD_X,
                 RENDER_HUD_Y,
                 RENDER_HUD_SCALE,
+                PROGRESS_HUD,
+                PROGRESS_HUD_X,
+                PROGRESS_HUD_Y,
+                PROGRESS_HUD_BAR,
+                PROGRESS_HUD_INTERVAL,
+                PROGRESS_HUD_HIDE_EMPTY,
                 LAG_CHECK,
                 LAG_CHECK_MAX,
                 CHECK_PLAYER_INTERACTION_RANGE,

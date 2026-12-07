@@ -1,6 +1,7 @@
 package me.aleksilassila.litematica.printer.mixin.printer.mc;
 
 import me.aleksilassila.litematica.printer.core.runtime.RuntimeEvent;
+import me.aleksilassila.litematica.printer.handler.SchematicProgressTracker;
 import me.aleksilassila.litematica.printer.runtime.ClientBlockUpdateRouter;
 import me.aleksilassila.litematica.printer.runtime.RuntimeAccess;
 import me.aleksilassila.litematica.printer.utils.minecraft.PredictiveAction;
@@ -19,6 +20,7 @@ import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 @Mixin(ClientLevel.class)
 public abstract class MixinClientLevel implements NetworkUtils.SequenceExtension {
@@ -45,6 +47,20 @@ public abstract class MixinClientLevel implements NetworkUtils.SequenceExtension
         try (net.minecraft.client.multiplayer.prediction.BlockStatePredictionHandler pendingUpdateManager = this.blockStatePredictionHandler.startPredicting()) {
             return action.predict(pendingUpdateManager.currentSequence());
         }
+    }
+
+    @Inject(method = "setBlock", at = @At("RETURN"))
+    private void observeProgressBlockChange(BlockPos pos, BlockState state, int flags, int recursionDepth,
+                                             CallbackInfoReturnable<Boolean> ci) {
+        if (ci.getReturnValueZ()) {
+            SchematicProgressTracker.INSTANCE.blockChanged((ClientLevel) (Object) this, pos);
+        }
+    }
+
+    // This path calls Level#setBlock directly and bypasses the ClientLevel override.
+    @Inject(method = "setServerVerifiedBlockState", at = @At("RETURN"))
+    private void observeProgressServerBlockChange(BlockPos pos, BlockState state, int flags, CallbackInfo ci) {
+        SchematicProgressTracker.INSTANCE.blockChanged((ClientLevel) (Object) this, pos);
     }
 
     @Inject(method = "syncBlockState", at = @At("RETURN"))

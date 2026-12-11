@@ -1,22 +1,17 @@
 package me.aleksilassila.litematica.printer.handler.handlers.print;
 
-import me.aleksilassila.litematica.printer.utils.InventoryUtils;
-import me.aleksilassila.litematica.printer.utils.minecraft.PlayerUtils;
 import me.aleksilassila.litematica.printer.interaction.MiningInteractionPort;
 import me.aleksilassila.litematica.printer.runtime.RuntimeAccess;
+import me.aleksilassila.litematica.printer.utils.InventoryUtils;
+import me.aleksilassila.litematica.printer.utils.minecraft.PlayerUtils;
+import me.aleksilassila.litematica.printer.utils.minecraft.ToolSelectionUtils;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
-import net.minecraft.core.Holder;
 import net.minecraft.core.BlockPos;
-import net.minecraft.resources.ResourceKey;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.item.enchantment.Enchantment;
-import net.minecraft.world.item.enchantment.Enchantments;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
-
-import java.util.Optional;
 
 final class IceBreakToolSelector {
     private IceBreakToolSelector() {
@@ -80,7 +75,7 @@ final class IceBreakToolSelector {
     }
 
     private static boolean canBreakWithoutSilkTouch(Minecraft client, BlockPos pos, ItemStack stack) {
-        if (hasSilkTouch(stack)) return false;
+        if (ToolSelectionUtils.hasSilkTouch(stack)) return false;
         var tools = RuntimeAccess.get().toolSwitchService();
         if (tools.isToolUsable(stack)) return true;
         // Continuing a paid hold requires less credit than starting another break.
@@ -88,18 +83,5 @@ final class IceBreakToolSelector {
                 || !(client.gameMode instanceof MiningInteractionPort port) || !port.isDestroying()
                 || !pos.equals(port.destroyPos())) return false;
         return tools.canContinueReservedBreak(pos, Blocks.ICE.defaultBlockState(), port.destroyingItem());
-    }
-
-    private static boolean hasSilkTouch(ItemStack stack) {
-        if (stack.isEmpty()) {
-            return false;
-        }
-        for (Holder<Enchantment> enchantment : stack.getEnchantments().keySet()) {
-            Optional<ResourceKey<Enchantment>> enchantmentKey = enchantment.unwrapKey();
-            if (enchantmentKey.isPresent() && enchantmentKey.get() == Enchantments.SILK_TOUCH) {
-                return true;
-            }
-        }
-        return false;
     }
 }

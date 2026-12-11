@@ -1,15 +1,12 @@
 package me.aleksilassila.litematica.printer.config;
 
 import com.google.common.collect.ImmutableList;
-import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import fi.dy.masa.malilib.config.*;
 import fi.dy.masa.malilib.config.options.*;
 import fi.dy.masa.malilib.event.InputEventHandler;
 import fi.dy.masa.malilib.hotkeys.IHotkey;
-import fi.dy.masa.malilib.hotkeys.KeyAction;
 import fi.dy.masa.malilib.hotkeys.KeybindSettings;
-import fi.dy.masa.malilib.util.data.json.JsonUtils;
 import fi.dy.masa.malilib.util.restrictions.UsageRestriction;
 import fi.dy.masa.malilib.config.ConfigManager;
 import me.aleksilassila.litematica.printer.Reference;
@@ -18,68 +15,27 @@ import me.aleksilassila.litematica.printer.gui.ConfigUi;
 import me.aleksilassila.litematica.printer.utils.mods.ModLoadUtils;
 import net.minecraft.world.level.block.Blocks;
 
-import java.io.File;
-import java.util.ArrayList;
-import java.util.LinkedHashSet;
-import java.util.List;
-
 public class Configs extends ConfigBuilders implements IConfigHandler {
     private static final Configs INSTANCE = new Configs();
 
-    private static final String FILE_PATH = "./config/" + Reference.MOD_ID + ".json";
-    private static final File CONFIG_DIR = new File("./config");
-    private static final int CONFIG_SCHEMA_VERSION = 4;
-    private static final List<String> DEFAULT_COVER_BLOCK_FILTERS = List.of(
-            "#minecraft:carpets",
-            "#minecraft:slabs",
-            "#minecraft:rails"
-    );
-
-    private static final KeybindSettings GUI_NO_ORDER = KeybindSettings.create(KeybindSettings.Context.GUI, KeyAction.PRESS, false, false, false, true);
-
-    public static final ImmutableList<IConfigBase> OPTIONS;
-    public static final ImmutableList<IHotkey> HOTKEYS;
-
-
-    static {
-        LinkedHashSet<IConfigBase> optionSet = new LinkedHashSet<>();
-        optionSet.addAll(Core.OPTIONS);           // 核心
-        optionSet.addAll(Special.OPTIONS);        // 特殊
-        optionSet.addAll(Placement.OPTIONS);      // 放置
-        optionSet.addAll(Break.OPTIONS);          // 破坏
-        optionSet.addAll(Hotkeys.OPTIONS);        // 热键
-        optionSet.addAll(Print.OPTIONS);          // 打印
-        optionSet.addAll(Mine.OPTIONS);           // 挖掘
-        optionSet.addAll(Fill.OPTIONS);           // 填充
-        optionSet.addAll(Cover.OPTIONS);          // 铺盖
-        optionSet.addAll(Fluid.OPTIONS);          // 排流体
-        optionSet.addAll(Bedrock.OPTIONS);        // 破基岩
-        optionSet.addAll(Highlight.OPTIONS);
-        OPTIONS = ImmutableList.copyOf(optionSet);
-
-        List<IHotkey> hotkeys = new ArrayList<>();
-        for (IConfigBase option : optionSet) {
-            if (option instanceof IHotkey hokey) {
-                hotkeys.add(hokey);
-            }
-        }
-        HOTKEYS = ImmutableList.copyOf(hotkeys);
-    }
+    public static final ImmutableList<IConfigBase> OPTIONS = ConfigGroups.all();
+    public static final ImmutableList<IHotkey> HOTKEYS = ConfigGroups.hotkeys(OPTIONS);
 
     /** Operation colors/styles adapted from BiliXWhite/litematica-printer@6cef6d31. */
     public static class Highlight {
-        public static final ConfigBoolean ENABLED = bool("highlightEnabled").defaultValue(false).build();
-        public static final ConfigBoolean NEXT_ENABLED = bool("highlightNextEnabled").defaultValue(false).build();
+        public static final ConfigBoolean ENABLED = toggle("highlightEnabled", false);
+        public static final ConfigBoolean NEXT_ENABLED = toggle("highlightNextEnabled", false);
         public static final ConfigColor PLACE = color("highlightColorPlace").defaultValue("#80FFFFFF").build();
         public static final ConfigColor ADJUST = color("highlightColorAdjust").defaultValue("#8000FF00").build();
         public static final ConfigColor BREAK = color("highlightColorBreak").defaultValue("#80FF0000").build();
         public static final ConfigColor FAILED = color("highlightColorFailed").defaultValue("#80808080").build();
         public static final ConfigColor NEXT = color("highlightColorNext").defaultValue("#FF00FFFF").build();
-        public static final ConfigOptionList STYLE = optionList("highlightStyle").defaultValue(HighlightStyleType.BOTH).build();
-        public static final ConfigInteger FADE_DURATION = integer("highlightFadeDuration").defaultValue(5).range(1, 100).useSlider(true).build();
-        public static final ConfigBoolean THROUGH_WALLS = bool("highlightThroughWalls").defaultValue(false).build();
-        public static final ImmutableList<IConfigBase> OPTIONS = ImmutableList.of(ENABLED, NEXT_ENABLED, PLACE, ADJUST,
-                BREAK, FAILED, NEXT, STYLE, FADE_DURATION, THROUGH_WALLS);
+        public static final ConfigOptionList STYLE =
+                optionList("highlightStyle").defaultValue(HighlightStyleType.BOTH).build();
+        public static final ConfigInteger FADE_DURATION =
+                integer("highlightFadeDuration").defaultValue(5).range(1, 100).useSlider(true).build();
+        public static final ConfigBoolean THROUGH_WALLS = toggle("highlightThroughWalls", false);
+        public static final ImmutableList<IConfigBase> OPTIONS = ConfigGroups.highlightOptions();
     }
 
     public static class Core {
@@ -91,249 +47,69 @@ public class Configs extends ConfigBuilders implements IConfigHandler {
             return WORK_MODE.getOptionListValue().equals(WorkingModeType.MULTI);
         }
 
-        // 打印状态
-        public static final ConfigBooleanHotkeyed WORK_SWITCH = booleanHotkey("workingSwitch")
-                .defaultValue(false)
-                .defaultHotkey("CAPS_LOCK")
-                .keybindSettings(KeybindSettings.PRESS_ALLOWEXTRA_EMPTY)
-                .build();
+        private static ConfigBooleanHotkeyed modeToggle(String key) {
+            return booleanHotkey(key).defaultValue(false).setVisible(Core::isMultiMode).build();
+        }
 
-        // 核心 - 模式切换
-        public static final ConfigOptionList WORK_MODE = optionList("modeSwitch")
-                .defaultValue(WorkingModeType.SINGLE)
-                .build();
+        public static final ConfigBooleanHotkeyed WORK_SWITCH =
+                booleanHotkey("workingSwitch").defaultValue(false).defaultHotkey("CAPS_LOCK")
+                .keybindSettings(KeybindSettings.PRESS_ALLOWEXTRA_EMPTY).build();
+        public static final ConfigOptionList WORK_MODE =
+                optionList("modeSwitch").defaultValue(WorkingModeType.SINGLE).build();
+        public static final ConfigBooleanHotkeyed PRINT = modeToggle("print");
+        public static final ConfigBooleanHotkeyed MINE = modeToggle("mine");
+        public static final ConfigBooleanHotkeyed FILL = modeToggle("fill");
+        public static final ConfigBooleanHotkeyed FLUID = modeToggle("fluid");
+        public static final ConfigBooleanHotkeyed COVER = modeToggle("cover");
+        public static final ConfigOptionList WORK_MODE_TYPE = optionList("printerMode").defaultValue(PrintModeType.PRINTER)
+                .setVisible(Core::isSingleMode).build();
+        public static final ConfigInteger WORK_RANGE = boundedInt("workRange", 6, 1, 256);
+        public static final ConfigBoolean CHECK_PLAYER_INTERACTION_RANGE = toggle("checkPlayerInteractionRange", true);
+        public static final ConfigBoolean LAG_CHECK = toggle("printerLagCheck", false);
+        public static final ConfigInteger LAG_CHECK_MAX = integer("printerLagCheckMax").defaultValue(20)
+                .setVisible(LAG_CHECK::getBooleanValue).range(20, 1200).build();
+        public static final ConfigOptionList ITERATOR_SHAPE =
+                optionList("printerIteratorShape").defaultValue(RadiusShapeType.SPHERE).build();
+        public static final ConfigInteger WORK_PER_TICK = boundedInt("workPerTick", 8192, 256, 131072);
+        public static final ConfigBoolean RENDER_HUD = toggle("renderHud", false);
+        public static final ConfigBoolean MISSING_MATERIAL_HUD = toggle("missingMaterialHud", false);
+        public static final ConfigInteger RENDER_HUD_X = integer("renderHudX").defaultValue(10).range(0, 4096)
+                .setVisible(() -> RENDER_HUD.getBooleanValue() || MISSING_MATERIAL_HUD.getBooleanValue()).build();
+        public static final ConfigInteger RENDER_HUD_Y = integer("renderHudY").defaultValue(10).range(0, 4096)
+                .setVisible(() -> RENDER_HUD.getBooleanValue() || MISSING_MATERIAL_HUD.getBooleanValue()).build();
+        public static final ConfigInteger RENDER_HUD_SCALE = integer("renderHudScale").defaultValue(100).range(50, 200)
+                .setVisible(() -> RENDER_HUD.getBooleanValue() || MISSING_MATERIAL_HUD.getBooleanValue()).build();
+        public static final ConfigBoolean AUTO_DISABLE_PRINTER = toggle("printerAutoDisable", true);
+        public static final ConfigBoolean RENDER_ONLY_HOLDING_ITEMS = toggle("printerRenderOnlyHoldingItems", false);
 
-        // 多模 - 打印
-        public static final ConfigBooleanHotkeyed PRINT = booleanHotkey("print")
-                .defaultValue(false)
-                .setVisible(Core::isMultiMode) // 仅多模式时显示
-                .build();
-
-        // 多模 - 挖掘
-        public static final ConfigBooleanHotkeyed MINE = booleanHotkey("mine")
-                .defaultValue(false)
-                .setVisible(Core::isMultiMode) // 仅多模式时显示
-                .build();
-
-        // 多模 - 填充
-        public static final ConfigBooleanHotkeyed FILL = booleanHotkey("fill")
-                .defaultValue(false)
-                .setVisible(Core::isMultiMode) // 仅多模式时显示
-                .build();
-
-        // 多模 - 排流体
-        public static final ConfigBooleanHotkeyed FLUID = booleanHotkey("fluid")
-                .defaultValue(false)
-                .setVisible(Core::isMultiMode) // 仅多模式时显示
-                .build();
-
-        // 多模 - 铺盖防刷怪
-        public static final ConfigBooleanHotkeyed COVER = booleanHotkey("cover")
-                .defaultValue(false)
-                .setVisible(Core::isMultiMode)
-                .build();
-
-        // 核心 - 单模模式
-        public static final ConfigOptionList WORK_MODE_TYPE = optionList("printerMode")
-                .defaultValue(PrintModeType.PRINTER)
-                .setVisible(Core::isSingleMode) // 仅单模式时显示
-                .build();
-
-        // 核心 - 工作半径
-        public static final ConfigInteger WORK_RANGE = integer("workRange")
-                .defaultValue(6)
-                .range(1, 256)
-                .build();
-
-        // 核心 - 检查玩家方块交互范围
-        public static final ConfigBoolean CHECK_PLAYER_INTERACTION_RANGE = bool("checkPlayerInteractionRange")
-                .defaultValue(true)
-                .build();
-
-        // 核心 - 延迟检测
-        public static final ConfigBoolean LAG_CHECK = bool("printerLagCheck")
-                .defaultValue(false)
-                .build();
-
-        public static final ConfigInteger LAG_CHECK_MAX = integer("printerLagCheckMax")
-                .defaultValue(20)
-                .setVisible(LAG_CHECK::getBooleanValue)
-                .range(20, 1200)
-                .build();
-
-        // 核心 - 迭代区域形状
-        public static final ConfigOptionList ITERATOR_SHAPE = optionList("printerIteratorShape")
-                .defaultValue(RadiusShapeType.SPHERE)
-                .build();
-
-        // 每刻处理量
-        public static final ConfigInteger WORK_PER_TICK = integer("workPerTick")
-                .defaultValue(8192).range(256, 131072).build();
-
-        // 核心 - 显示打印机HUD
-        public static final ConfigBoolean RENDER_HUD = bool("renderHud")
-                .defaultValue(false)
-                .build();
-
-        // 核心 - 显示执行过程中实际缺少的材料
-        public static final ConfigBoolean MISSING_MATERIAL_HUD = bool("missingMaterialHud")
-                .defaultValue(false)
-                .build();
-
-        public static final ConfigInteger RENDER_HUD_X = integer("renderHudX")
-                .defaultValue(10)
-                .range(0, 4096)
-                .setVisible(() -> RENDER_HUD.getBooleanValue() || MISSING_MATERIAL_HUD.getBooleanValue())
-                .build();
-
-        public static final ConfigInteger RENDER_HUD_Y = integer("renderHudY")
-                .defaultValue(10)
-                .range(0, 4096)
-                .setVisible(() -> RENDER_HUD.getBooleanValue() || MISSING_MATERIAL_HUD.getBooleanValue())
-                .build();
-
-        public static final ConfigInteger RENDER_HUD_SCALE = integer("renderHudScale")
-                .defaultValue(100)
-                .range(50, 200)
-                .setVisible(() -> RENDER_HUD.getBooleanValue() || MISSING_MATERIAL_HUD.getBooleanValue())
-                .build();
-
-        // 核心 - 自动禁用打印机
-        public static final ConfigBoolean AUTO_DISABLE_PRINTER = bool("printerAutoDisable")
-                .defaultValue(true)
-                .build();
-
-        // 核心 - 只渲染背包内持有的方块
-        public static final ConfigBoolean RENDER_ONLY_HOLDING_ITEMS = bool("printerRenderOnlyHoldingItems")
-                .defaultValue(false)
-                .build();
-
-        // 通用配置项列表（按功能分类排序）
-        public static final ImmutableList<IConfigBase> OPTIONS = ImmutableList.of(
-                WORK_SWITCH,
-                WORK_MODE,
-                WORK_MODE_TYPE,
-                PRINT,
-                MINE,
-                FILL,
-                FLUID,
-                COVER,
-                WORK_RANGE,
-                WORK_PER_TICK,
-                RENDER_HUD,
-                MISSING_MATERIAL_HUD,
-                RENDER_HUD_X,
-                RENDER_HUD_Y,
-                RENDER_HUD_SCALE,
-                LAG_CHECK,
-                LAG_CHECK_MAX,
-                CHECK_PLAYER_INTERACTION_RANGE,
-                ITERATOR_SHAPE,
-                AUTO_DISABLE_PRINTER,
-                RENDER_ONLY_HOLDING_ITEMS
-        );
+        public static final ImmutableList<IConfigBase> OPTIONS = ConfigGroups.coreOptions();
     }
 
     public static class Special {
-        // 信标效果限制绕过
-        public static final ConfigBoolean UNLOCK_BEACON_EFFECTS = bool("unlockBeaconEffects")
-                .defaultValue(false)
-                .build();
+        public static final ConfigBoolean UNLOCK_BEACON_EFFECTS = toggle("unlockBeaconEffects", false);
+        public static final ConfigBoolean TWEAKEROO_ANGEL_BLOCK_MAY_BUILD =
+                bool("tweakerooAngelBlockMayBuild").defaultValue(false)
+                .setVisible(ModLoadUtils::isTweakerooLoaded).build();
+        public static final ConfigBoolean VOID_WAREHOUSE_RESTOCK = toggle("voidWarehouseRestock", false);
+        public static final ConfigBoolean VOID_WAREHOUSE_DIRECT_PLACE = toggle("voidWarehouseDirectPlace", false);
+        public static final ConfigBoolean VOID_WAREHOUSE_MATERIAL_LIST = toggle("voidWarehouseMaterialList", false);
+        public static final ConfigBoolean VOID_WAREHOUSE_RETURN = toggle("voidWarehouseReturn", false);
 
-        // Tweakeroo - 放宽凭空放置限制
-        public static final ConfigBoolean TWEAKEROO_ANGEL_BLOCK_MAY_BUILD = bool("tweakerooAngelBlockMayBuild")
-                .defaultValue(false)
-                .setVisible(ModLoadUtils::isTweakerooLoaded)
-                .build();
-
-        // 虚空仓库补货：缺料时向服务端的 carpet-Neko-Addition 要一组材料
-        public static final ConfigBoolean VOID_WAREHOUSE_RESTOCK = bool("voidWarehouseRestock")
-                .defaultValue(false)
-                .build();
-
-        // 普通方块直接由服务端扣库放置，不经过玩家背包。
-        public static final ConfigBoolean VOID_WAREHOUSE_DIRECT_PLACE = bool("voidWarehouseDirectPlace")
-                .defaultValue(false)
-                .build();
-
-        // 虚空仓库库存：材料列表里的「已有数量」把仓库库存也算进去
-        public static final ConfigBoolean VOID_WAREHOUSE_MATERIAL_LIST = bool("voidWarehouseMaterialList")
-                .defaultValue(false)
-                .build();
-
-        // 虚空仓库返还：补货多给的整组材料用不完时退回仓库，避免材料种类多时背包被占满
-        public static final ConfigBoolean VOID_WAREHOUSE_RETURN = bool("voidWarehouseReturn")
-                .defaultValue(false)
-                .build();
-
-        public static final ImmutableList<IConfigBase> OPTIONS = ImmutableList.of(
-                //#if MC < 260200
-                UNLOCK_BEACON_EFFECTS,
-                //#endif
-                TWEAKEROO_ANGEL_BLOCK_MAY_BUILD,
-                Placement.QUICK_SHULKER,
-                Placement.QUICK_SHULKER_MODE,
-                Placement.QUICK_SHULKER_COOLDOWN,
-                Placement.STORE_ORDERLY,
-                VOID_WAREHOUSE_RESTOCK,
-                VOID_WAREHOUSE_DIRECT_PLACE,
-                VOID_WAREHOUSE_RETURN,
-                VOID_WAREHOUSE_MATERIAL_LIST
-        );
+        public static final ImmutableList<IConfigBase> OPTIONS = ConfigGroups.specialOptions();
     }
 
     public static class Placement {
+        public static final ConfigInteger PLACE_INTERVAL = boundedInt("placeInterval", 0, 0, 20);
+        public static final ConfigInteger PLACE_BLOCKS_PER_TICK = boundedInt("placeBlocksPerTick", 1, 0, 256);
+        public static final ConfigInteger PLACE_COOLDOWN = boundedInt("placeCooldown", 8, 0, 64);
+        public static final ConfigBoolean FALLING_CHECK = toggle("printFallingBlockCheck", true);
+        public static final ConfigBoolean QUICK_SHULKER = toggle("quickShulker", false);
+        public static final ConfigOptionList QUICK_SHULKER_MODE =
+                optionList("quickShulkerMode").defaultValue(QuickShulkerModeType.INVOKE).build();
+        public static final ConfigInteger QUICK_SHULKER_COOLDOWN = boundedInt("quickShulkerCooldown", 1, 0, 20);
+        public static final ConfigBoolean STORE_ORDERLY = toggle("storeOrderly", false);
 
-        // 核心 - 工作间隔
-        public static final ConfigInteger PLACE_INTERVAL = integer("placeInterval")
-                .defaultValue(0)
-                .range(0, 20)
-                .build();
-
-        // 每刻放置方块数
-        public static final ConfigInteger PLACE_BLOCKS_PER_TICK = integer("placeBlocksPerTick")
-                .defaultValue(1)
-                .range(0, 256)
-                .build();
-
-        // 放置冷却
-        public static final ConfigInteger PLACE_COOLDOWN = integer("placeCooldown")
-                .defaultValue(8)
-                .range(0, 64)
-                .build();
-
-        // 下落方块检查
-        public static final ConfigBoolean FALLING_CHECK = bool("printFallingBlockCheck")
-                .defaultValue(true)
-                .build();
-
-        // 快捷潜影盒 - 开关
-        public static final ConfigBoolean QUICK_SHULKER = bool("quickShulker")
-                .defaultValue(false)
-                .build();
-
-        // 快捷潜影盒 - 工作模式
-        public static final ConfigOptionList QUICK_SHULKER_MODE = optionList("quickShulkerMode")
-                .defaultValue(QuickShulkerModeType.INVOKE)
-                .build();
-
-        // 快捷潜影盒 - 冷却时间
-        public static final ConfigInteger QUICK_SHULKER_COOLDOWN = integer("quickShulkerCooldown")
-                .defaultValue(1)
-                .range(0, 20)
-                .build();
-
-        // 储存管理 - 有序存放
-        public static final ConfigBoolean STORE_ORDERLY = bool("storeOrderly")
-                .defaultValue(false)
-                .build();
-
-        public static final ImmutableList<IConfigBase> OPTIONS = ImmutableList.of(
-                PLACE_INTERVAL,
-                PLACE_BLOCKS_PER_TICK,
-                PLACE_COOLDOWN,
-                FALLING_CHECK
-        );
+        public static final ImmutableList<IConfigBase> OPTIONS = ConfigGroups.placementOptions();
     }
 
     public static class Break {
@@ -349,275 +125,75 @@ public class Configs extends ConfigBuilders implements IConfigHandler {
             return isCustom() && BREAK_LIMIT.getOptionListValue().equals(UsageRestriction.ListType.BLACKLIST);
         }
 
-        // Optional modern delayed confirmation. The legacy same-tick START+STOP exploit is never used.
-        public static final ConfigBoolean BREAK_USE_DELAYED_DESTROY = bool("breakUseDelayedDestroy")
-                .defaultValue(false)
-                .build();
+        public static final ConfigBoolean BREAK_USE_DELAYED_DESTROY = toggle("breakUseDelayedDestroy", false);
 
-        // Ceiling for how many blocks the mine session may batch-break in one tick. Each candidate
-        // is an independent server judgment (delta*(elapsed+1) >= 0.7 on STOP), so START+STOP pairs
-        // can be dispatched to thousands of blocks in one tick. 0 = unlimited.
-        public static final ConfigInteger BREAK_BLOCKS_PER_TICK = integer("breakBlocksPerTick")
-                .defaultValue(0)
-                .range(0, 1000)
-                .build();
+        public static final ConfigInteger BREAK_BLOCKS_PER_TICK = boundedInt("breakBlocksPerTick", 0, 0, 1000);
 
-        // Delayed confirmation uses this configured progress threshold. The regular mining
-        // path uses 0.7, matching the server's delta*(elapsed+1) >= 0.7 check on STOP.
-        public static final ConfigInteger BREAK_PROGRESS_THRESHOLD = integer("breakProgressThreshold")
-                .defaultValue(100)
-                .range(70, 100)
-                .build();
-
-        public static final ConfigInteger BREAK_INTERVAL = integer("breakInterval")
-                .defaultValue(0)
-                .range(0, 20)
-                .build();
-
-        public static final ConfigInteger BREAK_COOLDOWN = integer("breakCooldown")
-                .defaultValue(8)
-                .range(0, 64)
-                .build();
-
-        public static final ConfigBoolean BREAK_CHECK_HARDNESS = bool("breakCheckHardness")
-                .defaultValue(true)
-                .build();
-
-        public static final ConfigBoolean BREAK_AUTO_TOOL = bool("breakAutoTool")
-                .defaultValue(false)
-                .build();
-
-        public static final ConfigInteger BREAK_TOOL_RESERVE = integer("breakToolReserve")
-                .defaultValue(20)
-                .range(0, 1000)
-                .build();
-
-        // 模式限制器
-        public static final ConfigOptionList BREAK_LIMITER = optionList("breakLimiter")
-                .defaultValue(ExcavateListMode.CUSTOM)
-                .build();
-
-        // 模式限制
-        public static final ConfigOptionList BREAK_LIMIT = optionList("breakLimit")
-                .defaultValue(UsageRestriction.ListType.NONE)
-                .setVisible(Break::isCustom)
-                .build();
-
-        // 白名单
+        public static final ConfigInteger BREAK_PROGRESS_THRESHOLD = boundedInt("breakProgressThreshold", 100, 70, 100);
+        public static final ConfigInteger BREAK_INTERVAL = boundedInt("breakInterval", 0, 0, 20);
+        public static final ConfigInteger BREAK_COOLDOWN = boundedInt("breakCooldown", 8, 0, 64);
+        public static final ConfigBoolean BREAK_CHECK_HARDNESS = toggle("breakCheckHardness", true);
+        public static final ConfigBoolean BREAK_AUTO_TOOL = toggle("breakAutoTool", false);
+        public static final ConfigInteger BREAK_TOOL_RESERVE = boundedInt("breakToolReserve", 20, 0, 1000);
+        public static final ConfigOptionList BREAK_LIMITER =
+                optionList("breakLimiter").defaultValue(ExcavateListMode.CUSTOM).build();
+        public static final ConfigOptionList BREAK_LIMIT =
+                optionList("breakLimit").defaultValue(UsageRestriction.ListType.NONE)
+                .setVisible(Break::isCustom).build();
         public static final ConfigStringList BREAK_WHITELIST = stringList("breakWhitelist")
-                .setVisible(Break::isWhitelist)
-                .build();
-
-        // 黑名单
+                .setVisible(Break::isWhitelist).build();
         public static final ConfigStringList BREAK_BLACKLIST = stringList("breakBlacklist")
-                .setVisible(Break::isBlacklist)
-                .build();
+                .setVisible(Break::isBlacklist).build();
 
-        public static final ImmutableList<IConfigBase> OPTIONS = ImmutableList.of(
-                BREAK_INTERVAL,
-                BREAK_BLOCKS_PER_TICK,
-                BREAK_USE_DELAYED_DESTROY,
-                BREAK_PROGRESS_THRESHOLD,
-                BREAK_COOLDOWN,
-                BREAK_CHECK_HARDNESS,
-                BREAK_AUTO_TOOL,
-                BREAK_TOOL_RESERVE,
-                // 限制器
-                BREAK_LIMITER,
-                BREAK_LIMIT,
-                BREAK_WHITELIST,
-                BREAK_BLACKLIST
-        );
+        public static final ImmutableList<IConfigBase> OPTIONS = ConfigGroups.breakOptions();
     }
 
     public static class Bedrock {
-        public static final ConfigInteger BEDROCK_INTERVAL = integer("bedrockStartInterval")
-                .defaultValue(0)
-                .range(0, 20)
-                .build();
+        public static final ConfigInteger BEDROCK_INTERVAL = boundedInt("bedrockStartInterval", 0, 0, 20);
+        public static final ConfigInteger BEDROCK_BLOCKS_PER_TICK = boundedInt("bedrockBlocksPerTick", 6, 1, 8);
+        public static final ConfigBoolean BEDROCK_ALLOW_SIDE = toggle("bedrockAllowSide", false);
+        public static final ConfigStringList BEDROCK_WHITELIST = stringList("bedrockWhitelist").build();
 
-        public static final ConfigInteger BEDROCK_BLOCKS_PER_TICK = integer("bedrockBlocksPerTick")
-                .defaultValue(6)
-                .range(1, 8)
-                .build();
-
-        public static final ConfigBoolean BEDROCK_ALLOW_SIDE = bool("bedrockAllowSide")
-                .defaultValue(false)
-                .build();
-
-        public static final ConfigStringList BEDROCK_WHITELIST = stringList("bedrockWhitelist")
-                .build();
-
-        public static final ImmutableList<IConfigBase> OPTIONS = ImmutableList.of(
-                BEDROCK_INTERVAL,
-                BEDROCK_BLOCKS_PER_TICK,
-                BEDROCK_ALLOW_SIDE,
-                BEDROCK_WHITELIST
-        );
+        public static final ImmutableList<IConfigBase> OPTIONS = ConfigGroups.bedrockOptions();
     }
 
     public static class Print {
-        // 选区类型
-        public static final ConfigOptionList PRINT_SELECTION_TYPE = optionList("printSelectionType")
-                .defaultValue(SelectionType.LITEMATICA_RENDER_LAYER)
-                .build();
-
-        // 投影轻松放置协议
-        public static final ConfigBoolean EASY_PLACE_PROTOCOL = bool("easyPlaceProtocol")
-                .defaultValue(true)
-                .build();
-
-        // 凭空放置
-        public static final ConfigBoolean PLACE_IN_AIR = bool("placeInAir")
-                .defaultValue(true)
-                .build();
-
-        // 打印目标排序
-        public static final ConfigBoolean PRINT_SORT_TARGETS = bool("printSortTargets")
-                .defaultValue(true)
-                .build();
-
-        // 放置面排序
-        public static final ConfigBoolean PRINT_SORT_SIDES = bool("printSortSides")
-                .defaultValue(true)
-                .build();
-
-        // 铁轨形态修复
-        public static final ConfigBoolean REPAIR_RAIL_SHAPE = bool("printRepairRailShape")
-                .defaultValue(false)
-                .build();
-
-        // 跳过放置
-        public static final ConfigBoolean PRINT_SKIP = bool("printSkip")
-                .defaultValue(false)
-                .build();
-
-        // 跳过放置名单
-        public static final ConfigStringList PRINT_SKIP_LIST = stringList("printSkipList")
-                .build();
-
-        // 始终潜行
-        public static final ConfigBoolean PRINT_FORCED_SNEAK = bool("printForcedSneak")
-                .defaultValue(false)
-                .build();
-
-        // 保留打印耗材
-        public static final ConfigBoolean PRINT_RESERVE_ITEMS = bool("printReserveItems")
-                .defaultValue(false)
-                .build();
-
-        // 打印耗材保留数量
-        public static final ConfigInteger PRINT_RESERVE_ITEM_COUNT = integer("printReserveItemCount")
-                .defaultValue(1)
-                .range(1, 64)
-                .setVisible(PRINT_RESERVE_ITEMS::getBooleanValue)
-                .build();
-
-        // 覆盖打印
-        public static final ConfigBoolean PRINT_REPLACE = bool("printReplace")
-                .defaultValue(true)
-                .build();
-
-        // 覆盖方块列表
-        public static final ConfigStringList REPLACEABLE_LIST = stringList("printReplaceableList")
-                .defaultValue(Blocks.SNOW, Blocks.LAVA, Blocks.WATER, Blocks.BUBBLE_COLUMN, Blocks.SHORT_GRASS)
-                .build();
-
-        // 跳过含水方块
-        public static final ConfigBoolean SKIP_WATERLOGGED_BLOCK = bool("printSkipWaterlogged")
-                .defaultValue(false)
-                .build();
-
-        // 替换珊瑚
-        public static final ConfigBoolean REPLACE_CORAL = bool("printReplaceCoral")
-                .defaultValue(false)
-                .build();
-
-        // 破冰放水
-        public static final ConfigBooleanHotkeyed PRINT_ICE_FOR_WATER = booleanHotkey("printIceForWater")
-                .defaultValue(false)
-                .build();
-
-        // 自动去皮
-        public static final ConfigBoolean STRIP_LOGS = bool("printAutoStripLogs")
-                .defaultValue(false)
-                .build();
-
-        // 音符盒自动调音
-        public static final ConfigBoolean NOTE_BLOCK_TUNING = bool("printAutoTuning")
-                .defaultValue(true)
-                .build();
-
-        // 侦测器安全放置
-        public static final ConfigBoolean SAFELY_OBSERVER = bool("printSafelyObserver")
-                .defaultValue(true)
-                .build();
-
-        // 堆肥桶自动填充
-        public static final ConfigBoolean FILL_COMPOSTER = bool("printAutoFillComposter")
-                .defaultValue(false)
-                .build();
-
-        // 堆肥桶白名单
+        public static final ConfigOptionList PRINT_SELECTION_TYPE =
+                optionList("printSelectionType").defaultValue(SelectionType.LITEMATICA_RENDER_LAYER).build();
+        public static final ConfigBoolean EASY_PLACE_PROTOCOL = toggle("easyPlaceProtocol", true);
+        public static final ConfigBoolean PLACE_IN_AIR = toggle("placeInAir", true);
+        public static final ConfigBoolean PRINT_SORT_TARGETS = toggle("printSortTargets", true);
+        public static final ConfigBoolean PRINT_SORT_SIDES = toggle("printSortSides", true);
+        public static final ConfigBoolean REPAIR_RAIL_SHAPE = toggle("printRepairRailShape", false);
+        public static final ConfigBoolean PRINT_SKIP = toggle("printSkip", false);
+        public static final ConfigStringList PRINT_SKIP_LIST = stringList("printSkipList").build();
+        public static final ConfigBoolean PRINT_FORCED_SNEAK = toggle("printForcedSneak", false);
+        public static final ConfigBoolean PRINT_RESERVE_ITEMS = toggle("printReserveItems", false);
+        public static final ConfigInteger PRINT_RESERVE_ITEM_COUNT =
+                integer("printReserveItemCount").defaultValue(1).range(1, 64)
+                .setVisible(PRINT_RESERVE_ITEMS::getBooleanValue).build();
+        public static final ConfigBoolean PRINT_REPLACE = toggle("printReplace", true);
+        public static final ConfigStringList REPLACEABLE_LIST =
+                stringList("printReplaceableList").defaultValue(Blocks.SNOW, Blocks.LAVA, Blocks.WATER, Blocks.BUBBLE_COLUMN, Blocks.SHORT_GRASS).build();
+        public static final ConfigBoolean SKIP_WATERLOGGED_BLOCK = toggle("printSkipWaterlogged", false);
+        public static final ConfigBoolean REPLACE_CORAL = toggle("printReplaceCoral", false);
+        public static final ConfigBooleanHotkeyed PRINT_ICE_FOR_WATER =
+                booleanHotkey("printIceForWater").defaultValue(false).build();
+        public static final ConfigBoolean STRIP_LOGS = toggle("printAutoStripLogs", false);
+        public static final ConfigBoolean NOTE_BLOCK_TUNING = toggle("printAutoTuning", true);
+        public static final ConfigBoolean SAFELY_OBSERVER = toggle("printSafelyObserver", true);
+        public static final ConfigBoolean FILL_COMPOSTER = toggle("printAutoFillComposter", false);
         public static final ConfigStringList FILL_COMPOSTER_WHITELIST = stringList("printAutoFillComposterWhitelist")
-                .setVisible(FILL_COMPOSTER::getBooleanValue)
-                .build();
+                .setVisible(FILL_COMPOSTER::getBooleanValue).build();
+        public static final ConfigBoolean BONEMEAL_CROPS = toggle("printBonemealCrops", false);
+        public static final ConfigInteger BONEMEAL_CROPS_CLICKS =
+                integer("printBonemealCropsClicks").defaultValue(10).range(1, 32)
+                .setVisible(BONEMEAL_CROPS::getBooleanValue).build();
+        public static final ConfigBoolean BREAK_WRONG_BLOCK = toggle("printBreakWrongBlock", false);
+        public static final ConfigBoolean BREAK_EXTRA_BLOCK = toggle("printBreakExtraBlock", false);
+        public static final ConfigBoolean BREAK_WRONG_STATE_BLOCK = toggle("printBreakWrongStateBlock", false);
 
-        // 农作物催熟
-        public static final ConfigBoolean BONEMEAL_CROPS = bool("printBonemealCrops")
-                .defaultValue(false)
-                .build();
-
-        // 农作物催熟连点次数
-        public static final ConfigInteger BONEMEAL_CROPS_CLICKS = integer("printBonemealCropsClicks")
-                .defaultValue(10)
-                .range(1, 32)
-                .setVisible(BONEMEAL_CROPS::getBooleanValue)
-                .build();
-
-        // 破坏错误方块
-        public static final ConfigBoolean BREAK_WRONG_BLOCK = bool("printBreakWrongBlock")
-                .defaultValue(false)
-                .build();
-
-        // 破坏多余方块
-        public static final ConfigBoolean BREAK_EXTRA_BLOCK = bool("printBreakExtraBlock")
-                .defaultValue(false)
-                .build();
-
-        // 破坏错误状态方块（实验性）
-        public static final ConfigBoolean BREAK_WRONG_STATE_BLOCK = bool("printBreakWrongStateBlock")
-                .defaultValue(false)
-                .build();
-
-        public static final ImmutableList<IConfigBase> OPTIONS = ImmutableList.of(
-                PRINT_SELECTION_TYPE,
-                EASY_PLACE_PROTOCOL,
-                PLACE_IN_AIR,
-                PRINT_SORT_TARGETS,
-                PRINT_SORT_SIDES,
-                REPAIR_RAIL_SHAPE,
-                PRINT_FORCED_SNEAK,
-                PRINT_RESERVE_ITEMS,
-                PRINT_RESERVE_ITEM_COUNT,
-                BREAK_WRONG_BLOCK,
-                BREAK_EXTRA_BLOCK,
-                BREAK_WRONG_STATE_BLOCK,
-                PRINT_SKIP,
-                PRINT_SKIP_LIST,
-                PRINT_REPLACE,
-                REPLACEABLE_LIST,
-                SKIP_WATERLOGGED_BLOCK,
-                PRINT_ICE_FOR_WATER,
-                SAFELY_OBSERVER,
-                STRIP_LOGS,
-                NOTE_BLOCK_TUNING,
-                REPLACE_CORAL,
-                FILL_COMPOSTER,
-                FILL_COMPOSTER_WHITELIST,
-                BONEMEAL_CROPS
-                , BONEMEAL_CROPS_CLICKS
-        );
+        public static final ImmutableList<IConfigBase> OPTIONS = ConfigGroups.printOptions();
     }
 
     public static class Mine {
@@ -633,50 +209,23 @@ public class Configs extends ConfigBuilders implements IConfigHandler {
             return isCustom() && EXCAVATE_LIMIT.getOptionListValue().equals(UsageRestriction.ListType.BLACKLIST);
         }
 
-        // 选区类型
-        public static final ConfigOptionList MINE_SELECTION_TYPE = optionList("mineSelectionType")
-                .defaultValue(SelectionType.LITEMATICA_SELECTION)
-                .build();
-
-        public static final ConfigBoolean MINE_TRENCH_MODE = bool("mineTrenchMode")
-                .defaultValue(false)
-                .build();
-
-        public static final ConfigStringList MINE_TRENCH_FILL_BLOCK_LIST = stringList("mineTrenchFillBlockList")
-                .defaultValue(Blocks.SAND)
-                .setVisible(MINE_TRENCH_MODE::getBooleanValue)
-                .build();
-
-        // 挖掘模式限制器
-        public static final ConfigOptionList EXCAVATE_LIMITER = optionList("excavateLimiter")
-                .defaultValue(ExcavateListMode.CUSTOM)
-                .build();
-
-        // 挖掘模式限制
-        public static final ConfigOptionList EXCAVATE_LIMIT = optionList("excavateLimit")
-                .defaultValue(UsageRestriction.ListType.NONE)
-                .setVisible(Mine::isCustom)
-                .build();
-
-        // 挖掘白名单
+        public static final ConfigOptionList MINE_SELECTION_TYPE =
+                optionList("mineSelectionType").defaultValue(SelectionType.LITEMATICA_SELECTION).build();
+        public static final ConfigBoolean MINE_TRENCH_MODE = toggle("mineTrenchMode", false);
+        public static final ConfigStringList MINE_TRENCH_FILL_BLOCK_LIST =
+                stringList("mineTrenchFillBlockList").defaultValue(Blocks.SAND)
+                .setVisible(MINE_TRENCH_MODE::getBooleanValue).build();
+        public static final ConfigOptionList EXCAVATE_LIMITER =
+                optionList("excavateLimiter").defaultValue(ExcavateListMode.CUSTOM).build();
+        public static final ConfigOptionList EXCAVATE_LIMIT =
+                optionList("excavateLimit").defaultValue(UsageRestriction.ListType.NONE)
+                .setVisible(Mine::isCustom).build();
         public static final ConfigStringList EXCAVATE_WHITELIST = stringList("excavateWhitelist")
-                .setVisible(Mine::isWhitelist)
-                .build();
-
-        // 挖掘黑名单
+                .setVisible(Mine::isWhitelist).build();
         public static final ConfigStringList EXCAVATE_BLACKLIST = stringList("excavateBlacklist")
-                .setVisible(Mine::isBlacklist)
-                .build();
+                .setVisible(Mine::isBlacklist).build();
 
-        public static final ImmutableList<IConfigBase> OPTIONS = ImmutableList.of(
-                MINE_SELECTION_TYPE,          // 挖掘 - 选区类型
-                MINE_TRENCH_MODE,             // 挖掘 - 挖沟模式
-                MINE_TRENCH_FILL_BLOCK_LIST,  // 挖掘 - 挖沟填充方块
-                EXCAVATE_LIMITER,             // 挖掘 - 挖掘模式限制器
-                EXCAVATE_LIMIT,               // 挖掘 - 挖掘模式限制
-                EXCAVATE_WHITELIST,           // 挖掘 - 挖掘白名单
-                EXCAVATE_BLACKLIST            // 挖掘 - 挖掘黑名单
-        );
+        public static final ImmutableList<IConfigBase> OPTIONS = ConfigGroups.mineOptions();
     }
 
     public static class Fill {
@@ -684,33 +233,16 @@ public class Configs extends ConfigBuilders implements IConfigHandler {
             return FILL_BLOCK_MODE.getOptionListValue().equals(FillBlockModeType.BLOCKLIST);
         }
 
-        // 选区类型
-        public static final ConfigOptionList FILL_SELECTION_TYPE = optionList("fillSelectionType")
-                .defaultValue(SelectionType.LITEMATICA_SELECTION)
-                .build();
+        public static final ConfigOptionList FILL_SELECTION_TYPE =
+                optionList("fillSelectionType").defaultValue(SelectionType.LITEMATICA_SELECTION).build();
+        public static final ConfigOptionList FILL_BLOCK_MODE =
+                optionList("fillBlockMode").defaultValue(FillBlockModeType.BLOCKLIST).build();
+        public static final ConfigStringList FILL_BLOCK_LIST = stringList("fillBlockList").defaultValue(Blocks.COBBLESTONE)
+                .setVisible(Fill::isBlocklist).build();
+        public static final ConfigOptionList FILL_BLOCK_FACING =
+                optionList("fillModeFacing").defaultValue(FillModeFacingType.NONE).build();
 
-        // 填充方块模式
-        public static final ConfigOptionList FILL_BLOCK_MODE = optionList("fillBlockMode")
-                .defaultValue(FillBlockModeType.BLOCKLIST)
-                .build();
-
-        // 填充方块名单
-        public static final ConfigStringList FILL_BLOCK_LIST = stringList("fillBlockList")
-                .defaultValue(Blocks.COBBLESTONE)
-                .setVisible(Fill::isBlocklist)
-                .build();
-
-        // 模式朝向
-        public static final ConfigOptionList FILL_BLOCK_FACING = optionList("fillModeFacing")
-                .defaultValue(FillModeFacingType.NONE)
-                .build();
-
-        public static final ImmutableList<IConfigBase> OPTIONS = ImmutableList.of(
-                FILL_SELECTION_TYPE,          // 填充 - 选区类型
-                FILL_BLOCK_MODE,              // 填充 - 填充方块模式
-                FILL_BLOCK_LIST,              // 填充 - 填充方块名单
-                FILL_BLOCK_FACING             // 填充 - 模式朝向
-        );
+        public static final ImmutableList<IConfigBase> OPTIONS = ConfigGroups.fillOptions();
     }
 
     public static class Cover {
@@ -718,179 +250,56 @@ public class Configs extends ConfigBuilders implements IConfigHandler {
             return COVER_BLOCK_MODE.getOptionListValue().equals(FillBlockModeType.BLOCKLIST);
         }
 
-        public static final ConfigOptionList COVER_SELECTION_TYPE = optionList("coverSelectionType")
-                .defaultValue(SelectionType.LITEMATICA_SELECTION)
-                .build();
-
-        public static final ConfigOptionList COVER_BLOCK_MODE = optionList("coverBlockMode")
-                .defaultValue(FillBlockModeType.BLOCKLIST)
-                .build();
-
+        public static final ConfigOptionList COVER_SELECTION_TYPE =
+                optionList("coverSelectionType").defaultValue(SelectionType.LITEMATICA_SELECTION).build();
+        public static final ConfigOptionList COVER_BLOCK_MODE =
+                optionList("coverBlockMode").defaultValue(FillBlockModeType.BLOCKLIST).build();
         public static final ConfigStringList COVER_BLOCK_LIST = stringList("coverBlockList")
-                // Keep the nested config class independent from outer Configs initialization.
-                // Cover can be initialized first by FeatureModuleSet during client startup.
                 .defaultValue("#minecraft:carpets", "#minecraft:slabs", "#minecraft:rails")
-                .setVisible(Cover::isBlocklist)
-                .build();
+                .setVisible(Cover::isBlocklist).build();
 
-        public static final ImmutableList<IConfigBase> OPTIONS = ImmutableList.of(
-                COVER_SELECTION_TYPE,
-                COVER_BLOCK_MODE,
-                COVER_BLOCK_LIST
-        );
+        public static final ImmutableList<IConfigBase> OPTIONS = ConfigGroups.coverOptions();
     }
 
     public static class Fluid {
+        public static final ConfigOptionList FLUID_SELECTION_TYPE =
+                optionList("fluidSelectionType").defaultValue(SelectionType.LITEMATICA_SELECTION).build();
+        public static final ConfigBoolean FILL_FLOWING_FLUID = toggle("fluidModeFillFlowing", true);
+        public static final ConfigStringList FLUID_REPLACE_BLOCK_LIST =
+                stringList("fluidReplaceBlockList").defaultValue(Blocks.SAND).build();
+        public static final ConfigStringList FLUID_LIST =
+                stringList("fluidList").defaultValue(Blocks.WATER, Blocks.LAVA).build();
 
-        // 选区类型
-        public static final ConfigOptionList FLUID_SELECTION_TYPE = optionList("fluidSelectionType")
-                .defaultValue(SelectionType.LITEMATICA_SELECTION)
-                .build();
-
-        // 填充流动液体
-        public static final ConfigBoolean FILL_FLOWING_FLUID = bool("fluidModeFillFlowing")
-                .defaultValue(true)
-                .build();
-
-        // 方块名单
-        public static final ConfigStringList FLUID_REPLACE_BLOCK_LIST = stringList("fluidReplaceBlockList")
-                .defaultValue(Blocks.SAND)
-                .build();
-
-        // 液体名单
-        public static final ConfigStringList FLUID_LIST = stringList("fluidList")
-                .defaultValue(Blocks.WATER, Blocks.LAVA)
-                .build();
-
-        public static final ImmutableList<IConfigBase> OPTIONS = ImmutableList.of(
-                FLUID_SELECTION_TYPE,         // 排流体 - 选区类型
-                FILL_FLOWING_FLUID,           // 排流体 - 填充流动液体
-                FLUID_REPLACE_BLOCK_LIST,             // 排流体 - 方块名单
-                FLUID_LIST                    // 排流体 - 液体名单
-        );
+        public static final ImmutableList<IConfigBase> OPTIONS = ConfigGroups.fluidOptions();
     }
 
     public static class Hotkeys {
         public static final ConfigHotkey SYNC_INVENTORY = hotkey("syncInventory")
-                .defaultStorageString("")
-                .build();
-        // 打开设置菜单
+                .defaultStorageString("").build();
         public static final ConfigHotkey OPEN_SCREEN = hotkey("openScreen")
-                .defaultStorageString("Z,Y")
-                .build();
-
-        // 关闭全部模式
+                .defaultStorageString("Z,Y").build();
         public static final ConfigHotkey CLOSE_ALL_MODE = hotkey("closeAllMode")
-                .defaultStorageString("LEFT_CONTROL,G")
-                .build();
-
-        // 切换模式
+                .defaultStorageString("LEFT_CONTROL,G").build();
         public static final ConfigHotkey SWITCH_PRINTER_MODE = hotkey("switchPrinterMode")
                 .bindConfig(Core.WORK_MODE_TYPE)
-                .setVisible(Core::isSingleMode) // 仅单模式时显示
-                .build();
+                .setVisible(Core::isSingleMode).build();
+        public static final ConfigBooleanHotkeyed BEDROCK = Core.modeToggle("bedrock");
 
-        // 破基岩
-        public static final ConfigBooleanHotkeyed BEDROCK = booleanHotkey("bedrock")
-                .defaultValue(false)
-                .setVisible(Core::isMultiMode) // 仅多模式时显示
-                .build();
-
-        public static final ImmutableList<IConfigBase> OPTIONS = ImmutableList.of(
-                OPEN_SCREEN,                  // 打开设置菜单
-                SYNC_INVENTORY,
-                Core.WORK_SWITCH,
-                CLOSE_ALL_MODE,               // 关闭全部模式
-                SWITCH_PRINTER_MODE,          // 切换模式
-
-                // 多模
-                Core.PRINT,
-                Core.MINE,                // 挖掘
-                Core.FILL,                    // 填充
-                Core.FLUID,                  // 排流体
-                Core.COVER,                  // 铺盖
-                BEDROCK                        // 破基岩
-        );
+        public static final ImmutableList<IConfigBase> OPTIONS = ConfigGroups.hotkeysOptions();
     }
 
     @Override
     public void load() {
-        File settingFile = new File(FILE_PATH);
-        if (settingFile.isFile() && settingFile.exists()) {
-            JsonElement jsonElement = JsonUtils.parseJsonFile(settingFile.toPath());
-            if (jsonElement != null && jsonElement.isJsonObject()) {
-                JsonObject obj = jsonElement.getAsJsonObject();
-                boolean performanceMigrated = readOptions(obj);
-                int schemaVersion = schemaVersion(obj);
-                if (schemaVersion < 3) {
-                    if (isLegacyCoverBlockList(Cover.COVER_BLOCK_LIST.getStrings())) {
-                        Cover.COVER_BLOCK_LIST.setStrings(DEFAULT_COVER_BLOCK_FILTERS);
-                    }
-                    // The old field defaulted to true but was a no-op. Do not turn that
-                    // persisted compatibility value into a new runtime behavior on upgrade.
-                    Break.BREAK_USE_DELAYED_DESTROY.setBooleanValue(false);
-                }
-                if (schemaVersion < CONFIG_SCHEMA_VERSION || performanceMigrated) {
-                    this.save();
-                }
-            }
-        }
+        PrinterConfigFile.load();
     }
 
-    private static int schemaVersion(JsonObject root) {
-        JsonElement version = root.get("configSchemaVersion");
-        return version != null && version.isJsonPrimitive() && version.getAsJsonPrimitive().isNumber()
-                ? version.getAsInt() : 0;
-    }
-
-    /** Reads the saved options and reports whether obsolete performance controls need rewriting. */
     public static boolean readOptions(JsonObject root) {
-        boolean migrated = false;
-        JsonElement section = root.get(Reference.MOD_ID);
-        if (section != null && section.isJsonObject()) {
-            JsonObject values = section.getAsJsonObject();
-            List<String> legacyKeys = List.of("scanTimeBudgetMs", "iterationTimeBudgetMs",
-                    "scanWorkLimitPerTick", "iterationCandidatesPerTick", "scanCacheSizeMiB", "lazyEnterTicks");
-            migrated = legacyKeys.stream().anyMatch(values::has);
-            if (migrated && !values.has("workPerTick")) {
-                long amount = Math.max(legacyPositiveNumber(values, "scanWorkLimitPerTick"),
-                        legacyPositiveNumber(values, "iterationCandidatesPerTick"));
-                if (amount == 0) {
-                    amount = Math.max(legacyPositiveNumber(values, "scanTimeBudgetMs"),
-                            legacyPositiveNumber(values, "iterationTimeBudgetMs")) * 4096L;
-                }
-                values.addProperty("workPerTick", amount == 0 ? Core.WORK_PER_TICK.getDefaultIntegerValue()
-                        : Math.clamp(amount, 256L, 131072L));
-            }
-            legacyKeys.forEach(values::remove);
-        }
-        ConfigUtils.readConfigBase(root, Reference.MOD_ID, OPTIONS);
-        if (schemaVersion(root) < 4 && section != null && section.isJsonObject()) {
-            // Preview previously defaulted on behind the operation-history switch.
-            var values = section.getAsJsonObject();
-            boolean historyWasOn = values.has(Highlight.ENABLED.getName()) && Highlight.ENABLED.getBooleanValue();
-            boolean previewWasOn = !values.has(Highlight.NEXT_ENABLED.getName()) || Highlight.NEXT_ENABLED.getBooleanValue();
-            Highlight.NEXT_ENABLED.setBooleanValue(historyWasOn && previewWasOn);
-        }
-        return migrated;
-    }
-
-    private static long legacyPositiveNumber(JsonObject values, String key) {
-        JsonElement value = values.get(key);
-        if (value == null || !value.isJsonPrimitive() || !value.getAsJsonPrimitive().isNumber()) return 0L;
-        double number = value.getAsDouble();
-        return Double.isFinite(number) && number > 0 ? (long) Math.min(number, 131072L) : 0L;
+        return PrinterConfigFile.readOptions(root);
     }
 
     @Override
     public void save() {
-        File settingFile = new File(FILE_PATH);
-        if ((CONFIG_DIR.exists() && CONFIG_DIR.isDirectory()) || CONFIG_DIR.mkdirs()) {
-            JsonObject configRoot = new JsonObject();
-            configRoot.addProperty("configSchemaVersion", CONFIG_SCHEMA_VERSION);
-            ConfigUtils.writeConfigBase(configRoot, Reference.MOD_ID, OPTIONS);
-            JsonUtils.writeJsonToFile(configRoot, settingFile.toPath());
-        }
+        PrinterConfigFile.save();
     }
 
     public static void init() {
@@ -905,14 +314,5 @@ public class Configs extends ConfigBuilders implements IConfigHandler {
 
     public static void saveToFile() {
         Configs.INSTANCE.save();
-    }
-
-    private static boolean isLegacyCoverBlockList(List<String> filters) {
-        if (filters == null || filters.size() != 1) {
-            return false;
-        }
-        String filter = filters.get(0);
-        return "minecraft:smooth_stone_slab".equals(filter)
-                || "minecraft:tuff_slab".equals(filter);
     }
 }

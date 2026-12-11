@@ -17,8 +17,6 @@ public class I18n {
 
     // 下落方块检查提示
     public static final I18n FALLING_BLOCK_NO_SUPPORT = of("message.falling_block.no_support");
-    public static final I18n FALLING_BLOCK_MISMATCH = of("message.falling_block.mismatch");
-
     // 破基岩模式提示
     public static final I18n BEDROCK_CREATIVE_MODE = of("message.bedrock.creative_mode");
 
@@ -31,7 +29,6 @@ public class I18n {
     // 库存提示
     public static final I18n INVENTORY_FULL = of("message.inventory.full");
     public static final I18n INVENTORY_RESTORE_FAILED = of("message.inventory.restore_failed");
-    public static final I18n INVENTORY_SHULKER_OCCUPIED = of("message.inventory.shulker_occupied");
     public static final I18n RESERVE_ITEM_SKIP = of("message.reserve_item.skip");
 
     // 缺少材料 HUD

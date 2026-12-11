@@ -19,6 +19,7 @@
     "printer.litematica.MixinChunkRenderDispatcherSchematic"
   ],
   "client": [
+    "printer.litematica.MixinSchematicPlacementManager",
     "printer.litematica.gui.MixinLitematicaGuiMainMenu"
   ],
   "injectors": {

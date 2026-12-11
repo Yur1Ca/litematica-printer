@@ -92,6 +92,10 @@ public class ConfigUtils {
                 return false;
             }
         }
+        return isWithinWorkRange(blockPos, workRange);
+    }
+
+    public static boolean isWithinWorkRange(BlockPos blockPos, double workRange) {
         if (Configs.Core.ITERATOR_SHAPE.getOptionListValue() instanceof RadiusShapeType radiusShapeType) {
             return switch (radiusShapeType) {
                 case SPHERE -> PlayerUtils.isWithinWorkInteractedEuclideanRange(blockPos, workRange);

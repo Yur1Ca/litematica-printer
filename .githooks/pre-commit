@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+set -eo pipefail
+
+# Check the exact blobs about to be committed, including partially staged files.
+limit=20000
+git diff --cached --name-only --diff-filter=ACMRT -z -- |
+(
+    failed=0
+    while IFS= read -r -d '' path; do
+        if [[ "$path" =~ (^|/)(test|tests|testFixtures|src/[[:alnum:]_]+(Test|Tests|TestFixtures))(/|$) ]]; then
+            continue
+        fi
+        case "$path" in
+            *.java|*.kt|*.kts|*.gradle|*.groovy|*.scala) ;;
+            *) continue ;;
+        esac
+
+        bytes=$(git cat-file -s ":0:$path")
+        if (( bytes > limit )); then
+            printf '文件超长  %s  (%d > %d 字节)\n' "$path" "$bytes" "$limit" >&2
+            failed=1
+        fi
+    done
+    if (( failed )); then
+        printf '请按职责拆分生产代码后重新暂存。测试目录不受此限制。\n' >&2
+    fi
+    exit "$failed"
+)

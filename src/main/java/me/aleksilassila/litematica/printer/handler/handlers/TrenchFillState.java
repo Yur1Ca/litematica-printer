@@ -101,6 +101,14 @@ final class TrenchFillState {
     /** Refreshes the bounded retained set, without treating an unfinished source slice as complete. */
     void refreshScope(List<PrinterBox> sourceBoxes, long now, Predicate<BlockPos> isFluid,
                       Predicate<BlockPos> isTrenchBreakTarget) {
+        this.refreshBoxes(sourceBoxes);
+        this.fillTargets.removeIf(pos -> !this.inFlight.containsKey(pos)
+                && (!this.containsScope(pos) || !isFluid.test(pos)));
+        this.breakTargets.removeIf(pos -> !this.containsScope(pos) || !isTrenchBreakTarget.test(pos));
+        this.expireAttempts(now, isFluid);
+    }
+
+    private void refreshBoxes(List<PrinterBox> sourceBoxes) {
         if (!sourceBoxes.equals(this.scopeBoxes)) {
             this.scopeBoxes = List.copyOf(sourceBoxes);
             this.fillTargets.removeIf(pos -> !this.inFlight.containsKey(pos));
@@ -108,9 +116,9 @@ final class TrenchFillState {
             this.retryAt.clear();
             this.inventoryWaiting.clear();
         }
-        this.fillTargets.removeIf(pos -> !this.inFlight.containsKey(pos)
-                && (!this.containsScope(pos) || !isFluid.test(pos)));
-        this.breakTargets.removeIf(pos -> !this.containsScope(pos) || !isTrenchBreakTarget.test(pos));
+    }
+
+    private void expireAttempts(long now, Predicate<BlockPos> isFluid) {
         this.inFlight.entrySet().removeIf(entry -> !this.queuedAttempts.containsKey(entry.getKey())
                 && (!isFluid.test(entry.getKey()) || now - entry.getValue() > 40L));
         this.retryAt.entrySet().removeIf(entry -> !this.retains(entry.getKey()) || entry.getValue() <= now);
@@ -214,21 +222,12 @@ final class TrenchFillState {
 
     void updateTargets(List<PrinterBox> sourceBoxes, Set<BlockPos> discovered,
                        Set<BlockPos> breakTargets, long now, Predicate<BlockPos> isFluid) {
-        if (!sourceBoxes.equals(this.scopeBoxes)) {
-            this.scopeBoxes = List.copyOf(sourceBoxes);
-            this.fillTargets.removeIf(pos -> !this.inFlight.containsKey(pos));
-            this.breakTargets.clear();
-            this.retryAt.clear();
-            this.inventoryWaiting.clear();
-        }
+        this.refreshBoxes(sourceBoxes);
         this.breakTargets.removeIf(pos -> !breakTargets.contains(pos));
         this.breakTargets.addAll(breakTargets);
         this.fillTargets.removeIf(pos -> !discovered.contains(pos) && !this.inFlight.containsKey(pos));
         discovered.stream().sorted(Comparator.comparingInt(BlockPos::getY)).forEach(this.fillTargets::add);
-        this.inFlight.entrySet().removeIf(entry -> !this.queuedAttempts.containsKey(entry.getKey())
-                && (!isFluid.test(entry.getKey()) || now - entry.getValue() > 40L));
-        this.retryAt.entrySet().removeIf(entry -> !this.retains(entry.getKey()) || entry.getValue() <= now);
-        this.inventoryWaiting.removeIf(pos -> !this.retryAt.containsKey(pos));
+        this.expireAttempts(now, isFluid);
     }
 
     void onBlockUpdated(BlockPos pos, boolean stillFluid) {

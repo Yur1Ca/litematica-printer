@@ -3,6 +3,7 @@ package me.aleksilassila.litematica.printer.printer;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.Vec3i;
 import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 
 import java.util.Iterator;
 import java.util.NoSuchElementException;
@@ -37,6 +38,25 @@ public class PrinterBox implements Iterable<BlockPos> {
 
     public PrinterBox(Vec3i pos1, Vec3i pos2) {
         this(pos1.getX(), pos1.getY(), pos1.getZ(), pos2.getX(), pos2.getY(), pos2.getZ());
+    }
+
+    /** Smallest box covering a scan's disjoint sources, or null for an empty selection. */
+    public static @Nullable PrinterBox enclosing(Iterable<PrinterBox> boxes) {
+        PrinterBox first = null;
+        int minX = Integer.MAX_VALUE, minY = Integer.MAX_VALUE, minZ = Integer.MAX_VALUE;
+        int maxX = Integer.MIN_VALUE, maxY = Integer.MIN_VALUE, maxZ = Integer.MIN_VALUE;
+        int count = 0;
+        for (PrinterBox box : boxes) {
+            if (box == null) continue;
+            if (count++ == 0) first = box;
+            minX = Math.min(minX, box.minX);
+            minY = Math.min(minY, box.minY);
+            minZ = Math.min(minZ, box.minZ);
+            maxX = Math.max(maxX, box.maxX);
+            maxY = Math.max(maxY, box.maxY);
+            maxZ = Math.max(maxZ, box.maxZ);
+        }
+        return count <= 1 ? first : new PrinterBox(minX, minY, minZ, maxX, maxY, maxZ);
     }
 
     public boolean contains(int x, int y, int z) {

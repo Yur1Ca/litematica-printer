@@ -3,6 +3,7 @@ package me.aleksilassila.litematica.printer;
 import fi.dy.masa.malilib.interfaces.IInitializationHandler;
 import me.aleksilassila.litematica.printer.gui.ConfigUi;
 import me.aleksilassila.litematica.printer.config.Configs;
+import me.aleksilassila.litematica.printer.config.ProgressHudConfig;
 import me.aleksilassila.litematica.printer.enums.PrintModeType;
 import me.aleksilassila.litematica.printer.runtime.RuntimeAccess;
 import me.aleksilassila.litematica.printer.handler.handlers.bedrock.BedrockController;
@@ -71,6 +72,7 @@ public class InitHandler implements IInitializationHandler {
         Core.LAG_CHECK.setValueChangeCallback(b -> ConfigUi.refresh());
         Core.RENDER_HUD.setValueChangeCallback(b -> ConfigUi.refresh());
         Core.MISSING_MATERIAL_HUD.setValueChangeCallback(b -> ConfigUi.refresh());
+        ProgressHudConfig.ENABLED.setValueChangeCallback(b -> ConfigUi.refresh());
         Break.BREAK_USE_DELAYED_DESTROY.setValueChangeCallback(b -> ConfigUi.refresh());
     }
 }

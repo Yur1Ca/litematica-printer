@@ -39,7 +39,9 @@ public class VoidWarehouseReturnSynchronizationTest {
         final String prefix="me.aleksilassila.litematica.printer.integration.voidwarehouse.";
         CaptureLoader(){super(VoidWarehouseReturnSynchronizationTest.class.getClassLoader());}
         @Override protected Class<?> loadClass(String name,boolean resolve) throws ClassNotFoundException {
-            if(!name.equals(prefix+"VoidWarehouseReturnController") && !name.startsWith(prefix+"VoidWarehouseLedgerStore")) return super.loadClass(name,resolve);
+            if (!name.equals(prefix + "VoidWarehouseReturnController")
+                    && !name.equals(prefix + "WarehouseReturnSlots")
+                    && !name.startsWith(prefix + "VoidWarehouseLedgerStore")) return super.loadClass(name, resolve);
             synchronized(getClassLoadingLock(name)) {
                 Class<?> loaded=findLoadedClass(name);
                 if(loaded==null) try(var in=getParent().getResourceAsStream(name.replace('.','/')+".class")) {

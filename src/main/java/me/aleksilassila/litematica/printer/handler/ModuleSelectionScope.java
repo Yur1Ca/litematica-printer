@@ -31,14 +31,7 @@ final class ModuleSelectionScope {
     }
 
     @Nullable PrinterBox enclosingBox(PrinterBox interactionBox) {
-        PrinterBox result = null;
-        for (PrinterBox box : this.boxes(interactionBox)) {
-            result = result == null ? box : new PrinterBox(
-                    Math.min(result.minX, box.minX), Math.min(result.minY, box.minY),
-                    Math.min(result.minZ, box.minZ), Math.max(result.maxX, box.maxX),
-                    Math.max(result.maxY, box.maxY), Math.max(result.maxZ, box.maxZ));
-        }
-        return result;
+        return PrinterBox.enclosing(this.boxes(interactionBox));
     }
 
     List<PrinterBox> boxes(PrinterBox interactionBox) {

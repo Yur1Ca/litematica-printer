@@ -4,7 +4,6 @@ import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import it.unimi.dsi.fastutil.longs.LongSet;
 import me.aleksilassila.litematica.printer.config.Configs;
 import me.aleksilassila.litematica.printer.core.runtime.RuntimeEpoch;
-import me.aleksilassila.litematica.printer.core.diagnostics.RuntimeTiming.Stage;
 import me.aleksilassila.litematica.printer.core.diagnostics.RuntimeTiming.Reason;
 import me.aleksilassila.litematica.printer.core.scan.ScanGeneration;
 import me.aleksilassila.litematica.printer.core.scan.ScanHandle;
@@ -13,10 +12,8 @@ import me.aleksilassila.litematica.printer.core.scan.ConstructionOrder;
 import me.aleksilassila.litematica.printer.printer.PrinterBox;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
-import net.minecraft.world.level.block.state.BlockState;
 
 import java.util.List;
-import java.util.ArrayList;
 import java.util.PriorityQueue;
 import java.util.LinkedHashSet;
 import java.util.Iterator;
@@ -31,47 +28,47 @@ import java.util.function.LongSupplier;
  * owns traversal progress, invalidated positions and live world/schematic classification.</p>
  */
 final class SectionScanSession {
-    private static final int BUDGET_CHECK_INTERVAL = 8;
-    private static final int MAX_DIRTY_POSITIONS = 16_384;
+    static final int BUDGET_CHECK_INTERVAL = 8;
+    static final int MAX_DIRTY_POSITIONS = 16_384;
     private static final Direction[] DIRECTIONS = Direction.values();
 
-    private final ScanIntent intent;
-    private final ScanMetricsAccumulator metrics;
-    private ScanRegion region;
-    private List<PrinterBox> sourceBoxes;
-    private PositionCursor distanceCursor;
+    final ScanIntent intent;
+    final ScanMetricsAccumulator metrics;
+    ScanRegion region;
+    List<PrinterBox> sourceBoxes;
+    PositionCursor distanceCursor;
     private final RuntimeEpoch epoch;
     private final LongSupplier snapshotRevision;
     private final LongSupplier generationSequence;
-    private final SchematicBlockIndex schematicIndex;
-    private final ScanOrderShadow shadow;
-    private final SchematicPositionQuery printCandidates;
-    private final SectionSnapshotStore snapshots;
-    private final ConstructionOrder constructionOrder;
+    final SchematicBlockIndex schematicIndex;
+    final ScanOrderShadow shadow;
+    final SchematicPositionQuery printCandidates;
+    final SectionSnapshotStore snapshots;
+    final ConstructionOrder constructionOrder;
     private long eligibilityRevision = Long.MIN_VALUE;
-    private long nextRepairTick = Long.MAX_VALUE;
-    private SectionCoverageCursor repairCoverage;
-    private final BlockPos.MutableBlockPos repairPosition = new BlockPos.MutableBlockPos();
-    private List<PrinterBox> repairBoxes;
-    private boolean cursorPrepared;
-    private final LongSet offeredDirtyPositions = new DirtyPositionKeys();
+    long nextRepairTick = Long.MAX_VALUE;
+    SectionCoverageCursor repairCoverage;
+    final BlockPos.MutableBlockPos repairPosition = new BlockPos.MutableBlockPos();
+    List<PrinterBox> repairBoxes;
+    boolean cursorPrepared;
+    final LongSet offeredDirtyPositions = new DirtyPositionKeys();
     private final LinkedHashSet<BlockPos> pendingReoffers = new LinkedHashSet<>();
     private long deliveryGeneration;
-    private boolean deferredDirtyRescan;
-    private final BlockPos.MutableBlockPos cursorPosition = new BlockPos.MutableBlockPos();
-    private long sourceRevision;
-    private long cursorRevision;
-    private long exhaustedUntilTick = Long.MIN_VALUE;
-    private final PriorityQueue<ScanDirtyPosition> dirtyPositions;
-    private final LongSet dirtyPositionKeys = new DirtyPositionKeys();
-    private boolean paused;
+    boolean deferredDirtyRescan;
+    final BlockPos.MutableBlockPos cursorPosition = new BlockPos.MutableBlockPos();
+    long sourceRevision;
+    long cursorRevision;
+    long exhaustedUntilTick = Long.MIN_VALUE;
+    final PriorityQueue<ScanDirtyPosition> dirtyPositions;
+    final LongSet dirtyPositionKeys = new DirtyPositionKeys();
+    boolean paused;
     private boolean closed;
-    private ScanHandle scanHandle;
-    private final BlockPos.MutableBlockPos liveMutable = new BlockPos.MutableBlockPos();
-    private int lastChunkX = Integer.MIN_VALUE;
-    private int lastChunkZ = Integer.MIN_VALUE;
-    private boolean lastChunkLoaded;
-    private final ChunkCandidateCache chunkCandidateCache = new ChunkCandidateCache();
+    ScanHandle scanHandle;
+    final BlockPos.MutableBlockPos liveMutable = new BlockPos.MutableBlockPos();
+    int lastChunkX = Integer.MIN_VALUE;
+    int lastChunkZ = Integer.MIN_VALUE;
+    boolean lastChunkLoaded;
+    final ChunkCandidateCache chunkCandidateCache = new ChunkCandidateCache();
     final ChunkRechecks chunkRechecks = new ChunkRechecks();
     private BlockPos prefetchedDelivery;
 
@@ -125,7 +122,7 @@ final class SectionScanSession {
                 : new PriorityQueue<>((first, second) -> constructionOrder.compare(
                         first.pos().asLong(), second.pos().asLong()));
         this.scanHandle = this.createScanHandle();
-        this.distanceCursor = this.createDistanceCursor();
+        this.distanceCursor = SectionScanPass.createDistanceCursor(this);
     }
 
     SectionScanSession(
@@ -186,7 +183,7 @@ final class SectionScanSession {
             return true;
         }
         if (this.snapshots != null && this.exhaustedUntilTick == Long.MAX_VALUE) {
-            if (tickTime >= this.nextRepairTick && this.startRepair(tickTime)) return true;
+            if (tickTime >= this.nextRepairTick && SectionScanPass.startRepair(this, tickTime)) return true;
             // Reoffers belong to a new delivery iterator, never to the one that evicted them.
             if (!this.pendingReoffers.isEmpty()) this.paused = true;
             return false;
@@ -202,83 +199,9 @@ final class SectionScanSession {
         this.recordReason(Reason.PASS_RESTART);
         this.chunkRechecks.resetPass();
         this.repairBoxes = null;
-        this.rebuildDistanceCursor();
+        SectionScanPass.rebuildDistanceCursor(this);
         this.dirtyPositions.clear();
         this.dirtyPositionKeys.clear();
-    }
-
-    private void rebuildDistanceCursor() {
-        this.distanceCursor.close();
-        this.scanHandle.close();
-        this.scanHandle = this.createScanHandle();
-        this.distanceCursor = this.createDistanceCursor();
-        this.cursorRevision = this.sourceRevision;
-        this.exhaustedUntilTick = Long.MIN_VALUE;
-        this.lastChunkX = Integer.MIN_VALUE;
-        this.lastChunkZ = Integer.MIN_VALUE;
-        this.lastChunkLoaded = false;
-        this.cursorPrepared = false;
-        this.offeredDirtyPositions.clear();
-        this.deferredDirtyRescan = false;
-    }
-
-    private PositionCursor createDistanceCursor() {
-        this.recordReason(Reason.CURSOR_CREATED);
-        long cursorStart = this.metrics.timing.start();
-        try {
-            if (this.snapshots != null) {
-                return new ConstructionPositionCursor(this.repairBoxes == null ? this.sourceBoxes : this.repairBoxes,
-                        this.region, this.constructionOrder);
-            }
-            if (this.intent == ScanIntent.PRINT
-                    && !Configs.Print.BREAK_EXTRA_BLOCK.getBooleanValue()
-                    && this.schematicIndex != null
-                    && this.schematicIndex.isReady()) {
-                return new IndexedPositionCursor(this.printCandidates, this.sourceBoxes, this.region,
-                        this.metrics.timing, this.metrics.owner, this.shadow, this.scanHandle);
-            }
-            return new SynchronousPositionCursor(
-                    this.sourceBoxes,
-                    this.region.centerX(),
-                    this.region.centerY(),
-                    this.region.centerZ(),
-                    this.region.maxDistanceBand()
-            );
-        } finally {
-            this.metrics.timing.finish(this.metrics.owner, Stage.CURSOR_BUILD, cursorStart);
-        }
-    }
-
-    private boolean startRepair(long tickTime) {
-        SectionCoverageCursor.PollResult result = this.repairCoverage.poll(this.repairPosition, 64);
-        if (result == SectionCoverageCursor.PollResult.COMPLETE) {
-            this.repairCoverage.reset();
-            result = this.repairCoverage.poll(this.repairPosition, 64);
-        }
-        if (result == SectionCoverageCursor.PollResult.PAUSED) {
-            this.paused = true;
-            this.nextRepairTick = tickTime + 1;
-            return false;
-        }
-        if (result != SectionCoverageCursor.PollResult.AVAILABLE) {
-            this.nextRepairTick = tickTime + 20;
-            return false;
-        }
-        int sectionX = this.repairPosition.getX(), sectionY = this.repairPosition.getY(), sectionZ = this.repairPosition.getZ();
-        long key = ScanGeometry.sectionKey(sectionX, sectionY, sectionZ);
-        List<PrinterBox> boxes = new ArrayList<>();
-        int minX = sectionX << 4, minY = sectionY << 4, minZ = sectionZ << 4;
-        for (PrinterBox box : this.sourceBoxes) {
-            int x1 = Math.max(minX, box.minX), y1 = Math.max(minY, box.minY), z1 = Math.max(minZ, box.minZ);
-            int x2 = Math.min(minX + 15, box.maxX), y2 = Math.min(minY + 15, box.maxY), z2 = Math.min(minZ + 15, box.maxZ);
-            if (x1 <= x2 && y1 <= y2 && z1 <= z2) boxes.add(new PrinterBox(x1, y1, z1, x2, y2, z2));
-        }
-        this.snapshots.invalidateSection(key, this.intent, Configs.Print.BREAK_EXTRA_BLOCK.getBooleanValue());
-        this.chunkCandidateCache.invalidate(sectionX, sectionZ);
-        this.repairBoxes = List.copyOf(boxes);
-        this.rebuildDistanceCursor();
-        this.nextRepairTick = tickTime + 20;
-        return true;
     }
 
     void recordReason(Reason reason) { this.metrics.timing.count(this.metrics.owner, reason, 1); }
@@ -457,7 +380,7 @@ final class SectionScanSession {
         if (!this.canScan(tickTime)) {
             return null;
         }
-        return this.nextByPlayerDistance(observation, tickTime, shouldPause, preFilter, unbounded, tryAdvance);
+        return SectionScanPass.nextByPlayerDistance(this, observation, tickTime, shouldPause, preFilter, unbounded, tryAdvance);
     }
 
     BlockPos peekPosition() {
@@ -469,237 +392,6 @@ final class SectionScanSession {
             next = dirty.pos();
         }
         return next != null && this.contains(next) ? next.immutable() : null;
-    }
-
-    private Candidate nextByPlayerDistance(
-            WorldObservationPort observation,
-            long tickTime,
-            BooleanSupplier shouldPause,
-            Predicate<BlockPos> preFilter,
-            boolean unbounded,
-            BooleanSupplier tryAdvance
-    ) {
-        if (observation == null) {
-            this.cursorRevision = this.sourceRevision;
-            this.finishPass(tickTime);
-            return null;
-        }
-        int scanned = 0;
-        int checkedSectionY = Integer.MIN_VALUE;
-        boolean sectionHasCandidates = true;
-        while (true) {
-            if (!unbounded
-                    && scanned > 0
-                    && scanned % BUDGET_CHECK_INTERVAL == 0
-                    && shouldPause.getAsBoolean()) {
-                this.paused = true;
-                return null;
-            }
-            boolean fromCursor = false;
-            BlockPos dirtyPos;
-            if (this.snapshots != null) {
-                if (!this.cursorPrepared && !this.distanceCursor.isComplete()) {
-                    if (!tryAdvance.getAsBoolean()) {
-                        this.paused = true;
-                        return null;
-                    }
-                    PositionCursor.PollResult result = this.cursorRevision != this.sourceRevision && this.sourceBoxes.size() == 1
-                            && this.distanceCursor instanceof ConstructionPositionCursor cursor
-                            ? cursor.poll(this.cursorPosition, this.sourceBoxes.getFirst())
-                            : this.distanceCursor.poll(this.cursorPosition);
-                    this.cursorPrepared = result == PositionCursor.PollResult.AVAILABLE;
-                }
-                ScanDirtyPosition dirty = this.dirtyPositions.peek();
-                if (dirty != null && (!this.cursorPrepared
-                        || this.constructionOrder.compare(dirty.pos().asLong(), this.cursorPosition.asLong()) <= 0)) {
-                    if (!tryAdvance.getAsBoolean()) {
-                        this.paused = true;
-                        return null;
-                    }
-                    dirtyPos = this.dirtyPositions.remove().pos();
-                    this.dirtyPositionKeys.remove(ScanCache.key(dirtyPos));
-                    if (this.offeredDirtyPositions.size() < MAX_DIRTY_POSITIONS) {
-                        this.offeredDirtyPositions.add(ScanCache.key(dirtyPos));
-                    }
-                } else {
-                    dirtyPos = null;
-                }
-            } else {
-                if (!tryAdvance.getAsBoolean()) {
-                    this.paused = true;
-                    return null;
-                }
-                dirtyPos = this.pollDirtyPositionBefore(this.distanceCursor.peekDistanceSqr());
-            }
-            int x;
-            int y;
-            int z;
-            if (dirtyPos != null) {
-                x = dirtyPos.getX();
-                y = dirtyPos.getY();
-                z = dirtyPos.getZ();
-                this.liveMutable.set(x, y, z);
-            } else {
-                PositionCursor.PollResult pollResult;
-                if (this.snapshots != null) {
-                    pollResult = this.cursorPrepared ? PositionCursor.PollResult.AVAILABLE : PositionCursor.PollResult.COMPLETE;
-                    if (this.cursorPrepared) this.liveMutable.set(this.cursorPosition);
-                    this.cursorPrepared = false;
-                } else {
-                    pollResult = this.distanceCursor.poll(this.liveMutable);
-                }
-                if (pollResult == PositionCursor.PollResult.COMPLETE) {
-                    if (this.finishPass(tickTime)) {
-                        return null;
-                    }
-                    continue;
-                }
-                x = this.liveMutable.getX();
-                y = this.liveMutable.getY();
-                z = this.liveMutable.getZ();
-                fromCursor = true;
-            }
-            scanned++;
-
-            if (!preFilter.test(this.liveMutable)) {
-                continue;
-            }
-
-            int chunkX = ScanGeometry.sectionCoord(x);
-            int chunkZ = ScanGeometry.sectionCoord(z);
-            if (chunkX != this.lastChunkX || chunkZ != this.lastChunkZ) {
-                checkedSectionY = Integer.MIN_VALUE;
-                this.lastChunkX = chunkX;
-                this.lastChunkZ = chunkZ;
-                if (!observation.hasChunk(chunkX, chunkZ)) {
-                    this.lastChunkLoaded = false;
-                } else {
-                    this.lastChunkLoaded = this.chunkCandidateCache.getOrCompute(
-                            chunkX,
-                            chunkZ,
-                            () -> observation.hasCandidatesInChunk(
-                                this.intent,
-                                chunkX,
-                                chunkZ,
-                                Configs.Print.BREAK_EXTRA_BLOCK.getBooleanValue()
-                            )
-                    );
-                }
-            }
-            if (!this.lastChunkLoaded) {
-                // Chunk-level rejection is stronger than section metadata. Do not walk
-                // every cell of an empty or unloaded chunk before its next wake/repair.
-                if (fromCursor && this.distanceCursor instanceof ConstructionPositionCursor cursor) cursor.skipSection();
-                continue;
-            }
-
-            int sectionY = ScanGeometry.sectionCoord(y);
-            long sectionKey = ScanGeometry.sectionKey(chunkX, sectionY, chunkZ);
-            if (this.snapshots != null) {
-                // The caller can change the world between deliveries, so this lookup is shared
-                // only by consecutive cells inspected in this call.
-                if (sectionY != checkedSectionY) {
-                    checkedSectionY = sectionY;
-                    sectionHasCandidates = observation.hasCandidatesInSection(this.intent,
-                            chunkX, sectionY, chunkZ, Configs.Print.BREAK_EXTRA_BLOCK.getBooleanValue());
-                }
-                if (!sectionHasCandidates) {
-                    if (fromCursor && this.distanceCursor instanceof ConstructionPositionCursor cursor) cursor.skipSection();
-                    continue;
-                }
-            }
-            this.metrics.recordScannedSection(sectionKey);
-
-            if (this.snapshots != null && this.intent != ScanIntent.CUSTOM
-                    && !this.snapshots.hasPotentialOrUnknown(sectionKey, this.intent,
-                    Configs.Print.BREAK_EXTRA_BLOCK.getBooleanValue())) {
-                if (fromCursor && this.distanceCursor instanceof ConstructionPositionCursor cursor) cursor.skipSection();
-                continue;
-            }
-
-            this.metrics.scannedBlocks++;
-            if (this.intent == ScanIntent.CUSTOM) {
-                return this.candidate(x, y, z, (byte) 0, tickTime);
-            }
-            byte flags;
-            long classifyStart = this.metrics.timing.start();
-            try {
-                flags = observation.classify(
-                        this.intent,
-                        this.liveMutable,
-                        Configs.Print.BREAK_EXTRA_BLOCK.getBooleanValue()
-                );
-            } finally {
-                this.metrics.timing.finish(this.metrics.owner, Stage.CLASSIFICATION, classifyStart);
-            }
-            if (flags != 0) {
-                return this.candidate(x, y, z, flags, tickTime);
-            }
-            if (this.snapshots != null && fromCursor && this.distanceCursor instanceof ConstructionPositionCursor cursor
-                    && !this.snapshots.hasPotentialOrUnknown(sectionKey, this.intent,
-                    Configs.Print.BREAK_EXTRA_BLOCK.getBooleanValue())) cursor.skipSection();
-        }
-    }
-
-    private Candidate candidate(int x, int y, int z, byte flags, long tickTime) {
-        if (this.distanceCursor.isComplete() && !this.cursorPrepared && this.dirtyPositions.isEmpty()
-                && this.cursorRevision == this.sourceRevision) {
-            // The consumer may stop after this candidate. Do not spend the next tick merely
-            // discovering that this pass ended; same-tick restarts remain forbidden.
-            this.finishPass(tickTime);
-        }
-        return new Candidate(new BlockPos(x, y, z), flags);
-    }
-
-    private BlockPos pollDirtyPositionBefore(long sourceDistanceSqr) {
-        while (!this.dirtyPositions.isEmpty()) {
-            ScanDirtyPosition dirty = this.dirtyPositions.peek();
-            if (dirty.distanceSqr() > sourceDistanceSqr) {
-                return null;
-            }
-            this.dirtyPositions.poll();
-            BlockPos pos = dirty.pos();
-            this.dirtyPositionKeys.remove(ScanCache.key(pos));
-            if (ScanGeometry.containsAny(this.sourceBoxes, pos)) {
-                return pos;
-            }
-        }
-        return null;
-    }
-
-    private boolean finishPass(long tickTime) {
-        // A finite traversal establishes maintenance even when deferred updates require
-        // another pass immediately; repeated follow-ups must not postpone its first deadline.
-        if (this.snapshots != null && this.nextRepairTick == Long.MAX_VALUE) this.nextRepairTick = tickTime + 20;
-        boolean needsRescan = this.cursorRevision != this.sourceRevision || this.deferredDirtyRescan;
-        // A dirty-only wake may arrive before every tick and prevent canScan() from ever
-        // observing the sleeping state. Give due repair a turn when ordinary work drains.
-        // A repair pass itself must still yield instead of chaining overdue sections.
-        if (this.snapshots != null && this.repairBoxes == null && tickTime >= this.nextRepairTick
-                && this.startRepair(tickTime)) {
-            // Starting repair replaces the cursor. Preserve a pending full traversal so
-            // repeated dirty deferrals cannot suppress repair or disappear behind it.
-            this.deferredDirtyRescan = needsRescan;
-            this.chunkRechecks.finishPass(this.sourceBoxes, (ConstructionPositionCursor) this.distanceCursor);
-            return false;
-        }
-        if (needsRescan) {
-            this.recordReason(Reason.SOURCE_CHANGED);
-            this.repairBoxes = null;
-            this.chunkRechecks.resetPass();
-            this.rebuildDistanceCursor();
-            return false;
-        }
-        if (this.distanceCursor instanceof ConstructionPositionCursor cursor
-                && this.chunkRechecks.finishPass(this.sourceBoxes, cursor)) return false;
-        // Legacy diagnostic cursors restart next tick. Production worksets sleep until a local
-        // change or due repair; the outer coordinator never delays admission.
-        this.exhaustedUntilTick = this.snapshots == null ? tickTime + 1 : Long.MAX_VALUE;
-        if (this.snapshots != null) {
-            this.repairBoxes = null;
-        }
-        this.metrics.completedPasses++;
-        return true;
     }
 
     void close() {
@@ -717,7 +409,7 @@ final class SectionScanSession {
         this.chunkCandidateCache.clear();
     }
 
-    private ScanHandle createScanHandle() {
+    ScanHandle createScanHandle() {
         return new ScanHandle(new ScanGeneration(
                 this.epoch,
                 this.sourceRevision,
@@ -746,5 +438,4 @@ final class SectionScanSession {
             if (this.n > this.minN) super.rehash(this.minN);
         }
     }
-
 }

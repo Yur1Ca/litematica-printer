@@ -88,15 +88,9 @@ public class DirectionUtils {
         return Direction.fromYRot(yaw);
     }
 
-
     public static float rotationToPlayerYaw(int rotation) {
-        // 防范性处理：确保rotation在0-15范围内（即使传入非法值也能修正）
-        rotation = Math.floorMod(rotation, ROTATION_STEPS);
-        float blockFrontYaw = rotation * ROTATION_TO_YAW_FACTOR;
-        float playerLookYaw = blockFrontYaw + 180.0F;
-        // 强制归一化到[-180, 180]（核心防范逻辑）
-        playerLookYaw = normalizeYaw(playerLookYaw);
-        return playerLookYaw;
+        float blockFrontYaw = Math.floorMod(rotation, ROTATION_STEPS) * ROTATION_TO_YAW_FACTOR;
+        return normalizeYaw(blockFrontYaw + 180.0F);
     }
 
     public static int getOppositeRotation(int rotation) {
@@ -104,19 +98,8 @@ public class DirectionUtils {
         return Math.floorMod(rotation + ROTATION_STEPS / 2, ROTATION_STEPS);
     }
 
-    public static float getOppositeYaw(float playerLookYaw) {
-        // 先归一化输入的Yaw（即使传入非法值，比如500、-400也能修正）
-        playerLookYaw = normalizeYaw(playerLookYaw);
-        float oppositeYaw = playerLookYaw + 180.0F;
-        // 再次归一化，确保输出在[-180, 180]
-        oppositeYaw = normalizeYaw(oppositeYaw);
-        return oppositeYaw;
-    }
-
     private static float normalizeYaw(float yaw) {
-        // 先取模360，将值约束到[-360, 360]
         yaw = yaw % 360.0F;
-        // 再调整到[-180, 180]
         if (yaw > YAW_MAX) {
             yaw -= 360.0F;
         } else if (yaw < YAW_MIN) {
@@ -124,5 +107,4 @@ public class DirectionUtils {
         }
         return yaw;
     }
-
 }

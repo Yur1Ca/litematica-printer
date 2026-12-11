@@ -9,12 +9,10 @@ import me.aleksilassila.litematica.printer.handler.scan.ScanAvailability;
 import me.aleksilassila.litematica.printer.handler.scan.ScanCandidateIterable;
 import me.aleksilassila.litematica.printer.printer.PrinterBox;
 import me.aleksilassila.litematica.printer.integration.litematica.LitematicaAdapter;
-import me.aleksilassila.litematica.printer.utils.minecraft.PlayerUtils;
 import it.unimi.dsi.fastutil.longs.Long2ObjectLinkedOpenHashMap;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.BlockPos;
-import net.minecraft.world.phys.Vec3;
 
 import java.util.ArrayList;
 import java.util.Iterator;
@@ -38,13 +36,7 @@ public final class BedrockCandidatePlanner {
     private boolean sourceHasMore;
     private long deliveryGeneration;
     private long plannerTick;
-    private Vec3 sourceEyePosition;
-    private int sourceWorkRange;
-    private Object sourceRangeShape;
-    private boolean sourceInteractionCheck;
-    private double sourceInteractionRange;
-    private boolean sourceSideEnabled;
-    private List<String> sourceWhitelist = List.of();
+    private final BedrockSourceEligibility eligibility = new BedrockSourceEligibility();
 
     public BedrockCandidatePlanner(ScanEngine scanEngine, LitematicaAdapter litematica) {
         this.scanEngine = scanEngine;
@@ -56,50 +48,27 @@ public final class BedrockCandidatePlanner {
         if (level == null || player == null) return false;
         this.pruneRejectedPlans(level.getGameTime());
         var whitelist = Configs.Bedrock.BEDROCK_WHITELIST.getStrings();
-        if (this.sourceEyePosition == null) {
-            this.sourceWhitelist = List.copyOf(whitelist);
-            this.captureEligibility(player);
+        if (!this.eligibility.initialized()) {
+            this.eligibility.captureWhitelist(whitelist);
+            this.eligibility.capture(player);
             return false;
         }
         // Finish a cooperatively paused pass before replacing its cursor. Otherwise ordinary
         // walking repeatedly rescans its prefix and starves positions at the edge of the range.
-        boolean rulesChanged = !this.sourceWhitelist.equals(whitelist);
+        boolean rulesChanged = !this.eligibility.matchesWhitelist(whitelist);
         if (this.sourceHasMore && !rulesChanged) return false;
-        boolean contextChanged = rulesChanged || this.eligibilityChanged(player);
+        boolean contextChanged = rulesChanged || this.eligibility.changed(player);
         boolean retryDue = this.rejectionRetryDue;
         if (!contextChanged && !retryDue) return false;
-        if (rulesChanged) this.sourceWhitelist = List.copyOf(whitelist);
         if (contextChanged) this.rejectedPlans.clear();
         this.rejectionRetryDue = false;
-        this.captureEligibility(player);
+        if (rulesChanged) this.eligibility.captureWhitelist(whitelist);
+        this.eligibility.capture(player);
         // A deadline must produce another source, not merely keep the outer coordinator busy.
         // Owner reset preserves all other features' sessions and the world's dirty revision.
         this.scanEngine.resetOwner("bedrock");
         this.sourceHasMore = true;
         return true;
-    }
-
-    private boolean eligibilityChanged(LocalPlayer player) {
-        return !this.sourceEyePosition.equals(player.getEyePosition())
-                || this.sourceWorkRange != Configs.Core.WORK_RANGE.getIntegerValue()
-                || this.sourceRangeShape != Configs.Core.ITERATOR_SHAPE.getOptionListValue()
-                || this.sourceInteractionCheck != Configs.Core.CHECK_PLAYER_INTERACTION_RANGE.getBooleanValue()
-                || Double.compare(this.sourceInteractionRange, this.currentInteractionRange()) != 0
-                || this.sourceSideEnabled != Configs.Bedrock.BEDROCK_ALLOW_SIDE.getBooleanValue();
-    }
-
-    private void captureEligibility(LocalPlayer player) {
-        this.sourceEyePosition = player.getEyePosition();
-        this.sourceWorkRange = Configs.Core.WORK_RANGE.getIntegerValue();
-        this.sourceRangeShape = Configs.Core.ITERATOR_SHAPE.getOptionListValue();
-        this.sourceInteractionCheck = Configs.Core.CHECK_PLAYER_INTERACTION_RANGE.getBooleanValue();
-        this.sourceInteractionRange = this.currentInteractionRange();
-        this.sourceSideEnabled = Configs.Bedrock.BEDROCK_ALLOW_SIDE.getBooleanValue();
-    }
-
-    private double currentInteractionRange() {
-        return Configs.Core.CHECK_PLAYER_INTERACTION_RANGE.getBooleanValue()
-                ? PlayerUtils.getPlayerBlockInteractionRange() : 0.0D;
     }
 
     public Iterable<BlockPos> iterable(PrinterBox sourceBox, ClientLevel level, LocalPlayer player, int maxEffectiveExecutions,
@@ -253,7 +222,7 @@ public final class BedrockCandidatePlanner {
         this.retryUntil.clear();
         this.sourceHasMore = false;
         this.plannerTick = 0L;
-        this.sourceEyePosition = null;
+        this.eligibility.reset();
     }
 
     private boolean hasActiveConflict(BedrockCandidatePlan candidate) {
@@ -369,27 +338,13 @@ public final class BedrockCandidatePlanner {
         return selected;
     }
 
-    /**
-     * 廉价过滤:仅做范围/目标方块/冷却判断,不触碰 layout 与火把探测等重型逻辑。不计入建模预算。
-     */
     private boolean passesCheapFilters(ClientLevel level, BlockPos pos) {
-        if (pos == null || !BedrockEnvironment.canInteract(pos)) {
-            return false;
-        }
-        if (!this.litematica.isWithinSelectionRange(pos)) {
-            return false;
-        }
-        if (!BedrockTargetBlocks.isTargetBlock(level.getBlockState(pos))) {
-            return false;
-        }
-        // Cooldown is an admission concern. Keeping the target in the backlog lets it become
-        // eligible as soon as the deadline expires without requiring movement or another scan.
-        return true;
+        // Leave cooldown to admission so the backlog can wake without another world scan.
+        return pos != null && BedrockEnvironment.canInteract(pos)
+                && this.litematica.isWithinSelectionRange(pos)
+                && BedrockTargetBlocks.isTargetBlock(level.getBlockState(pos));
     }
 
-    /**
-     * 重型建模阶段:调用方需保证已通过 {@link #passesCheapFilters}。计入建模预算。
-     */
     private BedrockCandidatePlan buildModeledCandidate(ClientLevel level, BlockPos pos, boolean allowSide) {
         BedrockCandidatePlan candidate = BedrockCandidatePlan.build(level, pos.immutable(), this.scanEngine::dirtyVersion);
         if (candidate.layout() == null) {
@@ -453,9 +408,7 @@ public final class BedrockCandidatePlanner {
     }
 
     private int getCandidateScanLimit(int scanGuardLimit) {
-        // The scan session already yields cooperatively on the configured time budget and keeps
-        // its cursor between ticks. A second fixed spatial slice would stop scanning around
-        // the same part of a large selection until movement rebuilt the cursor.
+        // Only the scan session can yield without losing its cursor.
         return scanGuardLimit > 0 ? scanGuardLimit : Integer.MAX_VALUE;
     }
 
@@ -464,5 +417,4 @@ public final class BedrockCandidatePlanner {
     }
 
     private record RejectedPlan(long revision, long retryTick) { }
-
 }

@@ -38,8 +38,6 @@ import java.util.function.Predicate;
 public abstract class FeatureModuleBase extends ConfigUtils implements RuntimeComponent {
     @Nullable
     public final AtomicReference<PrinterBox> playerInteractionBox;
-    @Nullable
-    private final AtomicReference<PrinterBox> externalScanBoxRef;
     private final InteractionBoxTracker interactionBoxTracker;
     private final ModuleScanCoordinator scanCoordinator;
     private IterationOutcome lastLoggedScan;
@@ -83,10 +81,6 @@ public abstract class FeatureModuleBase extends ConfigUtils implements RuntimeCo
 
     public final String getId() { return this.id; }
 
-    public int getPendingDirtyRegionCount() {
-        return this.scanCoordinator.pendingDirtyRegionCount();
-    }
-
     protected FeatureModuleBase(
             PrinterRuntime runtime,
             String id,
@@ -109,9 +103,8 @@ public abstract class FeatureModuleBase extends ConfigUtils implements RuntimeCo
         this.selectionType = selectionType;
         this.interactionBoxTracker = new InteractionBoxTracker(useBox);
         this.playerInteractionBox = this.interactionBoxTracker.getBoxReference();
-        this.externalScanBoxRef = this.playerInteractionBox == null ? null : new AtomicReference<>();
         this.scanCoordinator = new ModuleScanCoordinator(
-                new ModuleScanHost(this), this.externalScanBoxRef);
+                new ModuleScanHost(this), this.playerInteractionBox == null ? null : new AtomicReference<>());
         this.selectionScope = new ModuleSelectionScope(this, selectionType);
         this.runtimeLoop = new ModuleRuntimeLoop(this);
         this.updateVariables(TickContext.capture());
@@ -119,7 +112,7 @@ public abstract class FeatureModuleBase extends ConfigUtils implements RuntimeCo
 
     @Nullable
     public AtomicReference<PrinterBox> getBoxRef() {
-        return this.externalScanBoxRef;
+        return this.scanCoordinator.scanBoxReference();
     }
 
     public final void resetRuntimeState() {

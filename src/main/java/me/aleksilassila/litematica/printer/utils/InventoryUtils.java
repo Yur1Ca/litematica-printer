@@ -12,11 +12,9 @@ import me.aleksilassila.litematica.printer.utils.minecraft.PlayerUtils;
 import me.aleksilassila.litematica.printer.utils.mods.QuickShulkerBridge;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientPacketListener;
-import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.NonNullList;
 import net.minecraft.core.component.DataComponents;
-import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.protocol.game.ServerboundSetCarriedItemPacket;
 import net.minecraft.world.entity.player.Inventory;
@@ -25,7 +23,6 @@ import net.minecraft.world.inventory.ContainerInput;
 import net.minecraft.world.inventory.InventoryMenu;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.level.block.state.BlockState;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.function.Predicate;
@@ -294,30 +291,8 @@ public class InventoryUtils {
         InfoUtils.showGuiOrInGameMessage(type, messageKey);
     }
 
-    public static boolean switchToBestTool(LocalPlayer player, BlockState blockState) {
-        ClientLevel level = client.level;
-        BlockPos pos = player == null ? null : player.blockPosition();
-        return ToolInventorySelector.switchToBestTool(client, player, blockState, level, pos);
-    }
-
-    public static boolean switchToBestTool(LocalPlayer player, BlockState blockState, BlockPos pos) {
-        return ToolInventorySelector.switchToBestTool(client, player, blockState, client.level, pos);
-    }
-
-    public static boolean switchToItems(LocalPlayer player, Item[] items) {
-        return switchToItems(player, items, -1);
-    }
-
     public static boolean switchToItems(LocalPlayer player, Item[] items, MaterialRequest.Source source) {
         return MaterialSelector.switchToItems(player, items, -1, source);
-    }
-
-    public static boolean switchToItemsWithReserve(LocalPlayer player, Item[] items, int reserveCount) {
-        return switchToItems(player, items, Math.max(0, reserveCount));
-    }
-
-    private static boolean switchToItems(LocalPlayer player, Item[] items, int reserveCount) {
-        return MaterialSelector.switchToItems(player, items, reserveCount);
     }
 
     public static boolean playerHasAccessToMatchingStack(

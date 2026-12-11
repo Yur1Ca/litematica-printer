@@ -248,7 +248,8 @@ class VoidWarehouseRestockRegressionTest {
         RestockTestLoader() { super(VoidWarehouseRestockRegressionTest.class.getClassLoader()); }
 
         @Override protected Class<?> loadClass(String name, boolean resolve) throws ClassNotFoundException {
-            boolean isolated = List.of(VoidWarehouseRestockAdapter.class, VoidWarehouseReturnController.class, InventoryUtils.class).stream()
+            boolean isolated = name.equals(VoidWarehouseReturnController.class.getPackageName() + ".WarehouseReturnSlots")
+                    || List.of(VoidWarehouseRestockAdapter.class, VoidWarehouseReturnController.class, InventoryUtils.class).stream()
                     .map(Class::getName).anyMatch(type -> name.equals(type) || name.startsWith(type + "$"));
             if (!isolated) return super.loadClass(name, resolve);
             synchronized (getClassLoadingLock(name)) {

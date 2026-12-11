@@ -33,7 +33,7 @@ final class BedrockInventorySession {
     private InventorySyncPackets.SyncFence pending;
     private InventorySwitchGuard pendingGuard;
     private long pendingGuardReceipt = -1L;
-    private BudgetRefresh refresh;
+    private BedrockBudgetRefresh refresh;
     private boolean initialValidated;
     private boolean needsToolPrewarm;
     private boolean rawDirty;
@@ -43,24 +43,7 @@ final class BedrockInventorySession {
     private final int[] toolUses = new int[9];
 
     BedrockInventorySession(Minecraft client) {
-        this(client, new InventoryAccess() {
-            public boolean selectOffhand(Item item) { return BedrockInventory.switchToOffhand(item); }
-            public boolean selectOffhandSlot(int inventorySlot) {
-                var player = client.player;
-                if (player == null || client.gameMode == null || inventorySlot < 0 || inventorySlot >= 36
-                        || player.containerMenu != player.inventoryMenu || !player.inventoryMenu.getCarried().isEmpty()) return false;
-                int menuSlot = inventorySlot < 9 ? inventorySlot + 36 : inventorySlot;
-                return InventoryUtils.swapInventorySlotToOffhand(client, menuSlot);
-            }
-            public boolean materialRequiresInventorySwap(Item item) { return BedrockInventory.materialRequiresInventorySwap(item); }
-            public boolean selectMaterial(Item item) { return BedrockInventory.switchToItem(item); }
-            public boolean toolRequiresInventorySwap(BlockState state, boolean cleanup) {
-                return BedrockInventory.toolRequiresInventorySwap(state, cleanup);
-            }
-            public boolean selectTool(BlockState state, boolean cleanup) {
-                return cleanup ? BedrockInventory.switchToCleanupTool(state) : BedrockInventory.switchToBestTool(state);
-            }
-        });
+        this(client, new LiveBedrockInventory(client));
     }
 
     BedrockInventorySession(Minecraft client, InventoryAccess access) {
@@ -154,7 +137,7 @@ final class BedrockInventorySession {
         var snapshot = InventorySyncPackets.createPlayerInventoryFullSync(this.client.player);
         var fence = InventorySyncPackets.prepareFence(this.connection);
         if (snapshot != null && fence != null && NetworkUtils.sendPacketBatch(List.of(snapshot, fence.packet()))) {
-            this.refresh = new BudgetRefresh(fence);
+            this.refresh = new BedrockBudgetRefresh(fence);
         }
     }
 
@@ -447,13 +430,5 @@ final class BedrockInventorySession {
             }
         }
         return false;
-    }
-
-    private static final class BudgetRefresh {
-        final InventorySyncPackets.SyncFence fence;
-        final int[] countCosts = new int[41];
-        final int[] toolCosts = new int[9];
-
-        BudgetRefresh(InventorySyncPackets.SyncFence fence) { this.fence = fence; }
     }
 }

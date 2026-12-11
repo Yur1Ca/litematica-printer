@@ -4,10 +4,7 @@ import fi.dy.masa.litematica.world.WorldSchematic;
 import me.aleksilassila.litematica.printer.printer.PrinterBox;
 import me.aleksilassila.litematica.printer.handler.scan.StableCandidateMerge;
 import me.aleksilassila.litematica.printer.handler.scan.BoundedTargetSet;
-import me.aleksilassila.litematica.printer.handler.scan.ScanAvailability;
 import me.aleksilassila.litematica.printer.handler.scan.ScanCandidateIterable;
-import me.aleksilassila.litematica.printer.handler.scan.BufferedPositionIterator;
-import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.BlockPos;
@@ -20,8 +17,6 @@ import java.util.HashMap;
 import java.util.HashSet;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.Items;
-import java.util.Iterator;
-import java.util.NoSuchElementException;
 import net.minecraft.core.Direction;
 import java.util.function.Predicate;
 import java.util.function.LongPredicate;
@@ -32,43 +27,33 @@ import org.jetbrains.annotations.Nullable;
 /** Owns ordinary print candidates and short-lived retries; workflow stages live elsewhere. */
 public final class PrintTargetScheduler {
     private static final Item[] EMPTY_HAND = {Items.AIR};
-    private final SortedSchematicTargetQueue sortedTargets;
+    final SortedSchematicTargetQueue sortedTargets;
     private final Runnable resetScanSources;
     private Predicate<BlockPos> sortedCandidateFilter = this::acceptScanCandidate;
-    private final Map<BlockPos, Long> retryAfter = new HashMap<>();
-    private final Map<BlockPos, Item[]> materialWaiting = new HashMap<>();
+    final Map<BlockPos, Long> retryAfter = new HashMap<>();
+    final Map<BlockPos, Item[]> materialWaiting = new HashMap<>();
+    private final PrintDispatchRound dispatch = new PrintDispatchRound(this);
     private final Set<BlockPos> ordinaryRetries = new HashSet<>();
-    private final Set<BlockPos> orderedRetries = new HashSet<>();
-    private final Set<BlockPos> wokenOrderedRetries = new HashSet<>();
+    final Set<BlockPos> orderedRetries = new HashSet<>();
     // The inventory coordinator serializes withdrawals. Keep its consumer across scan rounds
     // so another candidate cannot replace the newly delivered stack before its first use.
     private BlockPos withdrawalTarget;
     private Item[] withdrawalItems;
-    private BlockPos preparedTarget;
+    BlockPos preparedTarget;
     private BlockPos handSwitchTarget;
     private long handSwitchReceipt;
     private long handSwitchTick;
-    private final Set<BlockPos> retryTargets = new BoundedTargetSet(BoundedTargetSet.DEFAULT_CAPACITY,
+    final Set<BlockPos> retryTargets = new BoundedTargetSet(BoundedTargetSet.DEFAULT_CAPACITY,
             pos -> {
                 this.retryAfter.remove(pos);
                 this.materialWaiting.remove(pos);
                 this.ordinaryRetries.remove(pos);
                 this.orderedRetries.remove(pos);
-                this.wokenOrderedRetries.remove(pos);
+                this.dispatch.clearWakeup(pos);
                 this.forgetPreparation(pos);
             }, this::reofferEvictedTarget);
-    private Boolean sortedMode;
-    private long generation;
-    private List<BlockPos> readyRound = List.of();
-    private int readyRoundIndex;
-    private long readyRoundGeneration;
-    private final LongOpenHashSet readyRoundKeys = new LongOpenHashSet();
-    private ScanCandidateIterable warmRound;
-    private BufferedPositionIterator warmRoundIterator;
-    private BlockPos visitedWarmTarget;
-    private long lastDispatchTick;
-    private boolean refreshRetryOrder;
-    private long warmArrivalRevision;
+    Boolean sortedMode;
+    long generation;
 
     public PrintTargetScheduler(SortedSchematicTargetQueue sortedTargets, Runnable resetScanSources) {
         this.sortedTargets = sortedTargets;
@@ -93,7 +78,7 @@ public final class PrintTargetScheduler {
 
     public void invalidateCandidates() {
         this.generation++;
-        this.clearReadyRound();
+        this.dispatch.clearReadyRound();
         this.retryTargets.clear();
         this.sortedTargets.clear();
         this.resetScanSources.run();
@@ -101,7 +86,7 @@ public final class PrintTargetScheduler {
 
     public void clear() {
         this.generation++;
-        this.clearReadyRound();
+        this.dispatch.clearReadyRound();
         this.retryTargets.clear();
         this.sortedTargets.clear();
         this.sortedMode = null;
@@ -116,35 +101,7 @@ public final class PrintTargetScheduler {
     }
 
     public BlockPos peekReadyTarget(long now, Predicate<BlockPos> eligible) {
-        if (this.preparedTarget != null && eligible.test(this.preparedTarget)) return this.preparedTarget;
-        if (this.preparedTarget == null) {
-            this.mergeWokenOrderedRetries(now);
-            if (this.retryOrderNeedsRefresh(now)) this.startReadyRound(now);
-        }
-        BlockPos next = this.warmRoundIterator == null ? null : this.warmRoundIterator.peek(this::isFreshWarmTarget);
-        if (this.preparedTarget == null && this.sortedTargets.hasNewHeldMaterial(next, this.warmArrivalRevision)) {
-            this.captureWarmRound();
-            next = this.warmRoundIterator.peek(this::isFreshWarmTarget);
-        }
-        if (next != null && !eligible.test(next)) {
-            next = this.warmRoundIterator.peek(pos -> this.isFreshWarmTarget(pos) && eligible.test(pos));
-        }
-        var order = this.sortedTargets.targetComparator();
-        for (int i = this.readyRoundIndex; i < this.readyRound.size(); i++) {
-            BlockPos pos = this.readyRound.get(i);
-            if (this.retryTargets.contains(pos) && !this.materialWaiting.containsKey(pos)
-                    && this.retryAfter.getOrDefault(pos, Long.MIN_VALUE) <= now
-                    && (next == null || order.compare(pos, next) < 0) && eligible.test(pos)) next = pos;
-        }
-        if (next != null) return next;
-        // The current snapshot may predate stopIteration's refill. Only an exhausted
-        // round may look into that refill; it must not jump ahead of its remaining tail.
-        next = this.sortedTargets.peekPosition(pos -> !this.retryTargets.contains(pos) && eligible.test(pos));
-        for (BlockPos pos : this.retryTargets) {
-            if (!this.materialWaiting.containsKey(pos) && this.retryAfter.getOrDefault(pos, Long.MIN_VALUE) <= now
-                    && (next == null || order.compare(pos, next) < 0) && eligible.test(pos)) next = pos;
-        }
-        return next;
+        return this.dispatch.peekReadyTarget(now, eligible);
     }
 
     public boolean hasPendingWork() {
@@ -187,170 +144,7 @@ public final class PrintTargetScheduler {
     public ScanCandidateIterable readyOrdinaryTargets(long now, @Nullable BlockPos continuation,
                                                        boolean preparedHandConflicted,
                                                        Consumer<BlockPos> consumeContinuationPriority) {
-        this.visitedWarmTarget = null;
-        this.sortedTargets.discardDelivery();
-        this.promoteReadyMaterials(now);
-        this.mergeWokenOrderedRetries(now);
-        if (this.retryOrderNeedsRefresh(now) || !this.hasReadyRoundTarget(now)) this.startReadyRound(now);
-        this.lastDispatchTick = now;
-        long snapshotGeneration = this.generation;
-        long roundGeneration = this.readyRoundGeneration;
-        return new ScanCandidateIterable() {
-            private BlockPos nextContinuation = continuation;
-
-            @Override public boolean isValid() {
-                return snapshotGeneration == generation && roundGeneration == readyRoundGeneration;
-            }
-            @Override public boolean isBuffered() { return true; }
-            @Override public ScanAvailability availability() {
-                return this.isValid() && (preparedTarget != null || this.nextContinuation != null || hasReadyRoundTarget(now))
-                        ? ScanAvailability.READY : ScanAvailability.COMPLETE;
-            }
-            @Override public Iterator<BlockPos> iterator() {
-                return new Iterator<>() {
-                    @Override public boolean hasNext() {
-                        return isValid() && (preparedTarget != null || nextContinuation != null
-                                || !newBarrierPrecedesWarmHead() && hasReadyRoundTarget(now));
-                    }
-                    @Override public BlockPos next() {
-                        if (!this.hasNext()) throw new NoSuchElementException("ready print targets are exhausted");
-                        visitedWarmTarget = null;
-                        // A conflicted hand needs recovery first. Let the confirmed device register
-                        // its continuation without discarding the prepared target.
-                        BlockPos pos = preparedTarget != null && (nextContinuation == null || !preparedHandConflicted)
-                                ? preparedTarget : nextContinuation;
-                        if (pos != null) {
-                            if (pos.equals(nextContinuation)) {
-                                nextContinuation = null;
-                                consumeContinuationPriority.accept(pos);
-                            }
-                            forgetPreparation(pos);
-                            return pos;
-                        }
-                        if (hasReadyRetry(now)) {
-                            BlockPos nextWarmTarget = warmHead();
-                            if (nextWarmTarget == null
-                                    || sortedTargets.targetComparator().compare(readyRound.get(readyRoundIndex), nextWarmTarget) <= 0) {
-                                BlockPos retry = readyRound.get(readyRoundIndex++);
-                                forgetPreparation(retry);
-                                return retry;
-                            }
-                        } else if (unclaimedWarmRound() && warmArrivalRevision != sortedTargets.arrivalRevision()) {
-                            // A round without retries checked only membership in hasNext().
-                            warmHead();
-                        }
-                        visitedWarmTarget = warmRoundIterator.next();
-                        return visitedWarmTarget;
-                    }
-                };
-            }
-        };
-    }
-
-    private boolean retryOrderNeedsRefresh(long now) {
-        return this.refreshRetryOrder && now != this.lastDispatchTick || this.newBarrierPrecedesWarmHead();
-    }
-
-    private boolean wakeOrderedRetry(BlockPos pos) {
-        if (!Boolean.FALSE.equals(this.sortedMode) && this.orderedRetries.contains(pos)) {
-            this.wokenOrderedRetries.add(pos.immutable());
-            return true;
-        }
-        return false;
-    }
-
-    private void mergeWokenOrderedRetries(long now) {
-        if (this.wokenOrderedRetries.isEmpty() || this.warmRound == null || now == this.lastDispatchTick) return;
-        // Only a changed prerequisite can interrupt the warm material group. Timers rejoin at the next round.
-        Set<BlockPos> remaining = new HashSet<>(this.readyRound.subList(this.readyRoundIndex, this.readyRound.size()));
-        remaining.addAll(this.wokenOrderedRetries);
-        for (BlockPos pos : this.wokenOrderedRetries) this.readyRoundKeys.add(pos.asLong());
-        this.wokenOrderedRetries.clear();
-        this.readyRound = new ArrayList<>(remaining);
-        this.readyRound.sort(this.sortedTargets.targetComparator());
-        this.readyRoundIndex = 0;
-        this.readyRoundGeneration++;
-    }
-
-    private boolean newBarrierPrecedesWarmHead() {
-        BlockPos barrier = this.sortedTargets.newBarrier();
-        if (barrier == null || this.warmRoundIterator == null) return false;
-        if (!this.warmRound.isValid()) return true;
-        BlockPos head = this.warmRoundIterator.peek(this::isFreshWarmTarget);
-        return head != null && this.sortedTargets.targetComparator().compare(barrier, head) <= 0;
-    }
-
-    private void startReadyRound(long now) {
-        this.refreshRetryOrder = false;
-        this.readyRound = new ArrayList<>(this.retryTargets.stream()
-                .filter(pos -> this.retryAfter.getOrDefault(pos, Long.MIN_VALUE) <= now).toList());
-        if (this.readyRound.size() > 1) this.readyRound.sort(this.sortedTargets.targetComparator());
-        this.readyRoundIndex = 0;
-        this.readyRoundKeys.clear();
-        for (BlockPos pos : this.readyRound) this.readyRoundKeys.add(pos.asLong());
-        this.wokenOrderedRetries.clear();
-        this.captureWarmRound();
-        this.sortedTargets.acknowledgeBarriers();
-        this.readyRoundGeneration++;
-    }
-
-    private boolean hasReadyRoundTarget(long now) {
-        if (this.warmRound != null && !this.warmRound.isValid()) this.captureWarmRound();
-        // With no competing retry, readiness needs only membership. Rank at delivery,
-        // after any change to movement or the player's hand since the previous peek.
-        if (this.unclaimedWarmRound()) return this.warmRoundIterator != null && this.warmRoundIterator.hasNext();
-        return this.hasReadyRetry(now) || this.warmHead() != null;
-    }
-
-    private boolean unclaimedWarmRound() {
-        return this.retryTargets.isEmpty() && this.readyRoundKeys.isEmpty();
-    }
-
-    private void captureWarmRound() {
-        this.warmRound = this.sortedTargets.bufferedPositions();
-        this.warmRoundIterator = (BufferedPositionIterator) this.warmRound.iterator();
-        this.warmArrivalRevision = this.sortedTargets.arrivalRevision();
-    }
-
-    private boolean isFreshWarmTarget(BlockPos pos) {
-        // A previous attempt in this round must not claim a newly admitted adjustment.
-        return !this.retryTargets.contains(pos);
-    }
-
-    private BlockPos warmHead() {
-        // Availability at the end of a tick must not commit a different material before a withdrawal arrives.
-        while (this.warmRoundIterator != null && this.warmRoundIterator.hasNext()) {
-            BlockPos pos = this.warmRoundIterator.peek(ignored -> true);
-            if (this.sortedTargets.hasNewHeldMaterial(pos, this.warmArrivalRevision)) {
-                this.captureWarmRound();
-                continue;
-            }
-            if (pos == null || this.isFreshWarmTarget(pos)) return pos;
-            this.sortedTargets.skipClaimed(this.warmRoundIterator);
-        }
-        return null;
-    }
-
-    private boolean hasReadyRetry(long now) {
-        while (this.readyRoundIndex < this.readyRound.size()) {
-            BlockPos pos = this.readyRound.get(this.readyRoundIndex);
-            if (this.retryTargets.contains(pos)
-                    && this.retryAfter.getOrDefault(pos, Long.MIN_VALUE) <= now) return true;
-            this.readyRoundIndex++;
-        }
-        return false;
-    }
-
-    private void clearReadyRound() {
-        this.readyRound = List.of();
-        this.readyRoundIndex = 0;
-        this.readyRoundKeys.clear();
-        this.warmRound = null;
-        this.warmRoundIterator = null;
-        this.visitedWarmTarget = null;
-        this.wokenOrderedRetries.clear();
-        this.refreshRetryOrder = false;
-        this.readyRoundGeneration++;
+        return this.dispatch.readyOrdinaryTargets(now, continuation, preparedHandConflicted, consumeContinuationPriority);
     }
 
     public void deferUntil(BlockPos pos, long retryTick) {
@@ -361,7 +155,7 @@ public final class PrintTargetScheduler {
         BlockPos retained = pos.immutable();
         this.forgetPreparation(retained);
         if (!this.retainRetry(retained)) return false;
-        this.wokenOrderedRetries.remove(retained);
+        this.dispatch.clearWakeup(retained);
         this.materialWaiting.remove(retained);
         this.retryAfter.put(retained, retryTick);
         return true;
@@ -375,17 +169,12 @@ public final class PrintTargetScheduler {
         this.retryTargets.add(retained);
         if (material == null) {
             this.orderedRetries.add(retained);
-            // This round already visited the device in order. Only an unseen barrier can invalidate its tail.
-            if (!this.readyRoundKeys.contains(retained.asLong())) {
-                if (retained.equals(this.visitedWarmTarget)) this.refreshRetryOrder = true;
-                else this.sortedTargets.noteBarrier(retained);
-            }
-        }
-        else this.ordinaryRetries.add(retained);
+            this.dispatch.noteOrderedRetry(retained);
+        } else this.ordinaryRetries.add(retained);
         return true;
     }
 
-    private void promoteReadyMaterials(long now) {
+    void promoteReadyMaterials(long now) {
         var entries = this.ordinaryRetries.iterator();
         while (entries.hasNext()) {
             BlockPos pos = entries.next();
@@ -394,7 +183,7 @@ public final class PrintTargetScheduler {
             if (this.sortedTargets.offerReadyMaterial(pos)) {
                 entries.remove();
                 this.retryTargets.remove(pos);
-                this.readyRoundKeys.remove(pos.asLong());
+                this.dispatch.removeReadyTarget(pos);
             }
         }
     }
@@ -478,7 +267,7 @@ public final class PrintTargetScheduler {
         return this.ordinaryRetries.contains(this.withdrawalTarget) ? this.withdrawalItems[0] : null;
     }
 
-    private void forgetPreparation(BlockPos pos) {
+    void forgetPreparation(BlockPos pos) {
         if (pos.equals(this.preparedTarget)) this.preparedTarget = null;
         if (pos.equals(this.handSwitchTarget)) this.handSwitchTarget = null;
         if (!pos.equals(this.withdrawalTarget)) return;
@@ -501,8 +290,8 @@ public final class PrintTargetScheduler {
         this.materialWaiting.entrySet().removeIf(entry -> {
             if (!ready.test(entry.getValue())) return false;
             this.retryAfter.remove(entry.getKey());
-            if (!this.wakeOrderedRetry(entry.getKey()) && entry.getValue() == EMPTY_HAND) {
-                this.refreshRetryOrder = true;
+            if (!this.dispatch.wakeOrderedRetry(entry.getKey()) && entry.getValue() == EMPTY_HAND) {
+                this.dispatch.requestRetryOrderRefresh();
             }
             return true;
         });
@@ -518,7 +307,7 @@ public final class PrintTargetScheduler {
         Long deadline = this.retryAfter.get(pos);
         if (deadline != null && !this.materialWaiting.containsKey(pos)) {
             this.retryAfter.remove(pos);
-            this.wakeOrderedRetry(pos);
+            this.dispatch.wakeOrderedRetry(pos);
         }
     }
 
@@ -588,6 +377,6 @@ public final class PrintTargetScheduler {
         this.retryAfter.remove(pos);
         this.materialWaiting.remove(pos);
         this.retainRetry(pos);
-        this.refreshRetryOrder = true;
+        this.dispatch.requestRetryOrderRefresh();
     }
 }

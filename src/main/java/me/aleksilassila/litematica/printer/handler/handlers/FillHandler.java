@@ -1,7 +1,5 @@
 package me.aleksilassila.litematica.printer.handler.handlers;
 
-import me.aleksilassila.litematica.printer.integration.inventory.MaterialRequest;
-import me.aleksilassila.litematica.printer.interfaces.Implementation;
 import lombok.Getter;
 import me.aleksilassila.litematica.printer.config.Configs;
 import me.aleksilassila.litematica.printer.config.ConfiguredPlacementSettings;
@@ -19,19 +17,13 @@ import me.aleksilassila.litematica.printer.core.runtime.RuntimeEvent;
 import me.aleksilassila.litematica.printer.handler.scan.ScanIntent;
 import me.aleksilassila.litematica.printer.handler.scan.StableCandidateMerge;
 import me.aleksilassila.litematica.printer.handler.scan.BoundedTargetSet;
-import me.aleksilassila.litematica.printer.printer.PlayerLook;
-import me.aleksilassila.litematica.printer.printer.PrinterUtils;
 import me.aleksilassila.litematica.printer.printer.action.ActionPort;
-import me.aleksilassila.litematica.printer.printer.MissingMaterialTracker;
 import me.aleksilassila.litematica.printer.printer.PrinterBox;
 import me.aleksilassila.litematica.printer.utils.ConfigUtils;
-import me.aleksilassila.litematica.printer.utils.InventoryUtils;
 import me.aleksilassila.litematica.printer.utils.RegistryFilterResolver;
-import me.aleksilassila.litematica.printer.utils.minecraft.BlockUtils;
 import me.aleksilassila.litematica.printer.utils.minecraft.MessageUtils;
 import me.aleksilassila.litematica.printer.runtime.PrinterRuntime;
 import net.minecraft.core.BlockPos;
-import net.minecraft.core.Direction;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
@@ -335,29 +327,17 @@ public class FillHandler extends FeatureModuleBase {
             setIterationConsumedEffectiveExecution(false);
             return;
         }
-        Item[] materials = this.fillModeItemList;
-        boolean materialReady = handheld || InventoryUtils.switchToItems(player, materials, MaterialRequest.Source.FILL);
-        if (materialReady && !handheld && materials.length > 1 && this.unsupportedFallingMaterial(blockPos) != null) {
-            // An allowed stack already in the inventory can fill this cell while sand needs a floor.
-            for (Item candidate : materials) {
-                if (candidate instanceof BlockItem block && !(block.getBlock() instanceof FallingBlock)
-                        && InventoryUtils.playerHasItemInInventory(player, candidate)) {
-                    materials = new Item[]{candidate};
-                    materialReady = InventoryUtils.switchToItems(player, materials, MaterialRequest.Source.FILL);
-                    break;
-                }
-            }
-        }
-        if (!materialReady) {
+        var materials = FillMaterials.select(player, level, blockPos, handheld, this.fillModeItemList);
+        if (!materials.ready()) {
             boolean retrievalPending =
                     this.actionBroker.isResourceHeld(ResourceLease.INVENTORY);
             if (retrievalPending) {
                 this.hudStats.recordDeferred(HudStatsManager.Mode.FILL, HudStatus.WAITING_RETRIEVAL);
-                this.missingMaterials.resolve(materials, null);
+                this.missingMaterials.resolve(materials.items(), null);
             } else {
                 this.hudStats.recordDeferred(HudStatsManager.Mode.FILL, HudStatus.MISSING_FILL_MATERIAL);
                 this.missingMaterials.recordMissing(
-                        materials,
+                        materials.items(),
                         null,
                         null,
                         level.getGameTime()
@@ -374,7 +354,7 @@ public class FillHandler extends FeatureModuleBase {
             this.missingMaterials.resolve(this.fillModeItemList, null);
         }
         // Evaluate the material selected for this placement, after any inventory wait has ended.
-        FallingBlock block = this.unsupportedFallingMaterial(blockPos);
+        FallingBlock block = FillMaterials.unsupportedFallingMaterial(player, level, blockPos);
         if (block != null) {
             this.hudStats.recordDeferred(HudStatsManager.Mode.FILL, HudStatus.FALLING_NO_SUPPORT);
             MessageUtils.setOverlayMessage(I18n.FALLING_BLOCK_NO_SUPPORT.getName(block.getName().getString()));
@@ -382,48 +362,27 @@ public class FillHandler extends FeatureModuleBase {
             setIterationConsumedEffectiveExecution(false);
             return;
         }
-        Direction side = this.getFillPlacementSide(blockPos);
-        if (side == null) {
+        var placement = FillPlacement.resolve(this.level, this.player, this.placementSettings,
+                blockPos, currentState, this.getPlayerPlacementDirection());
+        if (placement == null || placement.rejectedItem() != null) {
             this.hudStats.recordDeferred(HudStatsManager.Mode.FILL, HudStatus.NO_VALID_FACE);
-            setIterationConsumedEffectiveExecution(false);
-            this.retryTargets.add(blockPos.immutable());
+            this.setIterationConsumedEffectiveExecution(false);
+            if (placement == null) {
+                this.retryTargets.add(blockPos.immutable());
+            } else {
+                this.rejectedPlacementItem = placement.rejectedItem();
+                this.retryTargets.remove(blockPos);
+            }
             return;
         }
-        boolean placeInAir = this.placementSettings.placeInAir();
-        BlockPos clickTarget = placeInAir ? blockPos : blockPos.relative(side);
-        Direction clickSide = side.getOpposite();
-        ItemStack material = player.getMainHandItem();
-        BlockState clickedState = placeInAir ? currentState : this.level.getBlockState(clickTarget);
-        boolean useShift = Implementation.isInteractive(clickedState.getBlock());
-        PlayerLook look = new PlayerLook(clickSide);
-        if (material.getItem() instanceof BlockItem blockItem
-                && !(placeInAir && currentState.isAir() && blockItem.getClass() == BlockItem.class)
-                && PrinterUtils.placementInTargetCell(this.level, this.player, blockPos, clickTarget, clickSide,
-                        material, blockItem, look, useShift) == null) {
-            // An automatic click can use another support face, or another face of a stackable target.
-            Direction alternate = ConfigUtils.getFillModeFacing() == null
-                    && (!placeInAir || currentState.is(blockItem.getBlock()))
-                    ? this.getAlternateFillSide(blockPos, side, material, blockItem, placeInAir) : null;
-            if (alternate == null) {
-                this.hudStats.recordDeferred(HudStatsManager.Mode.FILL, HudStatus.NO_VALID_FACE);
-                this.rejectedPlacementItem = blockItem;
-                this.retryTargets.remove(blockPos);
-                this.setIterationConsumedEffectiveExecution(false);
-                return;
-            }
-            clickTarget = placeInAir ? blockPos : blockPos.relative(alternate);
-            clickSide = alternate.getOpposite();
-            look = new PlayerLook(clickSide);
-            useShift = Implementation.isInteractive(this.level.getBlockState(clickTarget).getBlock());
-        }
         Item[] expectedItems = handheld
-                ? new Item[]{material.getItem()}
-                : materials;
+                ? new Item[]{placement.item()}
+                : materials.items();
         if (!this.actionBroker.queueClick(
-                clickTarget,
-                clickSide,
+                placement.target(),
+                placement.face(),
                 Vec3.ZERO,
-                useShift,
+                placement.shift(),
                 1,
                 expectedItems,
                     ActionPort.ActionSource.FILL
@@ -434,7 +393,7 @@ public class FillHandler extends FeatureModuleBase {
             skipIteration.set(true);
             return;
         }
-        this.actionBroker.setLook(look);
+        this.actionBroker.setLook(placement.look());
         this.actionBroker.setWaitForHorizontalLook(false);
         ActionPort.SendResult sendResult = this.actionBroker.sendQueue(player);
         if (sendResult.isWaiting()) {
@@ -460,40 +419,6 @@ public class FillHandler extends FeatureModuleBase {
         this.setBlockPosCooldown(blockPos, ConfigUtils.getPlaceCooldown());
     }
 
-    private FallingBlock unsupportedFallingMaterial(BlockPos target) {
-        return Configs.Placement.FALLING_CHECK.getBooleanValue()
-                && this.player.getMainHandItem().getItem() instanceof BlockItem item
-                && item.getBlock() instanceof FallingBlock block && FallingBlock.isFree(this.level.getBlockState(target.below()))
-                ? block : null;
-    }
-
-    private Direction getAlternateFillSide(BlockPos target, Direction rejected, ItemStack material,
-                                           BlockItem blockItem, boolean placeInAir) {
-        return FillPlanner.placementSide(false, null, null, side -> {
-            if (side == rejected || (!placeInAir && !this.isValidFillPlacementSide(target, side))) return false;
-            BlockPos clicked = placeInAir ? target : target.relative(side);
-            Direction face = side.getOpposite();
-            boolean useShift = Implementation.isInteractive(this.level.getBlockState(clicked).getBlock());
-            return PrinterUtils.placementInTargetCell(this.level, this.player, target, clicked, face, material, blockItem,
-                    new PlayerLook(face), useShift) != null;
-        });
-    }
-
-    private Direction getFillPlacementSide(BlockPos blockPos) {
-        if (this.level == null || this.player == null || blockPos == null) {
-            return null;
-        }
-        return FillPlanner.placementSide(this.placementSettings.placeInAir(),
-                ConfigUtils.getFillModeFacing(), getPlayerPlacementDirection(),
-                side -> this.isValidFillPlacementSide(blockPos, side));
-    }
-
-    private boolean isValidFillPlacementSide(BlockPos blockPos, Direction side) {
-        BlockPos neighborPos = blockPos.relative(side);
-        BlockState neighborState = this.level.getBlockState(neighborPos);
-        return PrinterUtils.canBeClicked(this.level, neighborPos) && !BlockUtils.isReplaceable(neighborState);
-    }
-
     private boolean isFillTarget(BlockPos blockPos) {
         return this.level != null && this.isFillTarget(this.level.getBlockState(blockPos));
     }
@@ -501,5 +426,4 @@ public class FillHandler extends FeatureModuleBase {
     private boolean isFillTarget(BlockState currentState) {
         return FillPlanner.isTarget(currentState, this.replaceableFilters);
     }
-
 }

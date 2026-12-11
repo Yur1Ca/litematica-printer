@@ -8,42 +8,23 @@ import me.aleksilassila.litematica.printer.printer.SchematicBlockContext;
 import me.aleksilassila.litematica.printer.printer.action.Action;
 import me.aleksilassila.litematica.printer.utils.InteractionUtils;
 import me.aleksilassila.litematica.printer.utils.minecraft.BlockStateUtils;
-import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
-import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
-//#if MC >= 260300
-//$$ import net.minecraft.tags.BlockTags;
-//#endif
 import net.minecraft.world.attribute.EnvironmentAttributes;
-import net.minecraft.world.InteractionHand;
-import net.minecraft.world.item.Item;
 import net.minecraft.world.item.Items;
-import net.minecraft.world.item.context.BlockPlaceContext;
 import net.minecraft.world.level.block.Blocks;
-import net.minecraft.world.level.block.IceBlock;
-import net.minecraft.world.level.block.SlabBlock;
-import net.minecraft.world.level.block.StairBlock;
 import net.minecraft.world.level.block.state.BlockState;
-import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.level.material.Fluids;
-import net.minecraft.world.phys.shapes.Shapes;
-import net.minecraft.world.level.block.state.properties.SlabType;
-import net.minecraft.world.phys.BlockHitResult;
-import net.minecraft.world.phys.Vec3;
-import net.minecraft.world.phys.shapes.CollisionContext;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.function.BooleanSupplier;
 import java.util.function.LongSupplier;
 
+import static me.aleksilassila.litematica.printer.handler.handlers.print.WaterPlacementRules.*;
+
 /** Owns one water/ice workflow independently from the full selection scan. */
 public final class WaterPrintTask implements PrintTask {
-    private static final int STALL_PADDING_TICKS = 8;
-    private static final int MIN_STALL_TICKS = 12;
-    private static final int MAX_STALL_TICKS = 40;
-
     private final BlockPos pos;
     private final LongSupplier tickClock;
     private WaterTaskStage stage = WaterTaskStage.RESERVED;
@@ -215,7 +196,7 @@ public final class WaterPrintTask implements PrintTask {
         }
         this.warehouseIcePending = null;
         long now = this.tickClock.getAsLong();
-        WaterStageResolver.Observation observation = observe(level, requiredState, currentState);
+        WaterStageResolver.Observation observation = observe(this.stage, this.pos, level, requiredState, currentState);
         if ((observation == WaterStageResolver.Observation.WITHOUT_WATER_SUPPORT
                 || this.stage == WaterTaskStage.WAIT_NATURAL_SOURCE
                 && observation == WaterStageResolver.Observation.REPLACEABLE_WITH_SUPPORT)
@@ -238,66 +219,22 @@ public final class WaterPrintTask implements PrintTask {
         ));
     }
 
-    private WaterStageResolver.Observation observe(
-            ClientLevel level,
-            BlockState requiredState,
-            BlockState currentState
-    ) {
-        if (isWorkflowComplete(requiredState, currentState)) {
-            return WaterStageResolver.Observation.COMPLETE;
-        }
-        if (BlockStateUtils.isCorrectWaterLevel(requiredState, currentState)) {
-            return WaterStageResolver.Observation.WATER_READY;
-        }
-        if ((this.stage == WaterTaskStage.WAIT_FINAL_CONFIRM || this.stage == WaterTaskStage.WAIT_FINAL_CHANGE)
-                && isDryWaterloggedBlock(requiredState, currentState)) {
-            return WaterStageResolver.Observation.DRY_FINAL_BLOCK;
-        }
-        if (!canIceBecomeWaterSource(level, this.pos)) {
-            return WaterStageResolver.Observation.WITHOUT_WATER_SUPPORT;
-        }
-        if (currentState.getBlock() instanceof IceBlock) {
-            return WaterStageResolver.Observation.ICE;
-        }
-        if (BlockStateUtils.isReplaceable(currentState)) {
-            return WaterStageResolver.Observation.REPLACEABLE_WITH_SUPPORT;
-        }
-        return WaterStageResolver.Observation.BLOCKED;
-    }
-
     private void retrySoon() {
         this.retryAtTick = this.tickClock.getAsLong() + 1L;
         this.transition(WaterTaskStage.RETRY_WAIT);
     }
 
     /** Give a naturally forming source one fluid update before spending ice. Server rules may disable it. */
-    @SuppressWarnings("deprecation")
     private boolean awaitNaturalSource(ClientLevel level, BlockState current, BlockState required) {
         long now = this.tickClock.getAsLong();
         if ((this.naturalSourceDeadline != Long.MIN_VALUE && now >= this.naturalSourceDeadline)
                 || (!current.isAir() && !current.is(Blocks.WATER))
                 || (required.is(Blocks.WATER) && !required.getFluidState().isSource())) return false;
-        BlockState below = level.getBlockState(this.pos.below());
-        if (!below.isSolid() && !isWaterSource(below)) return false;
-        int sources = 0;
-        for (Direction side : Direction.Plane.HORIZONTAL) {
-            BlockPos neighbour = this.pos.relative(side);
-            BlockState state = level.getBlockState(neighbour);
-            if (!isWaterSource(state) || Shapes.mergedFaceOccludes(current.getCollisionShape(level, this.pos),
-                    state.getCollisionShape(level, neighbour), side)) continue;
-            if (++sources == 2) {
-                if (this.naturalSourceDeadline == Long.MIN_VALUE) {
-                    this.naturalSourceDeadline = now + Fluids.WATER.getTickDelay(level) + 1;
-                }
-                return true;
-            }
+        if (!canFormNaturalSource(level, this.pos, current)) return false;
+        if (this.naturalSourceDeadline == Long.MIN_VALUE) {
+            this.naturalSourceDeadline = now + Fluids.WATER.getTickDelay(level) + 1;
         }
-        return false;
-    }
-
-    private static boolean isWaterSource(BlockState state) {
-        var fluid = state.getFluidState();
-        return fluid.isSource() && fluid.getType().isSame(Fluids.WATER);
+        return true;
     }
 
     private void transition(WaterTaskStage next) {
@@ -321,127 +258,7 @@ public final class WaterPrintTask implements PrintTask {
             // Placing ice takes the same time in air and in flow; neither cell is being mined.
             return elapsed > MIN_STALL_TICKS;
         }
-        return elapsed > getStallLimit(level, currentState);
-    }
-
-    private int getStallLimit(ClientLevel level, BlockState currentState) {
-        LocalPlayer player = Minecraft.getInstance().player;
-        if (player == null) {
-            return MIN_STALL_TICKS;
-        }
-        float progressPerTick = currentState.getDestroyProgress(player, level, this.pos);
-        if (progressPerTick <= 0.0F) {
-            return MIN_STALL_TICKS;
-        }
-        int estimatedTicks = (int) Math.ceil(1.0F / progressPerTick);
-        return Math.max(MIN_STALL_TICKS, Math.min(MAX_STALL_TICKS, estimatedTicks + STALL_PADDING_TICKS));
-    }
-
-    private static boolean isCandidate(SchematicBlockContext context) {
-        if (!BlockStateUtils.isWaterBlock(context.requiredState)
-                || context.client.gameMode == null
-                || context.client.gameMode.getPlayerMode().isCreative()
-                || shouldSkipWaterloggedTarget(context.requiredState)
-                || !Configs.Print.PRINT_ICE_FOR_WATER.getBooleanValue()
-                || isWorkflowComplete(context.requiredState, context.currentState)) {
-            return false;
-        }
-        if (context.currentState.getBlock() instanceof IceBlock) {
-            return true;
-        }
-        if (isWaterloggedTarget(context.requiredState)
-                && BlockStateUtils.isCorrectWaterLevel(context.requiredState, context.currentState)) {
-            return true;
-        }
-        if (isDryWaterloggedBlock(context.requiredState, context.currentState)) {
-            return true;
-        }
-        if (isWaterloggedTarget(context.requiredState) && !BlockStateUtils.isReplaceable(context.currentState)) {
-            return true;
-        }
-        return isWaterloggedTarget(context.requiredState)
-                || BlockStateUtils.isReplaceable(context.currentState);
-    }
-
-    private static boolean canIceBecomeWaterSource(ClientLevel level, BlockPos pos) {
-        return !level.environmentAttributes().getValue(EnvironmentAttributes.WATER_EVAPORATES, pos)
-                && supportsIceWater(level.getBlockState(pos.below()));
-    }
-
-    @SuppressWarnings("deprecation")
-    private static boolean supportsIceWater(BlockState belowState) {
-        // Match IceBlock.playerDestroy: collision and contained fluid do not imply water support.
-        //#if MC >= 260300
-        //$$ return belowState.is(BlockTags.ICE_MELTS_WHEN_DESTROYED_ABOVE) || belowState.liquid();
-        //#else
-        return belowState.blocksMotion() || belowState.liquid();
-        //#endif
-    }
-
-    private static boolean shouldSkipWaterloggedTarget(BlockState requiredState) {
-        return Configs.Print.SKIP_WATERLOGGED_BLOCK.getBooleanValue() && isWaterloggedTarget(requiredState);
-    }
-
-    private static boolean isWaterloggedTarget(BlockState requiredState) {
-        return requiredState.hasProperty(BlockStateProperties.WATERLOGGED)
-                && requiredState.getValue(BlockStateProperties.WATERLOGGED);
-    }
-
-    private static boolean isCurrentWaterlogged(BlockState currentState) {
-        return currentState.hasProperty(BlockStateProperties.WATERLOGGED)
-                && currentState.getValue(BlockStateProperties.WATERLOGGED);
-    }
-
-    private static boolean isDryWaterloggedBlock(BlockState requiredState, BlockState currentState) {
-        return isWaterloggedTarget(requiredState)
-                && currentState.getBlock() == requiredState.getBlock()
-                && !isCurrentWaterlogged(currentState);
-    }
-
-    private static boolean isWorkflowComplete(BlockState requiredState, BlockState currentState) {
-        if (isWaterloggedTarget(requiredState)) {
-            return currentState.getBlock() == requiredState.getBlock() && isCurrentWaterlogged(currentState);
-        }
-        return BlockStateUtils.isCorrectWaterLevel(requiredState, currentState);
-    }
-
-    static @Nullable BooleanSupplier collisionCheck(@Nullable PrintTaskAction handle, SchematicBlockContext context,
-            Action action, Direction side, Item[] items, @Nullable Vec3 protocolHit, boolean warehouse) {
-        if (handle instanceof IcePlacement) {
-            return () -> unobstructed(context, Blocks.ICE.defaultBlockState());
-        }
-        BlockState goal = context.requiredState;
-        if (!(handle instanceof FinalPlacement) || action.getClass() != Action.class
-                || items.length != 1 || items[0] != goal.getBlock().asItem()) return null;
-        // Only these vanilla placement shapes are determined by the click, look and immediate neighbours.
-        var block = goal.getBlock();
-        if (block.getClass() != StairBlock.class && block.getClass() != SlabBlock.class) return null;
-        if (goal.hasProperty(SlabBlock.TYPE) && goal.getValue(SlabBlock.TYPE) == SlabType.DOUBLE) return null;
-        if (warehouse && protocolHit != null) return () -> unobstructed(context, goal);
-        return () -> {
-            var player = context.client.player;
-            if (player == null) return false;
-            // A stair or slab lies within its cell. Resolve its exact shape only if an entity occupies the cell.
-            if (unobstructed(context, Blocks.ICE.defaultBlockState())) return true;
-            // Both vanilla blocks only read the face and fractional hit Y. Rotation changes horizontal offsets only.
-            Vec3 hit = protocolHit != null ? protocolHit : Vec3.atCenterOf(context.blockPos)
-                    .add(0, action.getSides().get(side).y * 0.5, 0);
-            var placement = new BlockPlaceContext(player, InteractionHand.MAIN_HAND, items[0].getDefaultInstance(),
-                    new BlockHitResult(hit, side.getOpposite(), context.blockPos, false)) {
-                @Override public Direction getHorizontalDirection() {
-                    return action.getPlayerLook() == null ? super.getHorizontalDirection()
-                            : Direction.fromYRot(action.getPlayerLook().yaw);
-                }
-            };
-            if (!context.blockPos.equals(placement.getClickedPos())) return true;
-            BlockState actual = block.getStateForPlacement(placement);
-            // An ordinary server may or may not decode the precision hit. Leave ambiguous states to it.
-            return actual == null || protocolHit != null && actual != goal || unobstructed(context, actual);
-        };
-    }
-
-    private static boolean unobstructed(SchematicBlockContext context, BlockState state) {
-        return context.level.isUnobstructed(state, context.blockPos, CollisionContext.placementContext(context.client.player));
+        return elapsed > getStallLimit(level, currentState, this.pos);
     }
 
     private class WaterTaskAction implements PrintTaskAction {
@@ -576,7 +393,7 @@ public final class WaterPrintTask implements PrintTask {
                     && (stage == WaterTaskStage.PLACE_ICE || stage == WaterTaskStage.WAIT_ICE_CONFIRM)
                     && !shouldSkipWaterloggedTarget(context.requiredState)
                     && context.schematic.getBlockState(pos).equals(context.requiredState)
-                    && observe(context.level, context.requiredState, context.level.getBlockState(pos))
+                    && observe(stage, pos, context.level, context.requiredState, context.level.getBlockState(pos))
                             == WaterStageResolver.Observation.REPLACEABLE_WITH_SUPPORT
                     && !awaitNaturalSource(context.level, context.level.getBlockState(pos), context.requiredState);
         }

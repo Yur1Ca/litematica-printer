@@ -4,8 +4,6 @@ import me.aleksilassila.litematica.printer.printer.PlayerLook;
 import me.aleksilassila.litematica.printer.runtime.RuntimeAccess;
 import me.aleksilassila.litematica.printer.utils.InteractionUtils;
 import me.aleksilassila.litematica.printer.utils.InventoryUtils;
-import me.aleksilassila.litematica.printer.utils.minecraft.BlockUtils;
-import me.aleksilassila.litematica.printer.utils.minecraft.DirectionUtils;
 import me.aleksilassila.litematica.printer.utils.minecraft.NetworkUtils;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
@@ -30,7 +28,7 @@ import java.util.function.Predicate;
 
 public final class BedrockPlacer {
     private final Minecraft client;
-    private final Map<BlockPos, PendingHorizontalPlacement> pendingHorizontalPistonPlacements = new HashMap<>();
+    private final BedrockPistonLook pistonLook = new BedrockPistonLook();
     private final Map<BlockPos, InitialRequest> initialRequests = new HashMap<>();
     private InitialContext initialContext;
     private InitialRequest pendingTorchRequest;
@@ -58,8 +56,7 @@ public final class BedrockPlacer {
     private void constructionSent() { if (this.constructionSent != null) this.constructionSent.run(); }
 
     public void clearHorizontalLookState() {
-        pendingHorizontalPistonPlacements.clear();
-        NetworkUtils.clearScopedLookOverride();
+        pistonLook.clear();
     }
 
     boolean isInventorySettling() {
@@ -204,13 +201,11 @@ public final class BedrockPlacer {
     }
 
     private void clearPendingPistonLook(BlockPos pistonPos) {
-        if (this.pendingHorizontalPistonPlacements.remove(pistonPos) != null) {
-            NetworkUtils.clearScopedLookOverride();
-        }
+        pistonLook.cancel(pistonPos);
     }
 
     public boolean hasPendingHorizontalLook(BlockPos pistonPos) {
-        return pistonPos != null && pendingHorizontalPistonPlacements.containsKey(pistonPos.immutable());
+        return pistonLook.pending(pistonPos);
     }
 
     public boolean placeSimple(BlockPos supportPos, Direction clickedFace, Item item) {
@@ -272,7 +267,7 @@ public final class BedrockPlacer {
         }
 
         PlayerLook look = new PlayerLook(facing.getOpposite());
-        return !ensureHorizontalLookSettled(player, pistonPos, facing, look, false);
+        return !pistonLook.await(player, pistonPos, facing, look, false);
     }
 
     record PreparedPistonPlacement(BlockHitResult hit, PlayerLook look) { }
@@ -314,7 +309,7 @@ public final class BedrockPlacer {
         offhand = InventoryUtils.getOffhandStack(player);
         if (this.availablePistons() < requiredPistons) return null;
         PlayerLook look = new PlayerLook(facing.getOpposite());
-        if (ensureHorizontalLookSettled(player, pistonPos, facing, look, false)) return null;
+        if (pistonLook.await(player, pistonPos, facing, look, false)) return null;
         var replacement = Blocks.PISTON.defaultBlockState().setValue(PistonBaseBlock.FACING, facing);
         if (!BedrockEnvironment.canInteract(pistonPos)
                 || !this.client.level.isUnobstructed(replacement, pistonPos, CollisionContext.empty())) return null;
@@ -347,7 +342,7 @@ public final class BedrockPlacer {
         // Pistons face opposite to the direction the player is looking when placed.
         // We want the resulting piston facing to match `facing`, so look at the opposite side.
         PlayerLook look = new PlayerLook(facing.getOpposite());
-        if (ensureHorizontalLookSettled(player, pistonPos, facing, look, true)) {
+        if (pistonLook.await(player, pistonPos, facing, look, true)) {
             return false;
         }
         applyPlacementLook(player, look);
@@ -397,47 +392,7 @@ public final class BedrockPlacer {
         return result != InteractionResult.FAIL;
     }
 
-    private boolean ensureHorizontalLookSettled(LocalPlayer player, BlockPos pistonPos, Direction facing, PlayerLook look, boolean consumeReadyPlacement) {
-        Direction lookDirection = DirectionUtils.orderedByNearest(look.getYaw(), look.getPitch())[0];
-        BlockPos pendingKey = pistonPos.immutable();
-        if (!lookDirection.getAxis().isHorizontal()) {
-            pendingHorizontalPistonPlacements.remove(pendingKey);
-            NetworkUtils.clearScopedLookOverride();
-            return false;
-        }
-
-        PendingHorizontalPlacement pendingPlacement = pendingHorizontalPistonPlacements.get(pendingKey);
-        if (pendingPlacement != null && facing == pendingPlacement.facing()) {
-            NetworkUtils.setScopedLookOverride(look);
-            if (!isHorizontalLookReady(pendingPlacement)) {
-                return true;
-            }
-            if (consumeReadyPlacement) {
-                pendingHorizontalPistonPlacements.remove(pendingKey);
-            }
-            return false;
-        }
-
-        long sentTick = RuntimeAccess.get().currentTick();
-        pendingHorizontalPistonPlacements.put(pendingKey, new PendingHorizontalPlacement(facing, sentTick));
-        NetworkUtils.setScopedLookOverride(look);
-        NetworkUtils.sendLookPacketIgnoringQueuedLook(player, look);
-        return true;
-    }
-
-    private boolean isHorizontalLookReady(PendingHorizontalPlacement pendingPlacement) {
-        long now = RuntimeAccess.get().currentTick();
-        // Movement and interaction packets share the ordered game connection.  Sending the
-        // placement on the following client tick is sufficient and keeps the original safety
-        // boundary without treating an unrelated inbound packet as an acknowledgement.
-        return now > pendingPlacement.sentTick();
-    }
-
     private void applyPlacementLook(LocalPlayer player, PlayerLook look) {
         NetworkUtils.sendLookPacketIgnoringQueuedLook(player, look);
     }
-
-    private record PendingHorizontalPlacement(Direction facing, long sentTick) {
-    }
-
 }

@@ -11,7 +11,6 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.game.ServerboundPlayerActionPacket;
-import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 
@@ -26,12 +25,12 @@ public final class BedrockBreaker {
     private static final int FAILED_RETRY_COOLDOWN_TICKS = BedrockNetworkSync.DEFAULT_CONFIRMATION_TIMEOUT_TICKS;
     private final Minecraft client;
     private final BedrockPlacer placer;
-    private final Map<BlockPos, CleanupAttempt> pending = new HashMap<>();
+    private final Map<BlockPos, BedrockCleanupAttempt> pending = new HashMap<>();
     private Object connection;
     private Object player;
     private ClientLevel level;
     private Object epoch;
-    private CleanupAttempt active;
+    private BedrockCleanupAttempt active;
     private boolean resetPending;
     private long cleanupYieldTick = Long.MIN_VALUE;
 
@@ -91,7 +90,7 @@ public final class BedrockBreaker {
         return sent + (!prepared.isEmpty() && this.sendCleanup(prepared) ? prepared.size() : 0);
     }
 
-    private static boolean cleanupConflicts(BlockPos pos, BlockState state, CleanupAttempt other) {
+    private static boolean cleanupConflicts(BlockPos pos, BlockState state, BedrockCleanupAttempt other) {
         return pos.distManhattan(other.pos) <= 1
                 || BedrockEnvironment.isRedstoneTorch(state) && BedrockEnvironment.getTorchInfluencePositions(other.pos).contains(pos)
                 || BedrockEnvironment.isRedstoneTorch(other.state) && BedrockEnvironment.getTorchInfluencePositions(pos).contains(other.pos);
@@ -122,7 +121,7 @@ public final class BedrockBreaker {
         boolean open = progress < 0.7F || fallback;
         if (!open && progress < 1.0F
                 && !appendAction(packets, ServerboundPlayerActionPacket.Action.STOP_DESTROY_BLOCK, pos, direction)) return null;
-        var attempt = new CleanupAttempt(pos.immutable(), direction, state, this.level.getGameTime(), open, fallback,
+        var attempt = new BedrockCleanupAttempt(pos.immutable(), direction, state, this.level.getGameTime(), open, fallback,
                 this.client.player.getMainHandItem(), InventoryUtils.getSelectedSlot(this.client.player.getInventory()));
         boolean usesTool = hardness > 0.0F
                 || me.aleksilassila.litematica.printer.config.Configs.Break.BREAK_TOOL_RESERVE.getIntegerValue() > 0
@@ -137,7 +136,7 @@ public final class BedrockBreaker {
         for (var entry : prepared) {
             if (entry.usesTool()) {
                 if (entry.toolSlot() != InventoryUtils.getSelectedSlot(this.client.player.getInventory())
-                        || !sameTool(entry.attempt().tool, normalizedTool(this.client.player.getMainHandItem()))
+                        || !BedrockCleanupAttempt.sameTool(entry.attempt().tool, BedrockCleanupAttempt.normalizedTool(this.client.player.getMainHandItem()))
                         || this.placer.isToolSettling() || !this.placer.canReserveToolUses(++hardUses)) return false;
             }
             packets.addAll(entry.packets());
@@ -152,7 +151,7 @@ public final class BedrockBreaker {
         return true;
     }
 
-    private record PreparedCleanup(CleanupAttempt attempt, List<Packet<?>> packets, int toolSlot, boolean usesTool) { }
+    private record PreparedCleanup(BedrockCleanupAttempt attempt, List<Packet<?>> packets, int toolSlot, boolean usesTool) { }
 
     boolean hasActiveMining() {
         return this.active != null && this.sameWorld()
@@ -169,7 +168,7 @@ public final class BedrockBreaker {
 
     /** Failed work yields capacity until its next real START, even after its retry deadline passes. */
     boolean isRetryPausedAt(BlockPos pos) {
-        CleanupAttempt attempt = pos == null || !this.sameContext() ? null : this.pending.get(pos);
+        BedrockCleanupAttempt attempt = pos == null || !this.sameContext() ? null : this.pending.get(pos);
         return attempt != null && attempt.retryPaused;
     }
 
@@ -340,48 +339,6 @@ public final class BedrockBreaker {
         return true;
     }
 
-    private static ItemStack normalizedTool(ItemStack stack) {
-        if (stack.isEmpty()) return ItemStack.EMPTY;
-        var copy = stack.copy();
-        copy.setCount(1);
-        copy.setDamageValue(0);
-        return copy;
-    }
-
-    private static boolean sameTool(ItemStack first, ItemStack second) {
-        return ItemStack.isSameItemSameComponents(first, second);
-    }
-
-    private static final class CleanupAttempt {
-        final BlockPos pos;
-        final Direction direction;
-        final BlockState state;
-        final long startTick;
-        final ItemStack tool;
-        final ItemStack startedTool;
-        final int toolSlot;
-        final boolean fallback;
-        long stopTick;
-        long retryAtTick;
-        boolean retryPaused;
-        boolean retryNeeded;
-        boolean abortRequested;
-        boolean discardAfterAbort;
-
-        CleanupAttempt(BlockPos pos, Direction direction, BlockState state, long tick,
-                       boolean open, boolean fallback, ItemStack tool, int toolSlot) {
-            this.pos = pos;
-            this.direction = direction;
-            this.state = state;
-            this.startTick = tick;
-            this.tool = normalizedTool(tool);
-            this.startedTool = tool.copy();
-            this.toolSlot = toolSlot;
-            this.fallback = fallback;
-            this.stopTick = open ? -1 : tick;
-        }
-    }
-
     public static boolean breakBlock(BlockPos pos, BedrockPlacer placer) {
         return breakBlock(pos, Direction.DOWN, placer);
     }
@@ -416,5 +373,4 @@ public final class BedrockBreaker {
         }
         return preparation == ToolPreparationResult.READY;
     }
-
 }

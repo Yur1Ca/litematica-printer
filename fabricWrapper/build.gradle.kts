@@ -28,10 +28,8 @@ base {
     archivesName.set(modArchivesBaseName)
 }
 
-// 获取所有子项目（排除当前项目）
 val fabricSubprojects = rootProject.subprojects.filter { it.name != "fabricWrapper" }
 
-// 确保先评估所有子项目
 fabricSubprojects.forEach {
     evaluationDependsOn(":${it.name}")
 }
@@ -80,11 +78,13 @@ fun nestedLibraries(jarFile: File): Map<String, ByteArray> = ZipFile(jarFile).us
         .associate { it.name to zip.getInputStream(it).use { stream -> stream.readBytes() } }
 }
 
+fun distributionJars(directory: File): List<File> = directory.listFiles { file ->
+    file.isFile && file.name.endsWith(".jar") &&
+            !file.name.endsWith("-dev.jar") && !file.name.endsWith("-sources.jar") && !file.name.endsWith("-shadow.jar")
+}.orEmpty().sortedBy { it.name }
+
 fun optimizeWrapperSubmoduleJars(jarsDir: File, sharedResources: Set<String>) {
-    val mods = jarsDir.listFiles { file ->
-        file.isFile && file.name.endsWith(".jar") &&
-                !file.name.endsWith("-dev.jar") && !file.name.endsWith("-sources.jar") && !file.name.endsWith("-shadow.jar")
-    }.orEmpty().sortedBy { it.name }
+    val mods = distributionJars(jarsDir)
     if (mods.isEmpty()) return
 
     val shared = nestedLibraries(mods.first()).toMutableMap()
@@ -100,7 +100,6 @@ fun optimizeWrapperSubmoduleJars(jarsDir: File, sharedResources: Set<String>) {
 }
 
 tasks {
-    // 收集子模块 JAR 文件任务
     register("collectSubModules") {
         description = "收集所有子模块的 JAR 文件"
         outputs.upToDateWhen { false }
@@ -108,7 +107,6 @@ tasks {
         val embeddedJarsDir = layout.buildDirectory.dir("tmp/submods/META-INF/jars")
         val standaloneJarsDir = layout.buildDirectory.dir("libs/jars")
 
-        // 构建并收集所有 Minecraft 子项目的独立 JAR。
         dependsOn(fabricSubprojects.map { it.tasks.named("buildAndCollect") })
 
         doFirst {
@@ -116,18 +114,12 @@ tasks {
             delete(standaloneJarsDir)
 
             // wrapper 内嵌 JAR 会做瘦身，独立版本 JAR 保持原始产物。
-            copy {
-                from(fabricSubprojects.map { sub ->
-                    sub.tasks.named("buildAndCollect").get().outputs.files
-                })
-                into(embeddedJarsDir)
-            }
-
-            copy {
-                from(fabricSubprojects.map { sub ->
-                    sub.tasks.named("buildAndCollect").get().outputs.files
-                })
-                into(standaloneJarsDir)
+            val jars = fabricSubprojects.map { it.tasks.named("buildAndCollect").get().outputs.files }
+            for (destination in listOf(embeddedJarsDir, standaloneJarsDir)) {
+                copy {
+                    from(jars)
+                    into(destination)
+                }
             }
 
             optimizeWrapperSubmoduleJars(
@@ -139,14 +131,12 @@ tasks {
         }
     }
 
-    // JAR 打包任务
     named<Jar>("jar") {
         outputs.upToDateWhen { false }
 
         from(layout.buildDirectory.dir("tmp/submods"))
     }
 
-    // 资源处理任务
     named<ProcessResources>("processResources") {
         outputs.upToDateWhen { false }
 
@@ -174,21 +164,8 @@ tasks {
         }
 
         doLast {
-            val jars = ArrayList<Map<String, String>>()
             val jarsDir = layout.buildDirectory.dir("tmp/submods/META-INF/jars").get().asFile
-
-            if (jarsDir.exists() && jarsDir.isDirectory) {
-                val jarFiles = jarsDir.listFiles { file ->
-                    file.isFile && file.name.endsWith(".jar") &&
-                            !file.name.contains("-dev.jar") &&
-                            !file.name.contains("-sources.jar") &&
-                            !file.name.contains("-shadow.jar")
-                }
-
-                jarFiles?.sortedBy { it.name }?.forEach { jarFile ->
-                    jars.add(mapOf("file" to "META-INF/jars/${jarFile.name}"))
-                }
-            }
+            val jars = distributionJars(jarsDir).map { mapOf("file" to "META-INF/jars/${it.name}") }
 
             val minecraftVersions = mutableListOf<String>()
             fabricSubprojects.forEach { subproject ->
@@ -203,7 +180,6 @@ tasks {
                 }
             }
 
-            // 更新 fabric.mod.json 文件
             val jsonFile = layout.buildDirectory.file("resources/main/fabric.mod.json").get().asFile
             if (jsonFile.exists()) {
                 val slurper = JsonSlurper()
@@ -211,15 +187,12 @@ tasks {
                 @Suppress("UNCHECKED_CAST")
                 val jsonContent = slurper.parse(jsonFile) as MutableMap<String, Any>
 
-                // 设置 jars 数组
                 jsonContent["jars"] = jars
 
-                // 更新 Minecraft 依赖
                 @Suppress("UNCHECKED_CAST")
                 val depends = jsonContent["depends"] as? MutableMap<String, Any>
                 depends?.put("minecraft", minecraftVersions)
 
-                // 写回文件
                 val builder = JsonBuilder(jsonContent)
                 jsonFile.bufferedWriter().use { writer ->
                     writer.write(builder.toPrettyString())

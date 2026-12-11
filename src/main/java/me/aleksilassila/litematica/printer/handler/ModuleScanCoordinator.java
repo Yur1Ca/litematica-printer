@@ -24,10 +24,9 @@ final class ModuleScanCoordinator {
         this.externalScanBoxRef = externalScanBoxRef;
     }
 
-    ScanState state() { return this.state; }
+    @Nullable AtomicReference<PrinterBox> scanBoxReference() { return this.externalScanBoxRef; }
 
-    // Dirty positions now belong to persistent sessions, rather than an outer region queue.
-    int pendingDirtyRegionCount() { return 0; }
+    ScanState state() { return this.state; }
 
     void reset() {
         this.requestFullScan();
@@ -42,7 +41,7 @@ final class ModuleScanCoordinator {
     }
 
     boolean run(PrinterBox interactionBox) {
-        PrinterBox sourceBox = enclosingBox(this.host.scanSourceBoxes(interactionBox));
+        PrinterBox sourceBox = PrinterBox.enclosing(this.host.scanSourceBoxes(interactionBox));
         this.updateExternalBox(sourceBox);
         if (sourceBox == null) {
             this.state = ScanState.LAZY;
@@ -58,20 +57,5 @@ final class ModuleScanCoordinator {
 
     private void updateExternalBox(@Nullable PrinterBox box) {
         if (this.externalScanBoxRef != null) this.externalScanBoxRef.set(box);
-    }
-
-    private static @Nullable PrinterBox enclosingBox(List<PrinterBox> boxes) {
-        if (boxes.isEmpty()) return null;
-        int minX = Integer.MAX_VALUE, minY = Integer.MAX_VALUE, minZ = Integer.MAX_VALUE;
-        int maxX = Integer.MIN_VALUE, maxY = Integer.MIN_VALUE, maxZ = Integer.MIN_VALUE;
-        for (PrinterBox box : boxes) {
-            minX = Math.min(minX, box.minX);
-            minY = Math.min(minY, box.minY);
-            minZ = Math.min(minZ, box.minZ);
-            maxX = Math.max(maxX, box.maxX);
-            maxY = Math.max(maxY, box.maxY);
-            maxZ = Math.max(maxZ, box.maxZ);
-        }
-        return new PrinterBox(minX, minY, minZ, maxX, maxY, maxZ);
     }
 }

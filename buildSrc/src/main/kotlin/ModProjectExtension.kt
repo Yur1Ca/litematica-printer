@@ -1,7 +1,6 @@
 import org.gradle.api.GradleException
 import org.gradle.api.JavaVersion
 import org.gradle.api.Project
-import java.io.File
 
 fun Project.propOrNull(key: String) = findProperty(key)
 fun Project.prop(key: String) = propOrNull(key) ?: throw GradleException("buildSrc: 属性 $key 未配置/值为空")
@@ -9,14 +8,6 @@ fun Project.prop(key: String) = propOrNull(key) ?: throw GradleException("buildS
 fun Project.propStrOrNull(key: String): String? = propOrNull(key)?.toString()
 fun Project.propStr(key: String): String = propStrOrNull(key)
     ?: throw GradleException("buildSrc: 属性 $key 未配置/值为空，或无法转换为字符串")
-
-fun Project.downloadDependencyMod(downloadUrl: String, fileName: String? = null): File? {
-    return rootProject.downloadFile(
-        downloadUrl = downloadUrl,
-        outputDirPath = "${rootProject.projectDir}/libs",
-        fileName = fileName
-    )
-}
 
 val Project.modId get() = propStr("mod_id")
 val Project.wrapperModId get() = "$modId-wrapper"
@@ -41,7 +32,6 @@ val Project.litematica get() = propStrOrNull("litematica")
 
 val Project.lombokVersion get() = propStr("lombok_version")
 val Project.githubRunNumber get() = System.getenv("GITHUB_RUN_NUMBER")?.takeIf { it.isNotBlank() }
-val Project.isReleaseWorkflow get() = System.getenv("IS_THIS_RELEASE")?.equals("true", ignoreCase = true) == true
 
 private val Project.ciBuildVersion: String?
     get() = githubRunNumber?.let { buildNumber -> "RC$buildNumber" }

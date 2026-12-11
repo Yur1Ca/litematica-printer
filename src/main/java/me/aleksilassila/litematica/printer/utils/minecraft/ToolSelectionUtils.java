@@ -25,6 +25,12 @@ public final class ToolSelectionUtils {
                 || path.endsWith("_stained_glass_pane");
     }
 
+    /** Preserve drops first, then compare speed. Keep the current slot on a tie. */
+    public static boolean isBetterTool(boolean preservesDrops, float progress,
+                                       boolean bestPreservesDrops, float bestProgress) {
+        return preservesDrops != bestPreservesDrops ? preservesDrops : progress > bestProgress;
+    }
+
     public static boolean hasSilkTouch(ItemStack stack) {
         if (stack == null || stack.isEmpty()) {
             return false;

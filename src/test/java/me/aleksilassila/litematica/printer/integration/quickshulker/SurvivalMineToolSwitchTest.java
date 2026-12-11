@@ -1887,7 +1887,8 @@ class SurvivalMineToolSwitchTest {
         private static final String PREFIX = "me.aleksilassila.litematica.printer.";
         private static final Set<String> ISOLATED = Set.of("utils.InventoryUtils", "utils.ToolInventorySelector",
                 "integration.litematica.LitematicaPickSlotAdapter",
-                "interaction.ToolSwitchService", "interaction.MiningInteractionController", "interaction.MiningFeedback",
+                "interaction.ToolSwitchService", "interaction.MiningInteractionController",
+                "interaction.MiningDestroyStep", "interaction.MiningFeedback",
                 "interaction.HeldToolMiningProgress");
         ToolLoader() { super(SurvivalMineToolSwitchTest.class.getClassLoader()); }
         @Override protected Class<?> loadClass(String name, boolean resolve) throws ClassNotFoundException {

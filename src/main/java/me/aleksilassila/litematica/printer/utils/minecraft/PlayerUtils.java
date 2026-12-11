@@ -87,12 +87,20 @@ public class PlayerUtils {
 
     public static float getDestroyProgress(LocalPlayer player, BlockState state, ItemStack itemStack) {
         float hardness = state.getBlock().defaultDestroyTime();
-        if (hardness == -1.0F) {
-            return 0.0F;
-        } else {
-            int i = (!state.requiresCorrectToolForDrops() || itemStack.isCorrectToolForDrops(state)) ? 30 : 100;
-            return getBlockBreakingSpeed(player, state, itemStack) / hardness / (float) i;
-        }
+        // The default-hardness path also serves instant-break checks in the bedrock workflow.
+        return hardness == -1.0F ? 0.0F : progressForHardness(player, state, itemStack, hardness);
+    }
+
+    /** Position-aware callers supply the live state's hardness, including custom blocks. */
+    public static float getDestroyProgress(LocalPlayer player, BlockState state, ItemStack stack, float hardness) {
+        if (hardness < 0.0F) return 0.0F;
+        if (hardness == 0.0F) return 1.0F;
+        return progressForHardness(player, state, stack, hardness);
+    }
+
+    private static float progressForHardness(LocalPlayer player, BlockState state, ItemStack stack, float hardness) {
+        int divisor = (!state.requiresCorrectToolForDrops() || stack.isCorrectToolForDrops(state)) ? 30 : 100;
+        return getBlockBreakingSpeed(player, state, stack) / hardness / (float) divisor;
     }
 
     public static float getDestroyProgress(LocalPlayer player, BlockState state, boolean mainHand) {
@@ -108,7 +116,7 @@ public class PlayerUtils {
      *
      * @param blockState 要破坏的方块状态
      * @param itemStack  使用工具/物品破坏方块
-     * @return 当前物品破坏该方块所需的时间（单位为 tick）
+     * @return 应用附魔、状态效果及环境修正后的挖掘速度
      */
     public static float getBlockBreakingSpeed(LocalPlayer player, BlockState blockState, ItemStack itemStack) {
         float f = itemStack.getDestroySpeed(blockState);

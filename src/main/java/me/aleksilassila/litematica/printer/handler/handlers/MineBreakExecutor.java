@@ -154,8 +154,7 @@ final class MineBreakExecutor {
             }
             float progress = this.getDestroyProgress(player, level, state, stack, pos);
             boolean stackPreservesDrops = preferSilkTouch && ToolSelectionUtils.hasSilkTouch(stack);
-            if ((stackPreservesDrops && !bestPreservesDrops)
-                    || stackPreservesDrops == bestPreservesDrops && progress > bestProgress) {
+            if (ToolSelectionUtils.isBetterTool(stackPreservesDrops, progress, bestPreservesDrops, bestProgress)) {
                 bestProgress = progress;
                 bestItem = stack.getItem();
                 bestPreservesDrops = stackPreservesDrops;
@@ -180,17 +179,7 @@ final class MineBreakExecutor {
         if (!this.tweakeroo.isCurrentToolUsable(stack)) {
             return 0.0F;
         }
-        // Use the live state hardness, not Block.defaultDestroyTime(). The latter is only the
-        // block's registered default and becomes stale for state-aware/custom implementations.
-        float hardness = state.getDestroySpeed(level, pos);
-        if (hardness < 0.0F) {
-            return 0.0F;
-        }
-        if (hardness == 0.0F) {
-            return 1.0F;
-        }
-        int divisor = (!state.requiresCorrectToolForDrops() || stack.isCorrectToolForDrops(state)) ? 30 : 100;
-        return PlayerUtils.getBlockBreakingSpeed(player, state, stack) / hardness / (float) divisor;
+        return PlayerUtils.getDestroyProgress(player, state, stack, state.getDestroySpeed(level, pos));
     }
 
     private float getCurrentProgress(

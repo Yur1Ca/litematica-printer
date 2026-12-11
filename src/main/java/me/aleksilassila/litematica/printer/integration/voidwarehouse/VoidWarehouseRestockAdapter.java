@@ -22,35 +22,11 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * 把服务端 carpet-Neko-Addition 的虚空仓库接进打印机的补货责任链。
- *
- * <p>虚空仓库是服务端的一笔独立库存。缺料时先查玩家背包，再查虚空仓库和快捷潜影盒。</p>
- *
- * <h2>一次请求的时间线</h2>
- * <ol>
- *   <li>{@code request}：把候选物品的注册表 id 打包发过去，标记这套 token 在等回执；</li>
- *   <li>{@code status}：每 tick 轮询 —— 背包里真的出现了就算成功，
- *      收到否定回执就立刻判定缺料，不用干等到超时；</li>
- *   <li>真超时由 {@code MaterialRequestCoordinator} 兜底，它会调用 {@code reset}。</li>
- * </ol>
- *
- * <h2>为什么成功与否以「背包里有没有」为准</h2>
- * <p>服务端回 {@code OK} 只说明它发货了，还要经过一次背包同步才会到客户端手上。
- * 以回执为准会出现「判定成功但手上还是空的」，下一步放置必然失败。</p>
- *
- * <p>从发出补货请求到收到背包更新、完成选取期间持有库存租约，
- * 避免与容器搬运或其他补料组件交叉操作。等待别的组件释放租约不消耗响应超时。</p>
+ * 虚空仓库补货。收到成功回执后仍要等背包同步才能交付，期间保持库存租约。
+ * 等待其他组件释放租约的时间不计入响应超时。
  */
 public final class VoidWarehouseRestockAdapter implements InventoryProvider {
-
-    /**
-     * 同一次缺料失败后，隔多久才肯再问一次服务端。
-     *
-     * <p>coordinator 判定缺料后就把 request 清掉了，而打印机每 tick 都会为同一个缺料重发请求。
-     * 没有这个冷却的话，缺一种方块就会每秒二十次地问服务端要同一种东西 ——
-     * 服务端虽然有 50 毫秒限流拦着，但白白的坐标系写盘开销一点也没省下来。
-     * 5 秒足够让「真的去补货」这件事完成。</p>
-     */
+    // 协调器会清除失败请求，短暂记住缺料结果以免每 tick 重发。
     private static final long FAILED_COOLDOWN_TICKS = 100L;
     private static final long INVENTORY_SYNC_GRACE_TICKS = 5L;
     private static final String LEASE_OWNER = "void_warehouse";
@@ -72,20 +48,9 @@ public final class VoidWarehouseRestockAdapter implements InventoryProvider {
 
     private final Map<FailedRequirement, Long> failedAt = new HashMap<>();
 
-    /**
-     * 返还控制器：到货时往它账上记一笔，等背包吃紧或收工时退回去。
-     *
-     * <p>允许为 {@code null}（单测、自检这类没有运行时的场合）：那时补货照旧，
-     * 只是不记返还账。</p>
-     */
     private VoidWarehouseReturnController returnController;
 
-    /**
-     * 发请求那一刻，候选物品在背包里的件数；到货后拿它算「仓库到底给了多少」。
-     *
-     * <p>为什么不记「哪一格」：服务端塞货时会先合并到已有的同类堆、再找空格，
-     * 落在哪一格由它自己决定，客户端事后无从推断；件数是唯一稳定的口径。</p>
-     */
+    // 服务端可能把材料并入不同槽位，按物品总数差额登记实际到货量。
     private final Map<Item, Integer> heldBefore = new HashMap<>();
 
     public VoidWarehouseRestockAdapter(ActionPort actionBroker) {
@@ -352,7 +317,6 @@ public final class VoidWarehouseRestockAdapter implements InventoryProvider {
                 && this.actionBroker.tryAcquire(LEASE_OWNER,
                         EnumSet.of(ResourceLease.INVENTORY, ResourceLease.CONTAINER, ResourceLease.MAIN_HAND), 0L);
     }
-
 
     private static void selectCompletedPickBlockItem(MaterialRequest request, Item item) {
         Minecraft client = Minecraft.getInstance();

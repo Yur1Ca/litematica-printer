@@ -2,8 +2,6 @@ package me.aleksilassila.litematica.printer.handler.handlers.bedrock;
 
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.BlockPos;
-import net.minecraft.core.Direction;
-import net.minecraft.world.level.block.Blocks;
 
 import java.util.Set;
 

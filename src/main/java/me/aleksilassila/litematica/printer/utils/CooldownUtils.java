@@ -10,7 +10,6 @@ import java.util.Map;
 import java.util.Objects;
 import me.aleksilassila.litematica.printer.core.runtime.RuntimeComponent;
 import me.aleksilassila.litematica.printer.core.runtime.RuntimeEvent;
-import me.aleksilassila.litematica.printer.runtime.PrinterRuntime;
 
 public final class CooldownUtils implements RuntimeComponent {
     private final Map<Info, Integer> cooldownMap = new HashMap<>();

@@ -25,17 +25,17 @@ public final class MiningInteractionController {
     private static final int MAX_PENDING_DESTROY_TICKS = 200;
     private static final int SAFETY_MARGIN = 5;
 
-    private final MiningInteractionPort port;
-    private final MiningFeedback feedback;
-    private final ToolSwitchService toolSwitchService;
+    final MiningInteractionPort port;
+    final MiningFeedback feedback;
+    final ToolSwitchService toolSwitchService;
     private final HeldToolMiningProgress heldToolProgress = new HeldToolMiningProgress();
-    private final Map<BlockPos, DelayedDestroyEntry> pendingDelayedDestroys = new LinkedHashMap<>();
-    private BlockPos activeDestroyPos;
-    private long activeDestroyStartTick = Long.MIN_VALUE;
-    private int activeReservedSlot = -1;
-    private ItemStack activeReservedTool = ItemStack.EMPTY;
+    final Map<BlockPos, DelayedDestroyEntry> pendingDelayedDestroys = new LinkedHashMap<>();
+    BlockPos activeDestroyPos;
+    long activeDestroyStartTick = Long.MIN_VALUE;
+    int activeReservedSlot = -1;
+    ItemStack activeReservedTool = ItemStack.EMPTY;
     private int projectedDurabilityCost;
-    private boolean suppressFastBreak;
+    boolean suppressFastBreak;
     private long selectedHotbarTick = Long.MIN_VALUE;
 
     public MiningInteractionController(MiningInteractionPort port, ToolSwitchService toolSwitchService) {
@@ -240,148 +240,18 @@ public final class MiningInteractionController {
             boolean allowToolSwitch,
             boolean miningFeedback
     ) {
-        LocalPlayer player = this.port.client().player;
-        ClientLevel level = this.port.client().level;
-        if (player == null || level == null || this.port.client().gameMode == null) return BlockBreakResult.FAILED;
-        boolean delayedConfirmation = delayedConfirmation(forceDelayedDestroy);
-        boolean localEffects = localPrediction || forceDelayedDestroy;
-        boolean localRemoval = localPrediction && !delayedConfirmation;
-        boolean manualSound = miningFeedback || forceDelayedDestroy || !localPrediction;
-        BlockState state = level.getBlockState(pos);
-        if (state.isAir() || state.getBlock() instanceof LiquidBlock) {
-            this.feedback.removePending(pos);
-            this.feedback.resetHitSound();
-            return BlockBreakResult.COMPLETED;
-        }
-        if (!level.getWorldBorder().isWithinBounds(pos)) {
-            if (PrinterDebug.MINE_PROGRESS.sample()) PrinterDebug.log("mine blocked pos={} reason=world_border", pos);
-            return BlockBreakResult.FAILED;
-        }
-        if (player.getAbilities().instabuild) {
-            if (manualSound) this.feedback.playHitSound(player, level, state, pos, true);
-            NetworkUtils.sendPacket(sequence -> {
-                if (localRemoval) this.port.destroyBlock(pos);
-                return this.port.actionPacket(Action.START_DESTROY_BLOCK, pos, direction, sequence);
-            });
-            this.feedback.resetHitSound();
-            return BlockBreakResult.COMPLETED;
-        }
-        // continueForMine already prepared this target, including any just-sent hotbar selection.
-        if (!miningFeedback) {
-            BlockBreakResult preparation = this.prepareTool(pos, state, allowToolSwitch, false);
-            if (preparation != null) return preparation;
-        }
-        this.port.ensureCarriedItemSent();
-        if (this.feedback.hasPending(pos) && !this.pendingDelayedDestroys.containsKey(pos)) {
-            return BlockBreakResult.COMPLETED_WAIT;
-        }
-        if (this.pendingDelayedDestroys.containsKey(pos)) {
-            return this.port.isDestroying() ? BlockBreakResult.IN_PROGRESS : BlockBreakResult.COMPLETED;
-        }
-        if (this.port.isDestroying() && !pos.equals(this.port.destroyPos())) this.abortPrevious(player, pos, direction);
-        if (this.port.isDestroying() && pos.equals(this.port.destroyPos())) {
-            long now = this.clientTick();
-            if (!pos.equals(this.activeDestroyPos) || this.activeDestroyStartTick == Long.MIN_VALUE) {
-                // A native session can predate this controller's observation; start conservatively.
-                this.activeDestroyPos = pos.immutable();
-                this.activeDestroyStartTick = now;
-            }
-            long elapsed = Math.max(0L, now - this.activeDestroyStartTick);
-            float delta = this.destroyProgress(state, player, level, pos, miningFeedback);
-            this.port.destroyProgress(delta * (elapsed + 1L));
-            if (manualSound) this.feedback.playHitSound(player, level, state, pos, false);
-            if (localEffects) level.destroyBlockProgress(player.getId(), pos, this.destroyStage());
-            // STOP uses the current delta over elapsed game ticks. Jumping can lower that delta,
-            // and several callbacks in the same tick cannot add mining time.
-            float threshold = completionThreshold(forceDelayedDestroy);
-            if (this.port.destroyProgress() >= threshold
-                    && this.stopProgress(delta, state, player, level, pos, miningFeedback) * (elapsed + 1L) >= threshold) {
-                // In multi mode the server may still finish a slow STOP using the current tool.
-                boolean waitForServer = miningFeedback && ConfigUtils.isMultiMode();
-                boolean predictRemoval = localRemoval && !waitForServer;
-                if (!predictRemoval) this.feedback.playBreakSound(pos, state);
-                NetworkUtils.sendPacket(sequence -> {
-                    if (waitForServer || delayedConfirmation) this.queuePendingDestroy(pos, localPrediction && !waitForServer, miningFeedback);
-                    if (predictRemoval) this.port.destroyBlock(pos);
-                    this.resetDestroyState(player, pos);
-                    return this.port.actionPacket(Action.STOP_DESTROY_BLOCK, pos, direction, sequence);
-                });
-                if (localEffects) level.destroyBlockProgress(player.getId(), pos, -1);
-                this.feedback.resetHitSound();
-                return waitForServer ? BlockBreakResult.COMPLETED_WAIT : BlockBreakResult.COMPLETED;
-            }
-            this.logProgress(pos, "in_progress");
-            return BlockBreakResult.IN_PROGRESS;
-        }
-        if (this.port.isDestroying()) this.abortPrevious(player, pos, direction);
-        if (this.port.destroyProgress() == 0.0F && localEffects) state.attack(level, pos, player);
-        if (manualSound) this.feedback.playHitSound(player, level, state, pos, true);
-        float progress = this.destroyProgress(state, player, level, pos, miningFeedback);
-        // Server breaks on same-tick START+STOP whenever delta >= 0.7, independent of the
-        // configurable threshold. Keep this fast path so delta>=0.7 blocks are never dragged
-        // down to the hold path (and don't pay a per-tick packet cost either). The session-level
-        // The session-level BREAK_BLOCKS_PER_TICK budget (MineToolSession) is the per-tick batch
-        // ceiling; here only suppressFastBreak propagates the durability downgrade from
-        // continueForMine so the Tweakeroo near-broken-tool protection is never punched through.
-        float threshold = completionThreshold(forceDelayedDestroy);
-        if (!this.suppressFastBreak && progress >= threshold
-                && this.stopProgress(progress, state, player, level, pos, miningFeedback) >= threshold) {
-            if (!this.toolSwitchService.reserveForBreak(pos, state)) return BlockBreakResult.BLOCKED;
-            if (!localRemoval) this.feedback.playBreakSound(pos, state);
-            this.sendStart(pos, direction, miningFeedback);
-            NetworkUtils.sendPacket(sequence -> {
-                if (delayedConfirmation) this.queuePendingDestroy(pos, localPrediction, miningFeedback);
-                if (localRemoval) this.port.destroyBlock(pos);
-                this.resetDestroyState(player, pos);
-                return this.port.actionPacket(Action.STOP_DESTROY_BLOCK, pos, direction, sequence);
-            });
-            if (localEffects) level.destroyBlockProgress(player.getId(), pos, -1);
-            this.feedback.resetHitSound();
-            return BlockBreakResult.COMPLETED;
-        }
-        if (!localPrediction) {
-            if (!this.toolSwitchService.reserveForBreak(pos, state)) return BlockBreakResult.BLOCKED;
-            // Server-authoritative callers (e.g. bedrock cleanup) need START before STOP so the
-            // server tracks this position and can finish a slower break. The client waits for the
-            // server update instead of removing the block locally. Cleanup handles several positions
-            // per tick, so it cannot hold one mining session open across ticks.
-            this.sendStart(pos, direction, miningFeedback);
-            NetworkUtils.sendPacket(sequence -> {
-                this.queuePendingDestroy(pos, false, miningFeedback);
-                this.resetDestroyState(player, pos);
-                return this.port.actionPacket(Action.STOP_DESTROY_BLOCK, pos, direction, sequence);
-            });
-            level.destroyBlockProgress(player.getId(), pos, this.destroyStage());
-            this.feedback.resetHitSound();
-            return BlockBreakResult.COMPLETED_WAIT;
-        }
-        // delta < 0.7 with local prediction: open a hold-OPEN session (single server mining slot).
-        // Later calls use the current delta and game ticks since this START, then STOP breaks it
-        // through the server's accumulated elapsed. This is the only path that avoids
-        // the failedToMine queue, which auto-breaks at progress>=1.0 → the 10/s single-slot dead end.
-        if (!this.toolSwitchService.reserveForBreak(pos, state)) return BlockBreakResult.BLOCKED;
-        this.sendStart(pos, direction, miningFeedback);
-        this.activeDestroyPos = pos.immutable();
-        this.activeDestroyStartTick = this.clientTick();
-        this.activeReservedSlot = InventoryUtils.getSelectedSlot(player.getInventory());
-        this.activeReservedTool = player.getMainHandItem().copy();
-        this.port.isDestroying(true);
-        this.port.destroyPos(pos);
-        this.port.destroyProgress(progress);
-        this.port.destroyingItem(player.getMainHandItem());
-        if (localEffects) level.destroyBlockProgress(player.getId(), pos, this.destroyStage());
-        return BlockBreakResult.IN_PROGRESS;
+        return MiningDestroyStep.continueDestroy(this, localPrediction, pos, direction, forceDelayedDestroy, allowToolSwitch, miningFeedback);
     }
 
-    private static boolean delayedConfirmation(boolean forceDelayedDestroy) {
+    static boolean delayedConfirmation(boolean forceDelayedDestroy) {
         return forceDelayedDestroy || Configs.Break.BREAK_USE_DELAYED_DESTROY.getBooleanValue();
     }
 
-    private static float completionThreshold(boolean forceDelayedDestroy) {
+    static float completionThreshold(boolean forceDelayedDestroy) {
         return delayedConfirmation(forceDelayedDestroy) ? ConfigUtils.getBreakProgressThreshold() : 0.7F;
     }
 
-    private void queuePendingDestroy(BlockPos pos, boolean localPrediction, boolean mineTarget) {
+    void queuePendingDestroy(BlockPos pos, boolean localPrediction, boolean mineTarget) {
         long startTick = this.clientTick();
         var client = this.port.client();
         float progress = this.destroyProgress(client.level.getBlockState(pos), client.player, client.level, pos, mineTarget);
@@ -391,12 +261,12 @@ public final class MiningInteractionController {
         this.feedback.addPending(pos, deadline);
     }
 
-    private float destroyProgress(BlockState state, LocalPlayer player, ClientLevel level, BlockPos pos, boolean mineTarget) {
+    float destroyProgress(BlockState state, LocalPlayer player, ClientLevel level, BlockPos pos, boolean mineTarget) {
         return mineTarget ? this.heldToolProgress.progress(state, player, level, pos)
                 : state.getDestroyProgress(player, level, pos);
     }
 
-    private float stopProgress(float delta, BlockState state, LocalPlayer player, ClientLevel level, BlockPos pos, boolean mineTarget) {
+    float stopProgress(float delta, BlockState state, LocalPlayer player, ClientLevel level, BlockPos pos, boolean mineTarget) {
         // A selection and START share the ordered connection. STOP still crosses an equipment tick.
         if (mineTarget && this.selectedHotbarTick == this.clientTick()) return 0.0F;
         return mineTarget ? this.heldToolProgress.stopProgress(delta, state, player, level, pos,
@@ -411,7 +281,7 @@ public final class MiningInteractionController {
         return Math.max(MIN_PENDING_DESTROY_TICKS, Math.min(estimatedTicks + 10, MAX_PENDING_DESTROY_TICKS));
     }
 
-    private void abortPrevious(LocalPlayer player, BlockPos next, Direction direction) {
+    void abortPrevious(LocalPlayer player, BlockPos next, Direction direction) {
         BlockPos previous = this.port.destroyPos();
         NetworkUtils.sendPacket(this.port.actionPacket(Action.ABORT_DESTROY_BLOCK, previous, direction, 0));
         if (PrinterDebug.MINE_PROGRESS.sample()) PrinterDebug.log("mine interrupted previous={} next={}", previous, next);
@@ -419,7 +289,7 @@ public final class MiningInteractionController {
         this.feedback.resetHitSound();
     }
 
-    private void resetDestroyState(LocalPlayer player, BlockPos pos) {
+    void resetDestroyState(LocalPlayer player, BlockPos pos) {
         this.activeDestroyPos = null;
         this.activeDestroyStartTick = Long.MIN_VALUE;
         this.activeReservedSlot = -1;
@@ -434,7 +304,7 @@ public final class MiningInteractionController {
     }
 
     /** null means ready; an existing paid hold keeps its credit until the target/tool changes. */
-    private BlockBreakResult prepareTool(BlockPos pos, BlockState state, boolean allowToolSwitch, boolean mineTarget) {
+    BlockBreakResult prepareTool(BlockPos pos, BlockState state, boolean allowToolSwitch, boolean mineTarget) {
         var player = this.port.client().player;
         if (this.nativeProtectionEnabled() && this.port.isDestroying()) {
             boolean same = pos.equals(this.activeDestroyPos)
@@ -479,13 +349,13 @@ public final class MiningInteractionController {
         }
     }
 
-    private int destroyStage() {
+    int destroyStage() {
         float progress = this.port.destroyProgress() >= 0.7F
                 ? 1.0F : this.port.destroyProgress();
         return progress > 0.0F ? (int) (progress * 10.0F) : -1;
     }
 
-    private void sendStart(BlockPos pos, Direction direction, boolean mineTarget) {
+    void sendStart(BlockPos pos, Direction direction, boolean mineTarget) {
         if (this.port.client().getConnection() == null) return;
         NetworkUtils.sendPacket(sequence -> {
             if (mineTarget) this.heldToolProgress.started(sequence);
@@ -498,12 +368,12 @@ public final class MiningInteractionController {
         });
     }
 
-    private void logProgress(BlockPos pos, String stage) {
+    void logProgress(BlockPos pos, String stage) {
         if (PrinterDebug.MINE_PROGRESS.sample()) PrinterDebug.log("mine stage={} pos={} tick={} progress={}",
                 stage, pos, this.clientTick(), this.port.destroyProgress());
     }
 
-    private long clientTick() {
+    long clientTick() {
         ClientLevel level = this.port.client().level;
         return level == null ? 0L : level.getGameTime();
     }

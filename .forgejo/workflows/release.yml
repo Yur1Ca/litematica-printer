@@ -4,12 +4,9 @@ on:
   workflow_dispatch:
     inputs:
       target_release_tag:
-        description: Existing or new Forgejo release tag
+        description: RC tag for Forgejo, the JARs and Modrinth (e.g. RC3)
         type: string
         required: true
-
-env:
-  IS_THIS_RELEASE: 'true'
 
 jobs:
   release:
@@ -17,15 +14,14 @@ jobs:
     runs-on: ubuntu-latest
     container:
       image: node:22-bookworm
+    env:
+      RELEASE_TAG: ${{ inputs.target_release_tag }}
     steps:
       - name: Validate release tag
         shell: bash
-        env:
-          RELEASE_TAG: ${{ inputs.target_release_tag }}
         run: |
-          if ! [[ "$RELEASE_TAG" =~ ^[a-zA-Z0-9][a-zA-Z0-9._/-]*$ ]] ||
-              ! git check-ref-format "refs/tags/$RELEASE_TAG"; then
-            echo 'Enter a valid release tag such as v0.7.2.1-beta31.' >&2
+          if ! [[ "$RELEASE_TAG" =~ ^RC[1-9][0-9]*$ ]]; then
+            echo 'Enter an RC tag such as RC3.' >&2
             exit 1
           fi
 
@@ -34,14 +30,16 @@ jobs:
           persist-credentials: false
 
       - uses: ./.forgejo/actions/gradle-package
+        with:
+          release-tag: ${{ inputs.target_release_tag }}
 
       - name: Collect release JARs
         shell: bash
         run: |
           rm -rf release-artifacts
           mkdir -p release-artifacts
-          cp fabricWrapper/build/libs/Litematica-Printer-*.jar \
-            fabricWrapper/build/libs/jars/*.jar release-artifacts/
+          cp "fabricWrapper/build/libs/Litematica-Printer-Hana-$RELEASE_TAG.jar" \
+            fabricWrapper/build/libs/jars/*-Hana-"$RELEASE_TAG".jar release-artifacts/
 
       - name: Upload JARs to Forgejo Release
         uses: https://data.forgejo.org/actions/forgejo-release@v2.6.2

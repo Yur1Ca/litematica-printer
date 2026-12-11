@@ -1,45 +1,16 @@
 name: Build all Minecraft versions
-description: Run the shared Gradle build within the router runner's resource limits.
+description: Package all versions and run the selected checks, including coverage for releases.
 inputs:
   validation:
-    description: Test scope. All versions are packaged in either scope.
+    description: Test scope for non-release builds. All versions are packaged in either scope.
     default: full
+  release-tag:
+    description: Validated RC tag for a manual release. Leave empty for a validation build.
+    default: ''
 
 runs:
   using: composite
   steps:
-    - name: Verify runner limits
-      shell: bash
-      run: |
-        # Runner 6.4 applies Docker limits from its config.yml, not from the workflow.
-        cgroups=/sys/fs/cgroup
-        memory_limit=
-        cpu_quota=
-        cpu_period=
-        if [[ -r "$cgroups/memory.max" && -r "$cgroups/cpu.max" ]]; then
-          read -r memory_limit < "$cgroups/memory.max"
-          read -r cpu_quota cpu_period < "$cgroups/cpu.max"
-        else
-          if [[ -r "$cgroups/memory/memory.limit_in_bytes" ]]; then
-            read -r memory_limit < "$cgroups/memory/memory.limit_in_bytes"
-          fi
-          for cpu in "$cgroups/cpu" "$cgroups/cpu,cpuacct"; do
-            if [[ -r "$cpu/cpu.cfs_quota_us" && -r "$cpu/cpu.cfs_period_us" ]]; then
-              read -r cpu_quota < "$cpu/cpu.cfs_quota_us"
-              read -r cpu_period < "$cpu/cpu.cfs_period_us"
-              break
-            fi
-          done
-        fi
-
-        if ! [[ "$memory_limit" =~ ^[0-9]+$ && "$cpu_quota" =~ ^[0-9]+$ && "$cpu_period" =~ ^[0-9]+$ ]] ||
-            (( memory_limit <= 0 || memory_limit > 4 * 1024 * 1024 * 1024 || cpu_quota <= 0 || cpu_quota > 2 * cpu_period )); then
-          echo 'Set container.options to --cpus=2 --memory=4g --memory-swap=4g in the Forgejo Runner config, then restart the runner.' >&2
-          echo "Detected memory=${memory_limit:-unknown} bytes and CPU quota=${cpu_quota:-unknown}/${cpu_period:-unknown}." >&2
-          exit 1
-        fi
-        echo "Build container limits: memory=$memory_limit bytes, CPU quota=$cpu_quota/$cpu_period."
-
     - name: Set up Java
       uses: https://data.forgejo.org/actions/setup-java@v4
       with:
@@ -50,33 +21,34 @@ runs:
       shell: bash
       env:
         CI_VALIDATION: ${{ inputs.validation }}
+        RELEASE_TAG: ${{ inputs.release-tag }}
         GRADLE_OPTS: --sun-misc-unsafe-memory-access=allow
-        JAVA_TOOL_OPTIONS: -XX:ActiveProcessorCount=1 -XX:+UseSerialGC
       run: |
-        : "${GITHUB_RUN_NUMBER:?Missing workflow run number}"
+        # Let the runner JVM size its heap independently of the local Gradle settings.
         args=(
-          --no-daemon --no-parallel --max-workers=1 --stacktrace --console=plain --profile
-          -Pkotlin.compiler.execution.strategy=in-process
+          --no-daemon --stacktrace --console=plain --profile
+          -Dorg.gradle.jvmargs=-Dfile.encoding=UTF-8
+          :fabricWrapper:build
         )
-        if [[ -r /sys/fs/cgroup/memory.events ]]; then
-          trap 'cat /sys/fs/cgroup/memory.events' EXIT
+        if [[ -n "$RELEASE_TAG" ]]; then
+          args+=("-PforgejoReleaseTag=$RELEASE_TAG")
+        else
+          : "${GITHUB_RUN_NUMBER:?Missing workflow run number}"
+          args+=(--init-script .github/scripts/ci-build.init.gradle "-PciValidation=$CI_VALIDATION" -x jacocoTestCoverageVerification)
         fi
+        bash ./gradlew "${args[@]}"
 
-        # Exit the compile JVM before starting the test workers.
-        bash ./gradlew "${args[@]}" '-Dorg.gradle.jvmargs=-Xmx768m -Dfile.encoding=UTF-8' \
-          :fabricWrapper:build -x test -x jacocoTestCoverageVerification
-
-        checks=(
-          test -x :fabricWrapper:processResources
-          --init-script .github/scripts/ci-build.init.gradle "-PciValidation=$CI_VALIDATION" -PciTestMaxHeap=384m
-        )
-        if [[ "$IS_THIS_RELEASE" == true ]]; then
-          checks+=(jacocoTestCoverageVerification)
+    - name: Check for Gradle timing reports
+      id: profile
+      if: ${{ !cancelled() }}
+      shell: bash
+      run: |
+        if compgen -G 'build/reports/profile/*.html' >/dev/null; then
+          echo 'available=true' >> "$GITHUB_OUTPUT"
         fi
-        bash ./gradlew "${args[@]}" '-Dorg.gradle.jvmargs=-Xmx512m -Dfile.encoding=UTF-8' "${checks[@]}"
 
     - name: Capture Gradle timing report
-      if: ${{ !cancelled() }}
+      if: ${{ !cancelled() && steps.profile.outputs.available == 'true' }}
       uses: https://data.forgejo.org/actions/upload-artifact@v3
       with:
         name: gradle-profile

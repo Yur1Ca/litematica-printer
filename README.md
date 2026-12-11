@@ -2,9 +2,7 @@
 
 **English** | [简体中文](README.zh-CN.md)
 
-[![GitHub Actions](https://github.com/Yur1Ca/litematica-printer/actions/workflows/build.yml/badge.svg)](https://github.com/Yur1Ca/litematica-printer/actions/workflows/build.yml)
 [![Modrinth](https://img.shields.io/modrinth/dt/nriQwbvD?logo=modrinth&label=Modrinth)](https://modrinth.com/mod/litematica-printer-hana)
-[![GitHub release](https://img.shields.io/github/v/release/Yur1Ca/litematica-printer?include_prereleases&label=GitHub)](https://github.com/Yur1Ca/litematica-printer/releases)
 [![License](https://img.shields.io/github/license/Yur1Ca/litematica-printer)](LICENSE.md)
 
 Litematica Printer — Hana is a client-side Fabric mod that adds automated schematic building to Litematica. It restores a schematic by placing the correct blocks around the player and also provides filling, fluid removal, mining, bedrock breaking, inventory assistance, and related utilities.
@@ -14,10 +12,8 @@ This repository is an independently maintained continuation of earlier Litematic
 ## Download and release channels
 
 - [Modrinth](https://modrinth.com/mod/litematica-printer-hana) provides the multi-version Wrapper JAR and is recommended when launcher or Mod Menu update detection is desired.
-- [GitHub Releases](https://github.com/Yur1Ca/litematica-printer/releases) also provides standalone JARs for individual Minecraft versions.
-- Automated `devXXX` builds are published as **Alpha** versions.
-- Manual runs of the `release` workflow on `master` publish **Beta** versions to GitHub Releases and Modrinth.
-- There is currently no stable release channel.
+- New versions use **RC** tags. On Modrinth, look for versions such as `Hana-RC3` under **Release**.
+- Forgejo releases include the Wrapper and standalone JARs for each Minecraft version. Older versions remain available on [GitHub Releases](https://github.com/Yur1Ca/litematica-printer/releases).
 
 ## Supported Minecraft versions
 
@@ -28,7 +24,7 @@ The `master` branch supports the following Minecraft versions.
 - 26.2
 - 26.3
 
-The [`old` branch](https://github.com/Yur1Ca/litematica-printer/tree/old) preserves the complete project snapshot from before this split, including its earlier Minecraft version support. It is archived and no longer maintained; automatic builds and development publishing only run for `master`. Historical validation reports describe the version matrix at the time they were written.
+The [`old` branch](https://github.com/Yur1Ca/litematica-printer/tree/old) preserves the complete project snapshot from before this split, including its earlier Minecraft version support. It is archived and no longer maintained. Historical validation reports describe the version matrix at the time they were written.
 
 ## Requirements
 
@@ -160,9 +156,9 @@ Build outputs:
 
 The first build downloads Minecraft and mod dependencies and may require a working connection to their Maven repositories.
 
-Push builds on `master` compile and package all supported versions, but run tests only for the main development version in `versions/mainProject` (currently `26.1`). Pull requests keep the full test matrix. Manual runs of the `build` workflow default to `full`, with `main` also available. The local build command above still runs all checks. Runs of the `build` workflow upload a `gradle-profile` artifact with task timings; compare it with the Actions step timings to distinguish cache restoration from compilation and tests.
+Forgejo skips ordinary pushes. Pull requests that affect the build or source on `master` run tests for all versions. Manual runs of `build` package all versions and default to `full`. Choose `main` to run tests only for the version in `versions/mainProject`. These builds upload workflow artifacts only. The `gradle-profile` artifact is available when Gradle produces a timing report.
 
-For a Beta release, run the `release` workflow from `master` and provide `target_release_tag`. It builds the complete Wrapper with all checks, uploads the Wrapper and all four standalone JARs to the specified GitHub Release, and publishes the Wrapper to Modrinth. There is no separate legacy version set on `master`.
+To publish, manually run the Forgejo `release` workflow on `master`. Enter `RC` followed by a positive integer in `target_release_tag`. For example, `RC3` produces `Litematica-Printer-Hana-RC3.jar` and the Modrinth version `Hana-RC3`. After all checks pass, the workflow uploads the Wrapper and standalone JARs to Forgejo. Only this workflow publishes the Wrapper to Modrinth.
 
 ## Acknowledgements
 

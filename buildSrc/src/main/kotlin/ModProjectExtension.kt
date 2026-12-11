@@ -34,7 +34,7 @@ val Project.lombokVersion get() = propStr("lombok_version")
 val Project.githubRunNumber get() = System.getenv("GITHUB_RUN_NUMBER")?.takeIf { it.isNotBlank() }
 
 private val Project.ciBuildVersion: String?
-    get() = githubRunNumber?.let { buildNumber -> "RC$buildNumber" }
+    get() = propStrOrNull("forgejoReleaseTag") ?: githubRunNumber?.let { "RC$it" }
 
 val Project.javaVersion get() = if (mcVersionInt == 12111) JavaVersion.VERSION_21 else JavaVersion.VERSION_25
 val Project.mixinJavaVersion get() = "JAVA_${javaVersion}"

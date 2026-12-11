@@ -1,21 +1,6 @@
 name: build
 
 on:
-  push:
-    branches: [master]
-    paths:
-      - 'src/**'
-      - 'versions/**'
-      - 'fabricWrapper/src/**'
-      - 'fabricWrapper/build.gradle.kts'
-      - 'buildSrc/**'
-      - 'gradle/**'
-      - '*.gradle.kts'
-      - 'gradle.properties'
-      - 'gradlew'
-      - 'gradlew.bat'
-      - '.forgejo/**'
-      - '.github/scripts/**'
   pull_request:
     branches: [master]
     paths:
@@ -39,9 +24,6 @@ on:
         default: full
         options: [full, main]
 
-env:
-  IS_THIS_RELEASE: 'false'
-
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -54,7 +36,7 @@ jobs:
 
       - uses: ./.forgejo/actions/gradle-package
         with:
-          validation: ${{ github.event_name == 'push' && 'main' || inputs.validation || 'full' }}
+          validation: ${{ inputs.validation || 'full' }}
 
       - name: Capture versionpack
         uses: https://data.forgejo.org/actions/upload-artifact@v3

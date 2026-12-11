@@ -2,9 +2,7 @@
 
 [English](README.md) | **简体中文**
 
-[![GitHub Actions](https://github.com/Yur1Ca/litematica-printer/actions/workflows/build.yml/badge.svg)](https://github.com/Yur1Ca/litematica-printer/actions/workflows/build.yml)
 [![Modrinth](https://img.shields.io/modrinth/dt/nriQwbvD?logo=modrinth&label=Modrinth)](https://modrinth.com/mod/litematica-printer-hana)
-[![GitHub release](https://img.shields.io/github/v/release/Yur1Ca/litematica-printer?include_prereleases&label=GitHub)](https://github.com/Yur1Ca/litematica-printer/releases)
 [![License](https://img.shields.io/github/license/Yur1Ca/litematica-printer)](LICENSE.md)
 
 Litematica Printer — Hana 是一个客户端 Fabric 模组，为 Litematica 添加自动还原投影的能力。它会在玩家周围自动放置正确的方块，并提供填充、排流体、挖掘、破基岩、物品管理等辅助功能。
@@ -14,10 +12,8 @@ Litematica Printer — Hana 是一个客户端 Fabric 模组，为 Litematica �
 ## 下载与发布通道
 
 - [Modrinth](https://modrinth.com/mod/litematica-printer-hana) 提供多版本 Wrapper JAR。需要启动器或 Mod Menu 识别更新时，推荐从这里安装。
-- [GitHub Releases](https://github.com/Yur1Ca/litematica-printer/releases) 同时提供各 Minecraft 版本的独立 JAR。
-- Actions 自动构建的 `devXXX` 为 **Alpha** 版本。
-- 从 `master` 手动运行 `release` 工作流，会向 GitHub Releases 和 Modrinth 发布 **Beta** 版本。
-- 目前没有正式版通道。
+- 新版本统一使用 **RC** 标签，在 Modrinth 的 **Release** 通道发布，版本名如 `Hana-RC3`。
+- Forgejo 的发布页提供 Wrapper 和各 Minecraft 版本的独立 JAR。[GitHub Releases](https://github.com/Yur1Ca/litematica-printer/releases) 保留历史版本。
 
 ## 支持的 Minecraft 版本
 
@@ -28,7 +24,7 @@ Litematica Printer — Hana 是一个客户端 Fabric 模组，为 Litematica �
 - 26.2
 - 26.3
 
-[`old` 分支](https://github.com/Yur1Ca/litematica-printer/tree/old)保留拆分前的完整项目快照及旧版 Minecraft 支持，作为归档停止维护；自动构建和开发版发布仅针对 `master`。历史验证报告中的版本矩阵以报告当时的项目状态为准。
+[`old` 分支](https://github.com/Yur1Ca/litematica-printer/tree/old)保留拆分前的完整项目快照及旧版 Minecraft 支持，已归档并停止维护。历史验证报告中的版本矩阵以报告当时的项目状态为准。
 
 ## 前置模组
 
@@ -164,9 +160,9 @@ Litematica Printer — Hana 是一个客户端 Fabric 模组，为 Litematica �
 
 首次构建会下载 Minecraft 和模组依赖，需要能够正常访问对应 Maven 仓库。在中国大陆网络环境下，如果下载失败，请检查网络或代理配置。
 
-日常 push 到 `master` 的 Actions 会编译并打包全部支持版本，只运行 `versions/mainProject` 指定的主开发版本测试（当前为 `26.1`）；PR 保留全版本测试。手动运行 `build` 工作流默认选择 `full`，也可选择 `main`。上述本地构建命令仍执行完整验证。`build` 工作流的 `gradle-profile` 产物记录各任务耗时，结合 Actions 步骤耗时可区分缓存恢复与编译、测试开销。
+Forgejo 普通推送不触发构建。针对 `master` 且涉及源码或构建配置的 PR 会运行全版本测试。手动运行 `build` 时默认选择 `full`，可选 `main` 只测试 `versions/mainProject` 指定的主版本。两种模式都会打包所有版本，产物仅供工作流下载。Gradle 生成耗时报告时，工作流会一并上传 `gradle-profile`。
 
-发布 Beta 时，从 `master` 运行 `release` 工作流并填写 `target_release_tag`。工作流会执行完整验证，构建 Wrapper，将 Wrapper 和四个独立版本 JAR 上传到指定的 GitHub Release，并将 Wrapper 发布到 Modrinth。`master` 不再提供单独的旧版本发布集合。
+发布时，在 Forgejo 的 `master` 分支手动运行 `release`，在 `target_release_tag` 中填写 `RC` 加正整数。例如，填写 `RC3` 会生成 `Litematica-Printer-Hana-RC3.jar`，对应的 Modrinth 版本为 `Hana-RC3`。完整验证通过后，工作流会将 Wrapper 和各版本独立 JAR 上传到 Forgejo 发布页。只有这个工作流会将 Wrapper 发布到 Modrinth。
 
 ## 感谢
 

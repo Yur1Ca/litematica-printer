@@ -110,13 +110,21 @@ public final class PrintPlacementExecutor {
             }
         }
 
-        boolean checkIceSupportReach = taskAction instanceof WaterPrintTask.IcePlacement
-                && Configs.Core.CHECK_PLAYER_INTERACTION_RANGE.getBooleanValue();
-        Direction preferredSide = checkIceSupportReach
-                ? action.getValidSide(context.level, blockPos, context.client.player)
+        boolean placingIce = taskAction instanceof WaterPrintTask.IcePlacement;
+        boolean checkIceReach = placingIce && Configs.Core.CHECK_PLAYER_INTERACTION_RANGE.getBooleanValue();
+        Direction preferredSide = checkIceReach
+                ? action.findValidSide(context.level, blockPos,
+                        (support, face) -> WaterPlacementRules.canReachIceFace(context.client.player, support, face))
                 : action.getValidSide(context.level, blockPos);
         if (preferredSide == null) {
             this.hudStats.recordDeferred(HudStatsManager.Mode.PRINT, HudStatus.NO_VALID_FACE);
+            if (checkIceReach) {
+                if (PrinterDebug.ICE_FACE_WAIT.sample()) {
+                    PrinterDebug.log("ice support wait pos={} eye={} reach={}", blockPos,
+                            context.client.player.getEyePosition(), context.client.player.blockInteractionRange());
+                }
+                return PrintPlacementResult.deferred(false);
+            }
             // A missing neighbour blocks only this position. Other targets can still place this tick.
             return PrintPlacementResult.failure(false, false);
         }
@@ -133,7 +141,9 @@ public final class PrintPlacementExecutor {
         boolean wireAdjustment = deviceClick && context.requiredState.is(Blocks.REDSTONE_WIRE)
                 && context.currentState.is(Blocks.REDSTONE_WIRE);
         boolean emptyHandAdjustment = diodeAdjustment || wireAdjustment && requiredItems.length == 1 && requiredItems[0] == Items.AIR;
-        Vec3 hitModifier = this.litematica.usePrecisionPlacement(blockPos, context.requiredState);
+        // The temporary ice has no placement properties. Encoding the final slab/stair here
+        // would replace the actual support-face hit with coordinates for a different block.
+        Vec3 hitModifier = placingIce ? null : this.litematica.usePrecisionPlacement(blockPos, context.requiredState);
         boolean warehouseConfigured = Configs.Special.VOID_WAREHOUSE_DIRECT_PLACE.getBooleanValue();
         boolean warehouseEligible = warehouseConfigured && VoidWarehousePlacementPolicy.supports(action, requiredItems, hitModifier);
         if (warehouseEligible && VoidWarehousePlacementNetwork.isNegotiating()) {
@@ -222,7 +232,7 @@ public final class PrintPlacementExecutor {
         var plan = new PrintPlacementPlan(
                 this, context, action, taskAction, onDeferredCancel, blockPos, player,
                 requiredItems, requiredStackPredicate, warehousePlace, diodeAdjustment, wireAdjustment,
-                checkIceSupportReach, side, collisionFree, hitModifier, rejectedIceNonce);
+                side, collisionFree, hitModifier, rejectedIceNonce);
         return PrintPlacementMaterials.prepare(plan, boxedFallback, emptyHandAdjustment);
     }
 

@@ -1,6 +1,7 @@
 //#if MC == 260100 || MC == 260300
 package me.aleksilassila.litematica.printer.handler.handlers.bedrock;
 
+import fi.dy.masa.litematica.util.EasyPlaceProtocol;
 import fi.dy.masa.litematica.world.SchematicWorldHandler;
 import java.util.ArrayList;
 import java.util.List;
@@ -60,7 +61,72 @@ class WaterIcePlacementQueueTest {
         }
     }
 
-    @ParameterizedTest @ValueSource(strings = {"flow", "source", "secondSource", "finished", "schematicReplaced", "schematicCleared", "skipWaterlogged"})
+    @ParameterizedTest @ValueSource(strings = {"near", "edge", "otherSide", "rangeOff"})
+    void temporaryIceClicksAReachablePhysicalFaceEvenWithPrecisionPlacement(String scenario) throws Exception {
+        boolean precision = Configs.Print.EASY_PLACE_PROTOCOL.getBooleanValue();
+        boolean reserve = Configs.Print.PRINT_RESERVE_ITEMS.getBooleanValue();
+        var holder = SchematicWorldHandler.INSTANCE;
+        Object previousSchematic = get(holder, SchematicWorldHandler.class, "world");
+        try (var f = new WaterSupportRegressionTest.WaterFixture()) {
+            set(f.client, net.minecraft.client.Minecraft.class, "gameDirectory", new java.io.File("."));
+            set(holder, SchematicWorldHandler.class, "world", f.schematic);
+            var protocol = fi.dy.masa.litematica.config.Configs.Generic.EASY_PLACE_PROTOCOL;
+            var oldProtocol = protocol.getOptionListValue();
+            try {
+                protocol.setOptionListValue(EasyPlaceProtocol.V3);
+                Configs.Print.EASY_PLACE_PROTOCOL.setBooleanValue(true);
+                Configs.Print.PRINT_RESERVE_ITEMS.setBooleanValue(false);
+                Configs.Core.CHECK_PLAYER_INTERACTION_RANGE.setBooleanValue(!scenario.equals("rangeOff"));
+                var broker = prepareIce(f);
+                var executor = executor(f, broker);
+                var player = f.client.player;
+                set(player, Entity.class, "position", new Vec3(scenario.equals("near") ? 2 : 5, 64.8, 0.5));
+                assertTrue(player.isWithinBlockInteractionRange(POS.below(), 1.0));
+                if (scenario.equals("otherSide")) f.level.blocks.put(POS.east(), Blocks.STONE.defaultBlockState());
+                var ice = f.build(POS);
+                executor.execute(f.context(POS), ice.action(), ice.actionHandle());
+                if (scenario.equals("edge")) {
+                    assertTrue(f.mining.hits.isEmpty(), "The block box is reachable, but its face center is too far");
+                    assertFalse(f.runtime.hudStats().isPrintPlacementPending(POS));
+                    set(player, Entity.class, "position", new Vec3(4.85, 64.8, 0.5));
+                    executor.execute(f.context(POS), ice.action(), ice.actionHandle());
+                }
+                assertEquals(1, f.mining.hits.size());
+                var hit = f.mining.hits.getFirst();
+                Direction side = scenario.equals("otherSide") ? Direction.EAST : Direction.DOWN;
+                assertEquals(POS.relative(side), hit.getBlockPos());
+                assertEquals(side.getOpposite(), hit.getDirection());
+                assertEquals(Vec3.atCenterOf(POS).relative(side, 0.5), hit.getLocation());
+                if (!scenario.equals("rangeOff")) {
+                    assertTrue(player.getEyePosition().distanceTo(hit.getLocation()) <= player.blockInteractionRange());
+                }
+            } finally {
+                protocol.setOptionListValue(oldProtocol);
+            }
+        } finally {
+            set(holder, SchematicWorldHandler.class, "world", previousSchematic);
+            Configs.Print.EASY_PLACE_PROTOCOL.setBooleanValue(precision);
+            Configs.Print.PRINT_RESERVE_ITEMS.setBooleanValue(reserve);
+        }
+    }
+
+    private static ActionBroker prepareIce(WaterSupportRegressionTest.WaterFixture f) throws Exception {
+        f.installCachedClient(Reference.class.getDeclaredField("MINECRAFT"));
+        f.client.player.getInventory().setItem(0, new ItemStack(Items.ICE, 8));
+        f.mining.hits = new ArrayList<>();
+        f.mining.predictions = new ArrayList<>();
+        var life = new FeatureLifecycle();
+        life.observe("print", true);
+        return new ActionBroker(() -> RuntimeEpoch.INITIAL, () -> life, new ActionManager());
+    }
+
+    private static PrintPlacementExecutor executor(WaterSupportRegressionTest.WaterFixture f, ActionBroker broker) {
+        return new PrintPlacementExecutor(broker, new CooldownUtils(), f.runtime.inventorySwitchGuard(),
+                f.runtime.hudStats(), new MissingMaterialTracker(), new LitematicaAdapter(),
+                new FallingPlacementTracker(), new MaterialRequestCoordinator(List.of(new PlayerInventoryProvider(f.client))));
+    }
+
+    @ParameterizedTest @ValueSource(strings = {"flow", "source", "secondSource", "finished", "schematicReplaced", "schematicCleared", "skipWaterlogged", "moved", "lostSide"})
     void iceRechecksTheLiveTargetWhenItsClickResumesAfterRotation(String afterRotation) throws Exception {
         boolean precision = Configs.Print.EASY_PLACE_PROTOCOL.getBooleanValue();
         boolean reserve = Configs.Print.PRINT_RESERVE_ITEMS.getBooleanValue();
@@ -70,17 +136,15 @@ class WaterIcePlacementQueueTest {
             set(holder, SchematicWorldHandler.class, "world", f.schematic);
             Configs.Print.EASY_PLACE_PROTOCOL.setBooleanValue(false);
             Configs.Print.PRINT_RESERVE_ITEMS.setBooleanValue(false);
-            f.installCachedClient(Reference.class.getDeclaredField("MINECRAFT"));
-            set(f.client.player, Entity.class, "position", Vec3.atCenterOf(POS.north()));
-            f.client.player.getInventory().setItem(0, new ItemStack(Items.ICE, 8));
-            f.mining.hits = new ArrayList<>();
-            f.mining.predictions = new ArrayList<>();
-            var life = new FeatureLifecycle();
-            life.observe("print", true);
-            var broker = new ActionBroker(() -> RuntimeEpoch.INITIAL, () -> life, new ActionManager());
-            var executor = new PrintPlacementExecutor(broker, new CooldownUtils(), f.runtime.inventorySwitchGuard(),
-                    f.runtime.hudStats(), new MissingMaterialTracker(), new LitematicaAdapter(),
-                    new FallingPlacementTracker(), new MaterialRequestCoordinator(List.of(new PlayerInventoryProvider(f.client))));
+            var broker = prepareIce(f);
+            var executor = executor(f, broker);
+            Configs.Core.CHECK_PLAYER_INTERACTION_RANGE.setBooleanValue(true);
+            set(f.client.player, Entity.class, "position", afterRotation.equals("moved")
+                    ? new Vec3(4.85, 64.8, 0.5) : Vec3.atCenterOf(POS.north()));
+            if (afterRotation.equals("lostSide")) {
+                f.level.blocks.put(POS.below(), Blocks.WATER.defaultBlockState());
+                f.level.blocks.put(POS.east(), Blocks.STONE.defaultBlockState());
+            }
             var flow = Blocks.WATER.defaultBlockState().setValue(LiquidBlock.LEVEL, 1);
             f.level.blocks.put(POS, flow);
             if ("secondSource".equals(afterRotation)) f.level.blocks.put(POS.west(), Blocks.WATER.defaultBlockState());
@@ -106,6 +170,10 @@ class WaterIcePlacementQueueTest {
                 Configs.Print.SKIP_WATERLOGGED_BLOCK.setBooleanValue(true);
             } else if (afterRotation.equals("secondSource")) {
                 f.level.blocks.put(POS.east(), Blocks.WATER.defaultBlockState());
+            } else if (afterRotation.equals("moved")) {
+                set(f.client.player, Entity.class, "position", new Vec3(5, 64.8, 0.5));
+            } else if (afterRotation.equals("lostSide")) {
+                f.level.blocks.remove(POS.east());
             }
             var sent = broker.sendQueue(f.client.player);
             if (afterRotation.equals("flow")) {

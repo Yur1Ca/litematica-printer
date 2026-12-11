@@ -1,5 +1,6 @@
 package me.aleksilassila.litematica.printer.guide.guides;
 
+import me.aleksilassila.litematica.printer.PrinterDebug;
 import me.aleksilassila.litematica.printer.config.Configs;
 import me.aleksilassila.litematica.printer.enums.BlockMatchResult;
 import me.aleksilassila.litematica.printer.guide.Guide;
@@ -9,11 +10,14 @@ import me.aleksilassila.litematica.printer.printer.action.Action;
 import me.aleksilassila.litematica.printer.utils.minecraft.BlockStateUtils;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.CrossCollisionBlock;
+import net.minecraft.world.level.block.FallingBlock;
 import net.minecraft.world.level.block.ObserverBlock;
 import net.minecraft.world.level.block.WallBlock;
 import net.minecraft.world.level.block.piston.PistonBaseBlock;
 import net.minecraft.world.level.block.state.properties.Property;
+import org.jetbrains.annotations.Nullable;
 
 import java.util.*;
 
@@ -31,9 +35,7 @@ public class ObserverGuide extends Guide {
         Direction facing = getProperty(requiredState, ObserverBlock.FACING).orElseThrow();
 
         if (!Configs.Print.SAFELY_OBSERVER.getBooleanValue()) {
-            return Result.success(new Action()
-                    .setLookDirection(facing)
-                    .setNeedWaitModifyLook());
+            return Result.success(placementAction(facing));
         }
 
         // 安全放置模式
@@ -49,56 +51,40 @@ public class ObserverGuide extends Guide {
             BlockStateUtils.getCrossCollisionBlock(facing.getOpposite()).ifPresent(inputPropertiesToIgnore::add);
         }
 
-        BlockMatchResult inputState = BlockMatchResult.compare(input, inputPropertiesToIgnore.toArray(new Property<?>[0]));
-        BlockMatchResult outputState = BlockMatchResult.compare(output);
-
-        // 输入端与输出端均正确
-        if (inputState == BlockMatchResult.CORRECT && outputState == BlockMatchResult.CORRECT) {
-            if (!isObserverInputChainReady(input)) {
-                return Result.SKIP;
+        BlockMatchResult inputState = compareInput(input, inputPropertiesToIgnore.toArray(new Property<?>[0]));
+        if (inputState != BlockMatchResult.CORRECT) {
+            if (inputState != BlockMatchResult.WRONG_STATE && !output.requiredState.isAir()
+                    && output.currentState.isAir() && input.requiredState.getBlock() instanceof WallBlock) {
+                return Result.success(placementAction(facing).setCooldownTicksOverride(2));
             }
-            return Result.success(placementAction(facing));
+            // Completing a face-to-face pair would start an observer clock, even with air behind it.
+            boolean facingPair = input.requiredState.is(Blocks.OBSERVER)
+                    && input.requiredState.getValue(ObserverBlock.FACING) == facing.getOpposite();
+            return waitFor(facingPair ? "facing_pair" : "input", input);
         }
 
-        // 输入端正确但输出端有问题
-        if (inputState == BlockMatchResult.CORRECT) {
+        SchematicBlockContext blocker = findChainBlocker(input);
+        if (blocker != null) {
+            return waitFor(blocker.blockPos.equals(blockPos) ? "cycle" : "chain", blocker);
+        }
+        if (BlockMatchResult.compare(output) != BlockMatchResult.CORRECT) {
             // 检查输入端后面的落地方块链
             SchematicBlockContext temp = input;
-            while (temp.requiredState.getBlock() instanceof net.minecraft.world.level.block.FallingBlock) {
+            while (temp.requiredState.getBlock() instanceof FallingBlock) {
                 SchematicBlockContext offset = temp.offset(Direction.DOWN);
                 if (BlockMatchResult.compare(offset) != BlockMatchResult.CORRECT) {
-                    return Result.SKIP;
+                    return waitFor("falling_support", offset);
                 }
                 temp = offset;
-            }
-            if (!isObserverInputChainReady(input)) {
-                return Result.SKIP;
             }
 
             // 侦测器隔空激活活塞检查
             for (Direction direction : Direction.values()) {
+                if (direction == facing) continue;
                 SchematicBlockContext offset = output.offset(direction);
-                if (offset.blockPos.equals(output.blockPos)) continue;
-                if (offset.blockPos.equals(input.blockPos)) continue;
-                if (offset.blockPos.equals(blockPos)) continue;
-                if (offset.requiredState.getBlock() instanceof PistonBaseBlock) {
-                    if (!offset.currentState.isAir()) {
-                        return Result.SKIP;
-                    }
+                if (offset.requiredState.getBlock() instanceof PistonBaseBlock && !offset.currentState.isAir()) {
+                    return waitFor("output_piston", offset);
                 }
-            }
-        } else if (inputState == BlockMatchResult.WRONG_STATE) {
-            return Result.SKIP;
-        } else {
-            if (!output.requiredState.isAir()) {
-                if (output.currentState.isAir() && input.requiredState.getBlock() instanceof WallBlock) {
-                    return Result.success(placementAction(facing).setCooldownTicksOverride(2));
-                }
-                return Result.SKIP;
-            } else {
-                // 输出端为空不代表输入端已经安全。安全模式必须等侦测面链条就绪，
-                // 否则放置瞬间仍可能产生非原理图预期的更新脉冲。
-                return Result.SKIP;
             }
         }
 
@@ -107,7 +93,25 @@ public class ObserverGuide extends Guide {
 
     @Override
     protected Result onBuildActionWrongState(BlockMatchResult state) {
+        return waitFor("observer_state", context);
+    }
+
+    private Result waitFor(String reason, SchematicBlockContext blocker) {
+        if (PrinterDebug.OBSERVER_WAIT.sample()) {
+            PrinterDebug.log("observer wait pos={} facing={} reason={} blocker={} required={} actual={}",
+                    blockPos, requiredState.getValue(ObserverBlock.FACING), reason, blocker.blockPos,
+                    blocker.requiredState, blocker.currentState);
+        }
         return Result.SKIP;
+    }
+
+    private static BlockMatchResult compareInput(SchematicBlockContext input, Property<?>... ignored) {
+        // Cave air needs no placement. Do not treat unloaded/void cells or replaceable blocks as ready.
+        if (input.requiredState.is(Blocks.AIR) && input.currentState.is(Blocks.CAVE_AIR)
+                || input.requiredState.is(Blocks.CAVE_AIR) && input.currentState.is(Blocks.AIR)) {
+            return BlockMatchResult.CORRECT;
+        }
+        return BlockMatchResult.compare(input, ignored);
     }
 
     private static Action placementAction(Direction facing) {
@@ -117,22 +121,27 @@ public class ObserverGuide extends Guide {
     }
 
     static boolean isObserverInputChainReady(SchematicBlockContext start) {
+        return compareInput(start) == BlockMatchResult.CORRECT && findChainBlocker(start) == null;
+    }
+
+    private static @Nullable SchematicBlockContext findChainBlocker(SchematicBlockContext start) {
+        if (!(start.requiredState.getBlock() instanceof ObserverBlock)) return null;
         Set<BlockPos> visited = new HashSet<>();
         SchematicBlockContext temp = start;
         while (temp.requiredState.getBlock() instanceof ObserverBlock) {
             if (!visited.add(temp.blockPos)) {
-                return true;
+                return null;
             }
             Direction tempFacing = BlockStateUtils.getProperty(temp.requiredState, ObserverBlock.FACING).orElse(null);
             if (tempFacing == null) {
-                return false;
+                return temp;
             }
             SchematicBlockContext offset = temp.offset(tempFacing);
-            if (BlockMatchResult.compare(offset) != BlockMatchResult.CORRECT) {
-                return false;
+            if (compareInput(offset) != BlockMatchResult.CORRECT) {
+                return offset;
             }
             temp = offset;
         }
-        return true;
+        return null;
     }
 }

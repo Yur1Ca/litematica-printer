@@ -46,7 +46,6 @@ record PrintPlacementPlan(
         boolean warehousePlace,
         boolean diodeAdjustment,
         boolean wireAdjustment,
-        boolean checkIceSupportReach,
         Direction side,
         @Nullable BooleanSupplier collisionFree,
         @Nullable Vec3 hitModifier,
@@ -75,11 +74,7 @@ record PrintPlacementPlan(
             return PrintPlacementResult.cancelled(false);
         }
         if (taskAction instanceof WaterPrintTask.IcePlacement ice
-                && !executor.actionBroker.setQueueValidity(() ->
-                        executor.litematica.schematicWorld() == context.schematic && ice.canSend(context)
-                        && collisionFree.getAsBoolean()
-                        && (!checkIceSupportReach || context.client.player.isWithinBlockInteractionRange(
-                                blockPos.relative(side), 1.0)))) {
+                && !executor.actionBroker.setQueueValidity(() -> canSendIce(ice))) {
             executor.actionBroker.cancelQueue();
             return PrintPlacementResult.cancelled(false);
         }
@@ -251,6 +246,16 @@ record PrintPlacementPlan(
             case NO_QUEUED_ACTION -> HudStatus.ACTION_NOT_QUEUED;
             default -> HudStatus.ACTION_NOT_SENT;
         };
+    }
+
+    private boolean canSendIce(WaterPrintTask.IcePlacement ice) {
+        if (context.client.player != player || executor.litematica.schematicWorld() != context.schematic
+                || !ice.canSend(context)) return false;
+        BlockPos support = blockPos.relative(side);
+        return (!Configs.Core.CHECK_PLAYER_INTERACTION_RANGE.getBooleanValue()
+                || WaterPlacementRules.canReachIceFace(player, support, side.getOpposite()))
+                && Action.isUsableSupport(context.level, support, context.level.getBlockState(support))
+                && collisionFree.getAsBoolean();
     }
 
     private static boolean getUseShift(SchematicBlockContext context, Action action, Direction side) {

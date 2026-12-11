@@ -150,6 +150,61 @@ class PrintScanRecoveryTest {
         }
     }
 
+    @ParameterizedTest @ValueSource(booleans = {false, true})
+    void safeObserversRetryInInputOrderWithCaveAirAtTheEndOfTheChain(boolean sorted) throws Exception {
+        boolean previous = Configs.Print.SAFELY_OBSERVER.getBooleanValue();
+        try (var f = new Fixture(sorted, 0)) {
+            Configs.Print.SAFELY_OBSERVER.setBooleanValue(true);
+            BlockPos first = new BlockPos(2, 0, 2), second = first.east(), end = second.east();
+            var observer = Blocks.OBSERVER.defaultBlockState().setValue(ObserverBlock.FACING, Direction.EAST);
+            var section = f.world.chunks.get(0L).getSections()[4];
+            section.setBlockState(2, 0, 2, observer);
+            section.setBlockState(3, 0, 2, observer);
+            f.world.level.world.put(end, Blocks.CAVE_AIR.defaultBlockState());
+            f.handler.liveSource = true;
+            var scope = new PrinterBox(2, 0, 2, 3, 0, 2);
+            f.world.tick(10);
+            var candidates = ScanIntegrationFixture.drain(f.handler.positions(scope));
+            assertEquals(2, candidates.size());
+            assertTrue(candidates.containsAll(List.of(first, second)));
+            assertFalse(f.handler.canIterationBlockPos(first));
+            assertTrue(f.handler.canIterationBlockPos(second), "The input is already empty in the live cave");
+            f.world.level.world.put(second, observer);
+            f.world.cache.invalidate(second);
+            f.world.tick(14);
+            assertEquals(first, f.handler.positions(scope).iterator().next());
+            assertTrue(f.handler.canIterationBlockPos(first), "The same air rule applies down the chain");
+            f.world.level.world.put(end, Blocks.VOID_AIR.defaultBlockState());
+            assertFalse(f.handler.canIterationBlockPos(first), "Void air cannot confirm a ready input");
+            f.world.level.world.put(end, Blocks.STONE.defaultBlockState());
+            assertFalse(f.handler.canIterationBlockPos(first), "A real obstruction must still block the chain");
+        } finally {
+            Configs.Print.SAFELY_OBSERVER.setBooleanValue(previous);
+        }
+    }
+
+    @Test void emptyFaceToFaceObserversStayProtectedUntilSafetyIsDisabled() throws Exception {
+        boolean previous = Configs.Print.SAFELY_OBSERVER.getBooleanValue();
+        try (var f = new Fixture(true, 2)) {
+            var section = f.world.chunks.get(0L).getSections()[4];
+            var observer = Blocks.OBSERVER.defaultBlockState();
+            BlockPos first = new BlockPos(8, 0, 8);
+            section.setBlockState(8, 0, 8, observer.setValue(ObserverBlock.FACING, Direction.EAST));
+            section.setBlockState(9, 0, 8, observer.setValue(ObserverBlock.FACING, Direction.WEST));
+            Configs.Print.SAFELY_OBSERVER.setBooleanValue(true);
+            assertFalse(f.handler.canIterationBlockPos(first));
+            assertFalse(f.handler.canIterationBlockPos(first.east()));
+            f.world.level.world.put(first.east(), observer.setValue(ObserverBlock.FACING, Direction.WEST));
+            assertFalse(f.handler.canIterationBlockPos(first), "Do not close an existing feedback loop");
+            f.world.level.world.remove(first.east());
+            Configs.Print.SAFELY_OBSERVER.setBooleanValue(false);
+            assertTrue(f.handler.canIterationBlockPos(first));
+            assertTrue(f.handler.canIterationBlockPos(first.east()));
+        } finally {
+            Configs.Print.SAFELY_OBSERVER.setBooleanValue(previous);
+        }
+    }
+
     @ParameterizedTest @ValueSource(booleans = {true, false})
     void pistonBelowAnUpwardObserverWaitsForItsRailOnlyWhenTheObserverExists(boolean schematicHasObserver) throws Exception {
         boolean previous = Configs.Print.SAFELY_OBSERVER.getBooleanValue();
@@ -430,7 +485,8 @@ class PrintScanRecoveryTest {
         Iterable<BlockPos> normalPositions;
         private TestPrintHandler() { super(null); }
         @Override protected BlockPos peekQueuedIterationTarget() { return super.peekQueuedIterationTarget(); }
-        Iterable<BlockPos> positions() { return super.getIterationPositions(new PrinterBox(BlockPos.ZERO)); }
+        Iterable<BlockPos> positions() { return positions(new PrinterBox(BlockPos.ZERO)); }
+        Iterable<BlockPos> positions(PrinterBox scope) { return super.getIterationPositions(scope); }
         void runtimeReset() { super.onRuntimeReset(); }
         void unusedAction() { setIterationConsumedEffectiveExecution(false); }
         @Override protected Predicate<BlockPos> createSelectionRangePredicate() { return pos -> true; }

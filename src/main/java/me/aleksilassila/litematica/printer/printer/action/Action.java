@@ -20,6 +20,7 @@ import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.*;
+import java.util.function.BiPredicate;
 import java.util.function.Predicate;
 import net.minecraft.world.item.ItemStack;
 
@@ -144,8 +145,15 @@ public class Action {
         return getValidSide(world, pos, null);
     }
 
-    @SuppressWarnings("SequencedCollectionMethodCanBeUsed")
     public @Nullable Direction getValidSide(ClientLevel world, BlockPos pos, @Nullable LocalPlayer reachFrom) {
+        return findValidSide(world, pos, reachFrom == null ? null
+                : (support, face) -> reachFrom.isWithinBlockInteractionRange(support, 1.0));
+    }
+
+    /** Apply any hit restriction while choosing the support, so a later face can still win. */
+    @SuppressWarnings("SequencedCollectionMethodCanBeUsed")
+    public @Nullable Direction findValidSide(ClientLevel world, BlockPos pos,
+                                              @Nullable BiPredicate<BlockPos, Direction> reachable) {
         List<Direction> orderedSides = getOrderedSides();
         if (!clicksSupportBlock()) {
             return orderedSides.isEmpty() ? null : orderedSides.get(0);
@@ -157,9 +165,9 @@ public class Action {
         BlockState currentState = world.getBlockState(pos);
         for (Direction side : orderedSides) {
             BlockPos neighborPos = pos.relative(side);
-            if (reachFrom != null && !reachFrom.isWithinBlockInteractionRange(neighborPos, 1.0)) continue;
+            if (reachable != null && !reachable.test(neighborPos, side.getOpposite())) continue;
             BlockState neighborState = world.getBlockState(neighborPos);
-            if (PrinterUtils.canBeClicked(world, neighborPos) && !BlockUtils.isReplaceable(neighborState)) {
+            if (isUsableSupport(world, neighborPos, neighborState)) {
                 if (firstValidSide == null) {
                     firstValidSide = side;
                 }
@@ -170,6 +178,10 @@ public class Action {
             }
         }
         return firstValidSide;
+    }
+
+    public static boolean isUsableSupport(ClientLevel world, BlockPos pos, BlockState state) {
+        return PrinterUtils.canBeClicked(world, pos) && !BlockUtils.isReplaceable(state);
     }
 
     private static void sortSidesByPlayerView(List<Direction> sides, BlockPos pos) {

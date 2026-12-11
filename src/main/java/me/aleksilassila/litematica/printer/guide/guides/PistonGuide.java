@@ -42,7 +42,7 @@ public class PistonGuide extends Guide {
             // Only an existing observer with its output toward this piston can pulse it now.
             if (!(neighbor.getBlock() instanceof ObserverBlock) || neighbor.getValue(ObserverBlock.FACING) != direction) continue;
             SchematicBlockContext input = context.offset(direction, 2);
-            if (BlockMatchResult.compare(input) != BlockMatchResult.CORRECT || !ObserverGuide.isObserverInputChainReady(input)) {
+            if (!ObserverGuide.isObserverInputChainReady(input)) {
                 return false;
             }
         }

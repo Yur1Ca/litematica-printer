@@ -125,6 +125,14 @@ final class WaterPlacementRules {
                 && supportsIceWater(level.getBlockState(pos.below()));
     }
 
+    static boolean canReachIceFace(LocalPlayer player, BlockPos support, Direction face) {
+        // Ice always clicks the shared face center. The server's extra block-box allowance
+        // does not mean that this point is within the player's actual reach.
+        double reach = player.blockInteractionRange();
+        Vec3 hit = Vec3.atCenterOf(support).relative(face, 0.5D);
+        return player.getEyePosition().distanceToSqr(hit) <= reach * reach;
+    }
+
     @SuppressWarnings("deprecation")
     static boolean supportsIceWater(BlockState belowState) {
         // Match IceBlock.playerDestroy: collision and contained fluid do not imply water support.

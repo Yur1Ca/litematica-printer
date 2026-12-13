@@ -358,6 +358,7 @@ public class PrintHandler extends FeatureModuleBase {
         if (this.targets.hasPendingHandSwitch()) {
             this.targets.resumeHandSwitch(this.level.getGameTime(), this.inventorySwitchGuard::matchesCurrentHand);
         }
+        me.aleksilassila.litematica.printer.guide.guides.LeavesGuide.tickRepairs(this.level, this.litematica.schematicWorld());
         this.printTasks.tick(this.level, this.litematica.schematicWorld());
         this.updatePrintSkipCache();
         if (this.targets.setSortedMode(Configs.Print.PRINT_SORT_TARGETS.getBooleanValue())) {
@@ -379,6 +380,7 @@ public class PrintHandler extends FeatureModuleBase {
         this.previewChecks = null;
         this.scanEngine.resetOwner("print_sorted");
         RailGuide.clearRepairState();
+        me.aleksilassila.litematica.printer.guide.guides.LeavesGuide.clearRepairState();
         this.action = null;
         this.printTaskAction = null;
         this.ctx = null;

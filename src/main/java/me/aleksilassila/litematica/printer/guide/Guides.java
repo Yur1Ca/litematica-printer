@@ -225,6 +225,7 @@ public class Guides {
         // ============================================================
         // 默认指南（最低优先级，兜底所有未被上面接管的方块）
         // ============================================================
+        register(LeavesGuide::new, LeavesBlock.class);
         register(DefaultGuide::new);
     }
 
@@ -254,6 +255,7 @@ public class Guides {
         );
         for (GuideRegistration registration : matching) {
             Guide guide = registration.create(context);
+            if (guide instanceof LeavesGuide leaves) leaves.setRepairAllowed(repairAllowed);
             if (!guide.canExecute()) {
                 continue;
             }

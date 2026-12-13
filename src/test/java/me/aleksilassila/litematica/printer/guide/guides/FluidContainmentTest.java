@@ -1,0 +1,154 @@
+package me.aleksilassila.litematica.printer.guide.guides;
+
+import me.aleksilassila.litematica.printer.utils.minecraft.FluidContainment;
+import net.minecraft.SharedConstants;
+import net.minecraft.core.BlockPos;
+import net.minecraft.server.Bootstrap;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.LiquidBlock;
+import net.minecraft.world.level.block.state.BlockState;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+
+import java.util.HashMap;
+import java.util.Map;
+import java.util.function.Predicate;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+class FluidContainmentTest {
+    private static final BlockPos SOURCE = new BlockPos(0, 64, 0);
+    private final Map<BlockPos, BlockState> planned = new HashMap<>();
+    private final Map<BlockPos, BlockState> actual = new HashMap<>();
+
+    @BeforeAll
+    static void bootstrapMinecraft() {
+        SharedConstants.tryDetectVersion();
+        Bootstrap.bootStrap();
+    }
+
+    private boolean ready(BlockState source, Predicate<BlockPos> readable, Predicate<BlockPos> pending) {
+        planned.put(SOURCE, source);
+        return new FluidContainment().isReady(0L, SOURCE, source,
+                pos -> planned.getOrDefault(pos, Blocks.AIR.defaultBlockState()),
+                pos -> actual.getOrDefault(pos, Blocks.AIR.defaultBlockState()), readable, pending);
+    }
+
+    private boolean ready(FluidContainment cache, long tick, BlockPos source, BlockState goal) {
+        return cache.isReady(tick, source, goal,
+                pos -> planned.getOrDefault(pos, Blocks.AIR.defaultBlockState()),
+                pos -> actual.getOrDefault(pos, Blocks.AIR.defaultBlockState()), pos -> true, pos -> false);
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {4096, 4097, 8193})
+    void largeFootprintCompletesAcrossTicksAndSharesItsResult(int size) {
+        var water = Blocks.WATER.defaultBlockState();
+        var stone = Blocks.STONE.defaultBlockState();
+        for (int i = 0; i < size; i++) {
+            BlockPos pos = SOURCE.offset(i % 96, 0, i / 96);
+            planned.put(pos, water);
+            planned.put(pos.below(), stone);
+            actual.put(pos.below(), stone);
+        }
+        var cache = new FluidContainment();
+        assertFalse(ready(cache, 0, SOURCE, water));
+        for (int i = 0; i < 100; i++) assertFalse(ready(cache, 0, SOURCE, water));
+        long tick = 1;
+        while (tick < 100 && !ready(cache, tick, SOURCE, water)) tick++;
+        assertTrue(tick < 100, "No hard 4096-cell cap");
+        BlockPos remote = SOURCE.offset((size - 1) % 96, 0, (size - 1) / 96);
+        assertTrue(ready(cache, tick, remote, water));
+        BlockPos remoteFloor = remote.below();
+        actual.remove(remoteFloor);
+        cache.invalidate(remoteFloor);
+        assertFalse(ready(cache, tick + 1, SOURCE, water));
+        actual.put(remoteFloor, stone);
+        cache.invalidate(remoteFloor);
+        assertTrue(ready(cache, tick + 2, SOURCE, water));
+        cache.invalidateChunk(remoteFloor.getX() >> 4, remoteFloor.getZ() >> 4);
+        assertFalse(ready(cache, tick + 3, SOURCE, water));
+    }
+
+    @Test
+    void fluidUpdatesReuseTopologyButOppositeFluidRevokesReady() {
+        var water = Blocks.WATER.defaultBlockState();
+        planned.put(SOURCE, water);
+        planned.put(SOURCE.east(), water);
+        var cache = new FluidContainment();
+        assertTrue(ready(cache, 0, SOURCE, water));
+        actual.put(SOURCE.east(), water);
+        cache.invalidate(SOURCE.east());
+        assertTrue(ready(cache, 1, SOURCE, water));
+        actual.put(SOURCE.east(), Blocks.LAVA.defaultBlockState());
+        cache.invalidate(SOURCE.east());
+        assertFalse(ready(cache, 2, SOURCE, water));
+    }
+
+    @Test
+    void sameTickBoundaryInvalidationRevokesCachedReady() {
+        var water = Blocks.WATER.defaultBlockState();
+        var stone = Blocks.STONE.defaultBlockState();
+        planned.put(SOURCE, water);
+        planned.put(SOURCE.below(), stone);
+        actual.put(SOURCE.below(), stone);
+        var cache = new FluidContainment();
+        assertTrue(ready(cache, 0, SOURCE, water));
+        cache.invalidate(SOURCE.offset(100, 0, 100));
+        assertTrue(ready(cache, 0, SOURCE, water));
+        actual.remove(SOURCE.below());
+        cache.invalidate(SOURCE.below());
+        assertFalse(ready(cache, 0, SOURCE, water));
+        actual.put(SOURCE.below(), stone);
+        cache.invalidate(SOURCE.below());
+        assertTrue(ready(cache, 0, SOURCE, water));
+    }
+
+    @Test
+    void waterWaitsForFloorAndWallAndConfirmation() {
+        var water = Blocks.WATER.defaultBlockState();
+        var stone = Blocks.STONE.defaultBlockState();
+        planned.put(SOURCE.below(), stone);
+        planned.put(SOURCE.east(), stone);
+        assertFalse(ready(water, p -> true, p -> false));
+        actual.put(SOURCE.below(), stone);
+        assertFalse(ready(water, p -> true, p -> false));
+        actual.put(SOURCE.east(), stone);
+        assertFalse(ready(water, p -> true, SOURCE.east()::equals));
+        assertTrue(ready(water, p -> true, p -> false));
+    }
+
+    @Test
+    void lavaWaitsForRemoteBoundaryAlongIntendedFlow() {
+        var lava = Blocks.LAVA.defaultBlockState();
+        var wall = SOURCE.east().east();
+        planned.put(SOURCE.east(), lava.setValue(LiquidBlock.LEVEL, 1));
+        planned.put(wall, Blocks.STONE.defaultBlockState());
+        assertFalse(ready(lava, p -> true, p -> false));
+        actual.put(wall, Blocks.STONE.defaultBlockState());
+        assertTrue(ready(lava, p -> true, p -> false));
+        actual.remove(wall);
+        assertFalse(ready(lava, p -> true, p -> false));
+    }
+
+    @Test
+    void openWaterfallDoesNotRequireUnplannedWalls() {
+        var water = Blocks.WATER.defaultBlockState();
+        planned.put(SOURCE.below(), water.setValue(LiquidBlock.LEVEL, 8));
+        assertTrue(ready(water, p -> true, p -> false));
+        assertFalse(ready(water, p -> !p.equals(SOURCE.below()), p -> false));
+    }
+
+    @Test
+    void oppositeFluidAndWrongBoundaryBlockPouring() {
+        var lava = Blocks.LAVA.defaultBlockState();
+        actual.put(SOURCE.east(), Blocks.WATER.defaultBlockState());
+        assertFalse(ready(lava, p -> true, p -> false));
+        actual.clear();
+        planned.put(SOURCE.east(), Blocks.STONE.defaultBlockState());
+        actual.put(SOURCE.east(), Blocks.DIRT.defaultBlockState());
+        assertFalse(ready(lava, p -> true, p -> false));
+    }
+}

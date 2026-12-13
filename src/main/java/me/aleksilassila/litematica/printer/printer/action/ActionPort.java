@@ -53,6 +53,8 @@ public interface ActionPort {
 
     default boolean setWaterSurfacePlacement() { return false; }
 
+    default boolean setBucketPlacement(BlockState goal) { return false; }
+
     boolean setQueueCompletionListener(@Nullable Consumer<SendResult> completionListener);
 
     default void onQueuedUseItemOnSent(IntConsumer listener) { }

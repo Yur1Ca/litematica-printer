@@ -117,6 +117,10 @@ public final class ActionBroker implements RuntimeComponent, ActionPort {
         return this.activeTicket != null && this.delegate.setWaterSurfacePlacement();
     }
 
+    @Override public boolean setBucketPlacement(BlockState goal) {
+        return this.activeTicket != null && this.delegate.setBucketPlacement(goal);
+    }
+
     public boolean setQueueCompletionListener(@Nullable Consumer<SendResult> completionListener) {
         return this.delegate.setQueueCompletionListener(
                 completionListener == null ? null : result -> completionListener.accept(from(result))

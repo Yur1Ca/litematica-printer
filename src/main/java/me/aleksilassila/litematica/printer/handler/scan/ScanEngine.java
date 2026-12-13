@@ -46,6 +46,8 @@ public final class ScanEngine implements RuntimeComponent {
 
     public RuntimeTiming timing() { return this.cache.timing(); }
 
+    public me.aleksilassila.litematica.printer.utils.minecraft.FluidContainment fluidContainment() { return this.cache.fluidContainment(); }
+
     public void clear() {
         this.cache.clear();
     }

@@ -13,6 +13,7 @@ import me.aleksilassila.litematica.printer.printer.SchematicBlockContext;
 import me.aleksilassila.litematica.printer.printer.action.Action;
 import me.aleksilassila.litematica.printer.printer.action.ActionPort;
 import me.aleksilassila.litematica.printer.printer.action.ClickAction;
+import me.aleksilassila.litematica.printer.printer.action.BucketPlacementAction;
 import me.aleksilassila.litematica.printer.utils.ConfigUtils;
 import me.aleksilassila.litematica.printer.utils.minecraft.DirectionUtils;
 import net.minecraft.client.player.LocalPlayer;
@@ -75,6 +76,16 @@ record PrintPlacementPlan(
         }
         if (taskAction instanceof WaterPrintTask.IcePlacement ice
                 && !executor.actionBroker.setQueueValidity(() -> canSendIce(ice))) {
+            executor.actionBroker.cancelQueue();
+            return PrintPlacementResult.cancelled(false);
+        }
+        if (action instanceof BucketPlacementAction && !executor.actionBroker.setQueueValidity(() ->
+                context.client.level == context.level && context.client.player == player
+                && executor.litematica.schematicWorld() == context.schematic
+                && context.schematic.getBlockState(blockPos).equals(context.requiredState)
+                && ConfigUtils.canInteracted(blockPos)
+                && !executor.hudStats.isPrintPlacementPending(blockPos)
+                && executor.bucketReady(context))) {
             executor.actionBroker.cancelQueue();
             return PrintPlacementResult.cancelled(false);
         }
@@ -193,6 +204,7 @@ record PrintPlacementPlan(
     }
 
     private void recordPlacementSent(@Nullable Item inventoryMaterial, int sequence) {
+        executor.fluidContainment.invalidate(context.blockPos);
         executor.protectMaterial(context, inventoryMaterial);
         me.aleksilassila.litematica.printer.render.OperationHighlights.emit(context.blockPos,
                 action instanceof me.aleksilassila.litematica.printer.printer.action.ClickAction

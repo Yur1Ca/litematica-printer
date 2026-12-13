@@ -189,6 +189,15 @@ public final class PrintWorkflowScheduler {
     public PrintTaskBuildResult buildAction(SchematicBlockContext context) {
         this.observeManualWaterSource(context.level, context.schematic);
         long key = context.blockPos.asLong();
+        if (me.aleksilassila.litematica.printer.utils.minecraft.BucketPlacement.enabledFor(
+                context.requiredState,
+                me.aleksilassila.litematica.printer.config.Configs.Print.PRINT_ICE_FOR_WATER.getBooleanValue(),
+                me.aleksilassila.litematica.printer.config.Configs.Print.SKIP_WATERLOGGED_BLOCK.getBooleanValue())) {
+            // A previous manual-water decision must not suppress the explicitly selected bucket path.
+            this.manualWaterTargets.remove(key);
+            if (this.tasks.get(context.blockPos) instanceof WaterPrintTask) this.remove(context.blockPos);
+            return PrintTaskBuildResult.PASS;
+        }
         BlockState manualTarget = this.manualWaterTargets.get(key);
         if (manualTarget != null) {
             if (manualTarget.equals(context.requiredState)) return withoutAutomaticWater(context.requiredState);

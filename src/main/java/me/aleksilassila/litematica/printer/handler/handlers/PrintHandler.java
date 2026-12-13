@@ -111,7 +111,7 @@ public class PrintHandler extends IterationHandler {
                 this.missingMaterials,
                 this.litematica,
                 this.fallingPlacements,
-                runtime.materialRequests());
+                runtime.materialRequests(), this.scanEngine.fluidContainment());
     }
 
     public SchematicBlockContext getContext() {
@@ -314,6 +314,7 @@ public class PrintHandler extends IterationHandler {
         this.printTasks.resetWorkflows();
         this.fallingPlacements.clear();
         this.placementExecutor.clearMaterialHistory();
+        this.scanEngine.fluidContainment().clear();
         this.targets.clear();
         this.observedActionConfigHash = Integer.MIN_VALUE;
         this.emptyMaterialSlots = 0L;

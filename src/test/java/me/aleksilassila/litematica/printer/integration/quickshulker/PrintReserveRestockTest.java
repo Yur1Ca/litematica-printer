@@ -107,6 +107,37 @@ class PrintReserveRestockTest {
         }
     }
 
+    @Test void perStackModeSkipsProtectedStacksAndResumesOnConsumableDelivery() throws Exception {
+        boolean oldReserve = Configs.Print.PRINT_RESERVE_ITEMS.getBooleanValue();
+        boolean oldMode = Configs.Print.PRINT_RESERVE_PER_STACK.getBooleanValue();
+        int oldCount = Configs.Print.PRINT_RESERVE_ITEM_COUNT.getIntegerValue();
+        try (var f = new MaterialSelectionFixture()) {
+            Configs.Print.PRINT_RESERVE_ITEMS.setBooleanValue(true);
+            Configs.Print.PRINT_RESERVE_PER_STACK.setBooleanValue(true);
+            Configs.Print.PRINT_RESERVE_ITEM_COUNT.setIntegerValue(1);
+            f.player.inventory.setItem(0, new ItemStack(Items.STONE, 1));
+            f.player.inventory.setItem(1, new ItemStack(Items.STONE, 1));
+            f.player.inventory.setItem(3, new ItemStack(Items.STONE, 64));
+            assertEquals(0, f.surplus(f.player.inventory.getItem(0), null, 1));
+            assertEquals(63, f.surplus(f.player.inventory.getItem(3), null, 1));
+            assertTrue(f.items(new Item[]{Items.STONE}, 1));
+            assertEquals(64, f.player.getMainHandItem().getCount());
+            f.player.inventory.setItem(3, new ItemStack(Items.STONE, 1));
+            assertFalse(f.items(new Item[]{Items.STONE}, 1));
+            var request = f.requests.getLast();
+            assertTrue(request.isReservedPrint());
+            assertEquals(1, request.stackReserve());
+            assertNull(request.findAvailableItem(f.player));
+            f.player.inventory.setItem(3, new ItemStack(Items.STONE, 2));
+            assertSame(Items.STONE, request.findAvailableItem(f.player));
+            assertTrue(f.items(new Item[]{Items.STONE}, 1));
+        } finally {
+            Configs.Print.PRINT_RESERVE_ITEMS.setBooleanValue(oldReserve);
+            Configs.Print.PRINT_RESERVE_PER_STACK.setBooleanValue(oldMode);
+            Configs.Print.PRINT_RESERVE_ITEM_COUNT.setIntegerValue(oldCount);
+        }
+    }
+
     @Test void noSupplierDoesNotReclassifyTheReservedStockAsAvailable() throws Exception {
         try (var f = new MaterialSelectionFixture()) {
             var requests = new MaterialRequestCoordinator(List.of(new PlayerInventoryProvider(f.client)));

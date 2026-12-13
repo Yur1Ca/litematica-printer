@@ -347,6 +347,7 @@ public final class QuickShulkerRequestController {
                     || (reservedSourceSlots & (1 << source)) != 0 || !acceptsStoredStack(slot.getItem())) continue;
             if (choice == null) choice = selectTarget(menu, shulkerInventoryMenuSlot);
             if (choice == TargetChoice.NO_SPACE && openingForSupplyReturn && ordinaryPrint && !externalRequestAllowed
+                    && !me.aleksilassila.litematica.printer.utils.PrintReservePolicy.perStackEnabled()
                     && Configs.Print.PRINT_SORT_TARGETS.getBooleanValue() && containerSession.ownsCurrentMenu()) {
                 var upcoming = upcomingPrintMaterials();
                 var returns = sourceReturns(shulkerInventoryMenuSlot, containerSession.sourceBox(),
@@ -410,6 +411,7 @@ public final class QuickShulkerRequestController {
 
     private boolean startPrintBatch(AbstractContainerMenu menu, int source, TargetChoice choice) {
         if (!ordinaryPrint || materialRequest == null || externalRequestAllowed || !containerSession.ownsCurrentMenu()
+                || me.aleksilassila.litematica.printer.utils.PrintReservePolicy.perStackEnabled()
                 || !Configs.Print.PRINT_SORT_TARGETS.getBooleanValue()) return false;
         var upcoming = upcomingPrintMaterials();
         printBatch = PrintShulkerBatch.start(client, menu, upcoming, printReserveCount(), source, choice.target(),
@@ -508,6 +510,7 @@ public final class QuickShulkerRequestController {
 
     private Exchange exchangePriority(LocalPlayer player, int index, ItemStack stack) {
         if (VoidWarehouseTriggerItem.isTrigger(stack)) return Exchange.PROTECTED;
+        if (ordinaryPrint && me.aleksilassila.litematica.printer.utils.PrintReservePolicy.protects(stack)) return Exchange.PROTECTED;
         if (materialRequest != null && materialRequest.isReservedPrint() && materialRequest.acceptsStack(stack)) {
             return Exchange.PROTECTED;
         }
@@ -538,6 +541,8 @@ public final class QuickShulkerRequestController {
     }
 
     private boolean acceptsStoredStack(ItemStack stack) {
+        if (materialRequest != null && materialRequest.stackReserve() >= 0
+                && me.aleksilassila.litematica.printer.utils.PrintReservePolicy.allowance(stack, materialRequest.stackReserve()) <= 0) return false;
         if (this.materialRequest != null && this.materialRequest.requiredComponents() != null) return this.materialRequest.acceptsStack(stack);
         return !stack.isEmpty() && VoidWarehouseTriggerItem.isUsableAsMaterial(stack) && (!this.emptyShulkerOnly
                 || MaterialRequest.isEmptyShulker(stack));

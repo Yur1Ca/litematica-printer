@@ -72,8 +72,12 @@ public final class MaterialSelector {
                 }
                 if (itemStack.getItem().equals(item)) {
                     if (requiresReserve(player, itemStack, reserveCount)) {
-                        if (surplus < 0) surplus = getConsumableSurplus(player, itemStack, null, reserveCount);
-                        if (surplus <= 0) continue;
+                        if (PrintReservePolicy.perStackEnabled()) {
+                            if (PrintReservePolicy.allowance(itemStack, reserveCount) <= 0) continue;
+                        } else {
+                            if (surplus < 0) surplus = getConsumableSurplus(player, itemStack, null, reserveCount);
+                            if (surplus <= 0) continue;
+                        }
                     }
                     boolean needsInventoryConfirmation = !Inventory.isHotbarSlot(slot);
                     if (useSwappedHand && needsInventoryConfirmation && slot < MAIN_INVENTORY_SLOT_COUNT) {
@@ -125,8 +129,12 @@ public final class MaterialSelector {
                 continue;
             }
             if (requiresReserve(player, stack, reserveCount)) {
-                if (surplus < 0) surplus = getConsumableSurplus(player, stack, usable, reserveCount);
-                if (surplus <= 0) continue;
+                if (PrintReservePolicy.perStackEnabled()) {
+                    if (PrintReservePolicy.allowance(stack, reserveCount) <= 0) continue;
+                } else {
+                    if (surplus < 0) surplus = getConsumableSurplus(player, stack, usable, reserveCount);
+                    if (surplus <= 0) continue;
+                }
             }
             boolean needsInventoryConfirmation = !Inventory.isHotbarSlot(slot);
             if (execution.setPickedItemToHand(slot, stack, client, false)) {
@@ -158,6 +166,9 @@ public final class MaterialSelector {
         }
         if (!requiresReserve(player, stack, reserveCount)) {
             return Integer.MAX_VALUE;
+        }
+        if (PrintReservePolicy.perStackEnabled()) {
+            return PrintReservePolicy.allowance(stack, reserveCount);
         }
         Predicate<ItemStack> base = requiredStackPredicate != null
                 ? requiredStackPredicate

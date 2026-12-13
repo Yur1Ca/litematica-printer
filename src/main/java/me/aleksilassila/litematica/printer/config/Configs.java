@@ -513,6 +513,12 @@ public class Configs extends ConfigBuilders implements IConfigHandler {
                 .defaultValue(false)
                 .build();
 
+        // Keep the reserve independently in each consumable stack (opt-in).
+        public static final ConfigBoolean PRINT_RESERVE_PER_STACK = bool("printReservePerStack")
+                .defaultValue(false)
+                .setVisible(PRINT_RESERVE_ITEMS::getBooleanValue)
+                .build();
+
         // 打印耗材保留数量
         public static final ConfigInteger PRINT_RESERVE_ITEM_COUNT = integer("printReserveItemCount")
                 .defaultValue(1)
@@ -606,6 +612,7 @@ public class Configs extends ConfigBuilders implements IConfigHandler {
                 REPAIR_RAIL_SHAPE,
                 PRINT_FORCED_SNEAK,
                 PRINT_RESERVE_ITEMS,
+                PRINT_RESERVE_PER_STACK,
                 PRINT_RESERVE_ITEM_COUNT,
                 BREAK_WRONG_BLOCK,
                 BREAK_EXTRA_BLOCK,

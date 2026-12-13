@@ -5,6 +5,7 @@ import me.aleksilassila.litematica.printer.config.Configs;
 import me.aleksilassila.litematica.printer.enums.QuickShulkerModeType;
 import me.aleksilassila.litematica.printer.runtime.RuntimeAccess;
 import me.aleksilassila.litematica.printer.utils.VoidWarehouseTriggerItem;
+import me.aleksilassila.litematica.printer.utils.PrintReservePolicy;
 import me.aleksilassila.litematica.printer.utils.mods.ModLoadUtils;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.component.DataComponents;
@@ -48,6 +49,10 @@ public final class CarriedShulkerStock {
                     available += stack.getCount();
                 }
                 int count = countInBox(player, slot, stack, candidate, storage);
+                if (reserve > 0 && PrintReservePolicy.perStackEnabled()) {
+                    if (count > 0) return candidate;
+                    continue;
+                }
                 boxed |= count > 0;
                 available += count;
                 if (boxed && available > reserve) return candidate;
@@ -75,6 +80,18 @@ public final class CarriedShulkerStock {
             }
             box = new BoxContents(component, items, counts);
             boxes[slot] = box;
+        }
+        int stackReserve = PrintReservePolicy.activeStackReserve();
+        if (stackReserve >= 0) {
+            int reserved = storage == null || !Configs.Placement.STORE_ORDERLY.getBooleanValue() ? 0
+                    : storage.reservedSourceSlots(player.inventoryMenu.findSlot(player.getInventory(), slot).orElse(-1), stack, box.items);
+            for (int i = 0; i < Math.min(27, box.items.size()); i++) {
+                ItemStack inner = box.items.get(i);
+                if ((reserved & (1 << i)) == 0 && inner.is(candidate)
+                        && VoidWarehouseTriggerItem.isUsableAsMaterial(inner)
+                        && PrintReservePolicy.allowance(inner, stackReserve) > 0) return 1;
+            }
+            return 0;
         }
         int count = box.counts.getOrDefault(candidate, 0);
         if (count == 0 || storage == null || !Configs.Placement.STORE_ORDERLY.getBooleanValue()) return count;

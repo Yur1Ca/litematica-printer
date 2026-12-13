@@ -3,6 +3,7 @@ package me.aleksilassila.litematica.printer.integration.inventory;
 import net.minecraft.core.component.DataComponentPatch;
 import net.minecraft.client.player.LocalPlayer;
 import me.aleksilassila.litematica.printer.utils.InventoryUtils;
+import me.aleksilassila.litematica.printer.utils.PrintReservePolicy;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 
@@ -20,8 +21,14 @@ public record MaterialRequest(
         Source source,
         boolean emptyShulkerOnly,
         DataComponentPatch requiredComponents,
-        Map<Item, Integer> otherReserveMinimums
+        Map<Item, Integer> otherReserveMinimums,
+        int stackReserve
 ) {
+    public MaterialRequest(long token, List<Item> acceptedItems, Item preferredItem, int minimumCount, Source source,
+                           boolean emptyShulkerOnly, DataComponentPatch requiredComponents, Map<Item, Integer> otherReserveMinimums) {
+        this(token, acceptedItems, preferredItem, minimumCount, source, emptyShulkerOnly,
+                requiredComponents, otherReserveMinimums, -1);
+    }
     public MaterialRequest(long token, List<Item> acceptedItems, Item preferredItem, int minimumCount, Source source,
                            boolean emptyShulkerOnly, DataComponentPatch requiredComponents) {
         this(token, acceptedItems, preferredItem, minimumCount, source, emptyShulkerOnly, requiredComponents, null);
@@ -73,6 +80,12 @@ public record MaterialRequest(
 
     /** One newly delivered consumable is enough to retry selection, even for single-item providers. */
     MaterialRequest forReservedPrint(LocalPlayer player) {
+        int reserve = PrintReservePolicy.activeStackReserve();
+        if (reserve >= 0) {
+            // Provider completion requires an actually consumable stack, not a sum of protected stacks.
+            return new MaterialRequest(token, acceptedItems, preferredItem, 1, source,
+                    emptyShulkerOnly, requiredComponents, Map.of(), reserve);
+        }
         int preferredMinimum = 1;
         Map<Item, Integer> others = acceptedItems.size() == 1 ? Map.of() : new HashMap<>();
         for (ItemStack stack : InventoryUtils.getMainStacks(player.getInventory())) {
@@ -89,6 +102,18 @@ public record MaterialRequest(
     public Item findAvailableItem(LocalPlayer player) {
         if (isReservedPrint()) {
             if (player == null) return null;
+            if (stackReserve >= 0) {
+                for (Item item : acceptedItems) {
+                    for (ItemStack stack : InventoryUtils.getMainStacks(player.getInventory())) {
+                        if (stack.is(item) && acceptsStack(stack)
+                                && PrintReservePolicy.allowance(stack, stackReserve) > 0) return item;
+                    }
+                    ItemStack offhand = player.getOffhandItem();
+                    if (offhand.is(item) && acceptsStack(offhand)
+                            && PrintReservePolicy.allowance(offhand, stackReserve) > 0) return item;
+                }
+                return null;
+            }
             for (Item item : acceptedItems) {
                 int needed = item == preferredItem ? minimumCount : otherReserveMinimums.getOrDefault(item, 1);
                 for (ItemStack stack : InventoryUtils.getMainStacks(player.getInventory())) {

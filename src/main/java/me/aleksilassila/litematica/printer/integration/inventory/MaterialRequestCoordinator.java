@@ -246,6 +246,7 @@ public final class MaterialRequestCoordinator implements RuntimeComponent {
         return left.source() == right.source()
                 && left.emptyShulkerOnly() == right.emptyShulkerOnly()
                 && left.isReservedPrint() == reservedPrint && (reservedPrint || left.minimumCount() == right.minimumCount())
+                && (!reservedPrint || left.stackReserve() == me.aleksilassila.litematica.printer.utils.PrintReservePolicy.activeStackReserve())
                 && Objects.equals(left.requiredComponents(), right.requiredComponents())
                 && left.preferredItem() == right.preferredItem()
                 && left.acceptedItems().equals(right.acceptedItems());

@@ -5,6 +5,7 @@ import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.function.Supplier;
+import me.aleksilassila.litematica.printer.config.Configs;
 import me.aleksilassila.litematica.printer.integration.quickshulker.OrderedStorageEntry.WholeReturn;
 import me.aleksilassila.litematica.printer.utils.VoidWarehouseTriggerItem;
 import net.minecraft.client.Minecraft;
@@ -48,6 +49,7 @@ final class PrintShulkerBatch {
                     || slot.getContainerSlot() >= 36 || !slot.getItem().isEmpty()) return null;
             handFree = true;
         } else if (!handFree && !mustMakeRoom) return null;
+        boolean perStack = reserve > 0 && Configs.Print.PRINT_RESERVE_PER_STACK.getBooleanValue();
         var loose = new HashMap<Item, Integer>();
         for (var slot : menu.slots) {
             if (slot.container != player.getInventory()) continue;
@@ -55,6 +57,7 @@ final class PrintShulkerBatch {
             // Some server plugins hold the carried box until close, leaving its own slot temporarily empty.
             if (index < 0 || index >= 36 || index == boxInventorySlot) continue;
             var stack = slot.getItem();
+            if (perStack && !stack.isEmpty() && stack.getCount() <= reserve) continue;
             if (!stack.isEmpty()) loose.merge(stack.getItem(), stack.getCount(), Integer::sum);
             else if (index >= 9 && slot.index != parking && empty.size() < 4) empty.add(slot.index);
         }
@@ -62,6 +65,7 @@ final class PrintShulkerBatch {
         for (int i = 0; i < 27; i++) {
             var stock = menu.getSlot(i).getItem();
             if (i != primary && (reservedSources & (1 << i)) == 0 && !stock.isEmpty()
+                    && (!perStack || stock.getCount() > reserve)
                     && stock.getMaxStackSize() > 1 && stock.getComponentsPatch().isEmpty()
                     && VoidWarehouseTriggerItem.isUsableAsMaterial(stock)) sources.putIfAbsent(stock.getItem(), i);
         }
@@ -77,7 +81,9 @@ final class PrintShulkerBatch {
         }
         var workingSlots = extraSources.isEmpty() ? List.<Integer>of() : additionalHands.get();
         long freeHands = workingSlots.stream().distinct().filter(index -> index != hand && menu.getSlot(index).getItem().isEmpty()).count();
-        var candidates = !handFree || extraSources.size() > empty.size() + freeHands ? giveBack.get() : List.<OrderedStorageEntry>of();
+        // Do not clear an occupied inventory slot to prefetch materials in per-stack mode.
+        boolean needsReturns = !handFree || extraSources.size() > empty.size() + freeHands;
+        var candidates = needsReturns && !perStack ? giveBack.get() : List.<OrderedStorageEntry>of();
         if (workingSlots.stream().anyMatch(index -> index != hand)) {
             var parallel = new PrintShulkerBatch(client, menu, boxInventorySlot);
             if (parallel.planLanes(primary, hand, parking, extraSources, workingSlots, empty, candidates)) return parallel;

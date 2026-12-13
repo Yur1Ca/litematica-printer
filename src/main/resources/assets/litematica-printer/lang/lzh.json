@@ -147,6 +147,8 @@
   "litematica-printer.config.printForcedSneak.desc": "摹形之時自動保持潛行態。",
   "litematica-printer.config.printReserveItems": "留存繕材",
   "litematica-printer.config.printReserveItems.desc": "啟之，繕機不耗材至所定留數之下。\n惟及繕築，不礙耐久器、手作及他法。",
+  "litematica-printer.config.printReservePerStack": "逐格留材",
+  "litematica-printer.config.printReservePerStack.desc": "各格各留所定之數。此格至留數，則取諸他格。",
   "litematica-printer.config.printReserveItemCount": "繕材留數",
   "litematica-printer.config.printReserveItemCount.desc": "每類實用繕材所留之最少數。至數則止耗，添材乃續。",
   "litematica-printer.config.printIceForWater": "破冰得水",

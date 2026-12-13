@@ -153,6 +153,8 @@
   "litematica-printer.config.printForcedSneak.desc": "Mantiene automáticamente el estado de agachado durante la impresión.",
   "litematica-printer.config.printReserveItems": "Reservar materiales de impresión",
   "litematica-printer.config.printReserveItems.desc": "Impide que la impresora realice una acción que reduzca el material actual por debajo de la reserva configurada.\nSolo afecta al modo impresión; las herramientas con durabilidad, las acciones manuales y los demás modos de trabajo no se ven afectados.",
+  "litematica-printer.config.printReservePerStack": "Reserva por pila",
+  "litematica-printer.config.printReservePerStack.desc": "Conserva la cantidad configurada en cada pila por separado. Cuando una pila llega al límite, la impresora pasa a otra disponible.",
   "litematica-printer.config.printReserveItemCount": "Reserva de materiales de impresión",
   "litematica-printer.config.printReserveItemCount.desc": "Cantidad mínima que se conserva de cada material de impresión real. El consumo se pausa al llegar a la reserva y continúa cuando se repone el material.",
   "litematica-printer.config.printIceForWater": "Romper hielo para crear agua",

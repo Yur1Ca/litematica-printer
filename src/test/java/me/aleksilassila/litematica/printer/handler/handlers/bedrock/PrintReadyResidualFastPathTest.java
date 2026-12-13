@@ -176,16 +176,18 @@ class PrintReadyResidualFastPathTest {
         }
     }
 
-    @ParameterizedTest @CsvSource({"2,3", "1,0"})
-    void aFreshGroupUsesCarriedSurplusBeforeOpeningABox(int looseCount, int expectedX) throws Exception {
+    @ParameterizedTest @CsvSource({"false,2,3", "false,1,0", "true,1,0", "true,2,3"})
+    void aFreshGroupUsesCarriedSurplusBeforeOpeningABox(boolean perStack, int looseCount, int expectedX) throws Exception {
+        boolean oldMode = Configs.Print.PRINT_RESERVE_PER_STACK.getBooleanValue();
         int oldCount = Configs.Print.PRINT_RESERVE_ITEM_COUNT.getIntegerValue();
         int oldThroughput = Configs.Placement.PLACE_BLOCKS_PER_TICK.getIntegerValue();
         try (var f = new FastPathFixture(0, new PrinterBox(0, 0, 0, 6, 0, 0))) {
             Configs.Placement.PLACE_BLOCKS_PER_TICK.setIntegerValue(0);
             Configs.Print.PRINT_RESERVE_ITEMS.setBooleanValue(true);
             Configs.Print.PRINT_RESERVE_ITEM_COUNT.setIntegerValue(1);
+            Configs.Print.PRINT_RESERVE_PER_STACK.setBooleanValue(perStack);
             var inventory = f.client.player.getInventory();
-            inventory.setItem(0, new ItemStack(Items.FEATHER));
+            inventory.setItem(0, new ItemStack(perStack ? Items.GLASS : Items.FEATHER));
             inventory.setItem(10, new ItemStack(Items.GLASS, looseCount));
             @SuppressWarnings("unchecked")
             var chunks = (Map<Long, ChunkSchematic>) field(f.scanFixture, f.scanFixture.getClass(), "chunks");
@@ -202,6 +204,7 @@ class PrintReadyResidualFastPathTest {
             assertEquals(expectedX, f.targets.peekReadyTarget(1).getX());
             assertEquals(expectedX, ready.next().getX());
         } finally {
+            Configs.Print.PRINT_RESERVE_PER_STACK.setBooleanValue(oldMode);
             Configs.Print.PRINT_RESERVE_ITEM_COUNT.setIntegerValue(oldCount);
             Configs.Placement.PLACE_BLOCKS_PER_TICK.setIntegerValue(oldThroughput);
         }

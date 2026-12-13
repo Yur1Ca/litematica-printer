@@ -411,7 +411,6 @@ public final class QuickShulkerRequestController {
 
     private boolean startPrintBatch(AbstractContainerMenu menu, int source, TargetChoice choice) {
         if (!ordinaryPrint || materialRequest == null || externalRequestAllowed || !containerSession.ownsCurrentMenu()
-                || me.aleksilassila.litematica.printer.utils.PrintReservePolicy.perStackEnabled()
                 || !Configs.Print.PRINT_SORT_TARGETS.getBooleanValue()) return false;
         var upcoming = upcomingPrintMaterials();
         printBatch = PrintShulkerBatch.start(client, menu, upcoming, printReserveCount(), source, choice.target(),
@@ -668,6 +667,7 @@ public final class QuickShulkerRequestController {
     }
 
     private boolean canReturnToSupplyBox(int boxSlot, ItemStack box, List<ItemStack> contents, Item material) {
+        if (me.aleksilassila.litematica.printer.utils.PrintReservePolicy.perStackEnabled()) return false;
         if (useSeparateReturn || materialRequest == null || materialRequest.source() != MaterialRequest.Source.PRINT || externalRequestAllowed
                 || !Configs.Placement.STORE_ORDERLY.getBooleanValue() || !Configs.Print.PRINT_SORT_TARGETS.getBooleanValue()) return false;
         var runtime = RuntimeAccess.currentOrNull();

@@ -71,6 +71,7 @@ public class PrintHandler extends FeatureModuleBase {
     private final Reference2IntOpenHashMap<Item> looseCounts = new Reference2IntOpenHashMap<>();
     private long looseTick = Long.MIN_VALUE;
     private int looseReserve;
+    private boolean loosePerStack;
     private LocalDemandCache localDemand;
     private PreviewChecks previewChecks;
 
@@ -132,6 +133,12 @@ public class PrintHandler extends FeatureModuleBase {
             this.reserveCheckTick = Long.MIN_VALUE;
             return hand.getItem();
         }
+        if (Configs.Print.PRINT_RESERVE_PER_STACK.getBooleanValue()) {
+            // A protected hand says nothing about other stacks of this material.
+            this.reservedHand = null;
+            this.reserveCheckTick = Long.MIN_VALUE;
+            return hand.isDamageableItem() || this.player.getAbilities().instabuild ? hand.getItem() : null;
+        }
         long tick = this.level.getGameTime();
         if (tick != this.reserveCheckTick || this.checkedHand != hand.getItem() || this.checkedCount != hand.getCount() || this.checkedLimit != reserve) {
             this.checkedHand = hand.getItem();
@@ -148,15 +155,18 @@ public class PrintHandler extends FeatureModuleBase {
         if (this.player == null || this.level == null || this.player.getAbilities().instabuild) return Set.of();
         int reserve = Configs.Print.PRINT_RESERVE_ITEMS.getBooleanValue() ? Configs.Print.PRINT_RESERVE_ITEM_COUNT.getIntegerValue() : -1;
         long tick = this.level.getGameTime();
-        if (this.looseTick != tick || this.looseReserve != reserve) {
+        boolean perStack = reserve >= 0 && Configs.Print.PRINT_RESERVE_PER_STACK.getBooleanValue();
+        if (this.looseTick != tick || this.looseReserve != reserve || this.loosePerStack != perStack) {
+            this.loosePerStack = perStack;
             this.looseCounts.clear();
             int usableWithoutReserve = Math.max(1, reserve + 1);
             for (var stack : InventoryUtils.getMainStacks(this.player.getInventory())) {
                 if (stack.isEmpty() || !VoidWarehouseTriggerItem.isUsableAsMaterial(stack)) continue;
+                if (perStack && !stack.isDamageableItem() && stack.getCount() <= reserve) continue;
                 this.looseCounts.addTo(stack.getItem(), stack.isDamageableItem() ? usableWithoutReserve : stack.getCount());
             }
             var offhand = this.player.getOffhandItem();
-            if (!offhand.isEmpty() && (reserve < 0 || offhand.isDamageableItem()) && VoidWarehouseTriggerItem.isUsableAsMaterial(offhand)) {
+            if (!offhand.isEmpty() && (reserve < 0 || offhand.isDamageableItem() || perStack && offhand.getCount() > reserve) && VoidWarehouseTriggerItem.isUsableAsMaterial(offhand)) {
                 this.looseCounts.addTo(offhand.getItem(), usableWithoutReserve);
             }
             this.looseCounts.values().removeIf((int count) -> count <= reserve);

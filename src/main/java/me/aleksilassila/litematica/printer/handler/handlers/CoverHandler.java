@@ -7,6 +7,7 @@ import me.aleksilassila.litematica.printer.config.Configs;
 import me.aleksilassila.litematica.printer.core.action.ResourceLease;
 import me.aleksilassila.litematica.printer.core.runtime.RuntimeEvent;
 import me.aleksilassila.litematica.printer.enums.FillBlockModeType;
+import me.aleksilassila.litematica.printer.enums.CoverMobType;
 import me.aleksilassila.litematica.printer.enums.PrintModeType;
 import me.aleksilassila.litematica.printer.handler.FeatureModuleBase;
 import me.aleksilassila.litematica.printer.handler.HudStatsManager;
@@ -44,7 +45,7 @@ import java.util.Set;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Predicate;
 
-/** Places a configured block in the two-block spaces where Wither Skeletons can spawn. */
+/** Places a configured block in geometric spawn spaces for the selected mob profile. */
 public final class CoverHandler extends FeatureModuleBase {
     public static final String NAME = "cover";
 
@@ -215,7 +216,7 @@ public final class CoverHandler extends FeatureModuleBase {
 
         ItemStack held = this.player.getMainHandItem();
         boolean handheld = Configs.Cover.COVER_BLOCK_MODE.getOptionListValue() == FillBlockModeType.HANDHELD;
-        if (Configs.Placement.FALLING_CHECK.getBooleanValue()
+        if (handheld && Configs.Placement.FALLING_CHECK.getBooleanValue()
                 && held.getItem() instanceof BlockItem blockItem
                 && blockItem.getBlock() instanceof FallingBlock block
                 && FallingBlock.isFree(this.level.getBlockState(pos.below()))) {
@@ -242,6 +243,19 @@ public final class CoverHandler extends FeatureModuleBase {
         }
         if (!handheld) {
             this.missingMaterials.resolve(this.coverItems, null);
+        }
+
+        // The selected item may differ from the previously held item after auto-selection.
+        held = this.player.getMainHandItem();
+        if (!handheld && Configs.Placement.FALLING_CHECK.getBooleanValue()
+                && held.getItem() instanceof BlockItem blockItem
+                && blockItem.getBlock() instanceof FallingBlock block
+                && FallingBlock.isFree(this.level.getBlockState(pos.below()))) {
+            this.hudStats.recordDeferred(HudStatsManager.Mode.COVER, HudStatus.FALLING_NO_SUPPORT);
+            MessageUtils.setOverlayMessage(I18n.FALLING_BLOCK_NO_SUPPORT.getName(block.getName().getString()));
+            this.retryTargets.add(pos.immutable());
+            this.setIterationConsumedEffectiveExecution(false);
+            return;
         }
 
         BlockPos support = pos.below();
@@ -275,6 +289,19 @@ public final class CoverHandler extends FeatureModuleBase {
             this.retryTargets.add(pos.immutable());
             this.setIterationConsumedEffectiveExecution(false);
             skipIteration.set(true);
+            return;
+        }
+        var queuedLevel = this.level;
+        var queuedProfile = Configs.Cover.COVER_MOB_TYPE.getOptionListValue();
+        if (!this.actionBroker.setQueueValidity(() -> this.level == queuedLevel
+                && ConfigUtils.isEnable()
+                && Configs.Cover.COVER_MOB_TYPE.getOptionListValue() == queuedProfile
+                && this.isCoverTarget(pos)
+                && this.canReachIterationPosition(pos)
+                && this.createSelectionRangePredicate().test(pos))) {
+            this.actionBroker.cancelQueue();
+            this.retryTargets.add(pos.immutable());
+            this.setIterationConsumedEffectiveExecution(false);
             return;
         }
         this.actionBroker.setLook(new PlayerLook(Direction.UP));
@@ -340,6 +367,7 @@ public final class CoverHandler extends FeatureModuleBase {
     private int getScanConfigHash() {
         int result = Configs.Cover.COVER_SELECTION_TYPE.getOptionListValue().hashCode();
         result = 31 * result + Configs.Cover.COVER_BLOCK_MODE.getOptionListValue().hashCode();
+        result = 31 * result + Configs.Cover.COVER_MOB_TYPE.getOptionListValue().hashCode();
         result = 31 * result + Configs.Cover.COVER_BLOCK_LIST.getStrings().hashCode();
         result = 31 * result + Boolean.hashCode(Configs.Core.CHECK_PLAYER_INTERACTION_RANGE.getBooleanValue());
         result = 31 * result + ConfigUtils.getWorkRange();
@@ -353,6 +381,7 @@ public final class CoverHandler extends FeatureModuleBase {
     private boolean isCoverTarget(BlockState state, BlockPos pos) {
         return this.level != null
                 && BlockUtils.isReplaceable(state)
-                && SpawnCheckUtils.canWitherSkeletonSpawn(this.level, pos);
+                && SpawnCheckUtils.hasCoverableSpace(this.level, pos,
+                        (CoverMobType) Configs.Cover.COVER_MOB_TYPE.getOptionListValue());
     }
 }

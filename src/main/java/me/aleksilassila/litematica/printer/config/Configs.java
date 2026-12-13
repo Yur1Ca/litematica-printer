@@ -733,6 +733,10 @@ public class Configs extends ConfigBuilders implements IConfigHandler {
                 .defaultValue(FillBlockModeType.BLOCKLIST)
                 .build();
 
+        public static final ConfigOptionList COVER_MOB_TYPE = optionList("coverMobType")
+                .defaultValue(CoverMobType.WITHER_SKELETON)
+                .build();
+
         public static final ConfigStringList COVER_BLOCK_LIST = stringList("coverBlockList")
                 // Keep the nested config class independent from outer Configs initialization.
                 // Cover can be initialized first by FeatureModuleSet during client startup.
@@ -743,6 +747,7 @@ public class Configs extends ConfigBuilders implements IConfigHandler {
         public static final ImmutableList<IConfigBase> OPTIONS = ImmutableList.of(
                 COVER_SELECTION_TYPE,
                 COVER_BLOCK_MODE,
+                COVER_MOB_TYPE,
                 COVER_BLOCK_LIST
         );
     }

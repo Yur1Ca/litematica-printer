@@ -40,6 +40,7 @@ public class SlabGuide extends Guide {
         if (slabType == SlabType.DOUBLE) {
             if (currentState.hasProperty(SlabBlock.TYPE)) {
                 SlabType current = getProperty(currentState, SlabBlock.TYPE).orElse(SlabType.BOTTOM);
+                if (current == SlabType.DOUBLE) return Result.SKIP;
                 // 点击面应该是当前台阶的「缺失面」：BOTTOM 台阶缺上方 → 点 UP，TOP 台阶缺下方 → 点 DOWN
                 Direction clickFace = current == SlabType.BOTTOM ? Direction.UP : Direction.DOWN;
                 return Result.success(new ClickAction()
@@ -48,6 +49,9 @@ public class SlabGuide extends Guide {
             }
         }
 
-        return Result.SKIP;
+        // Only a dry, mismatched half/type can fall back to opt-in replacement.
+        return currentState.getValue(SlabBlock.TYPE) != slabType
+                && currentState.getFluidState().isEmpty() && requiredState.getFluidState().isEmpty()
+                ? Result.PASS : Result.SKIP;
     }
 }

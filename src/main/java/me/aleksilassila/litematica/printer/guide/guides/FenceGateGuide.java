@@ -34,11 +34,15 @@ public class FenceGateGuide extends Guide {
                 .map(open -> !open.equals(getProperty(currentState, BlockStateProperties.OPEN).orElse(null)))
                 .orElse(false);
 
-        if (facing.getOpposite() == currentFacing || openMismatch) {
+        // A powered gate is controlled by its redstone input. A perpendicular
+        // gate cannot be rotated by use, even if its OPEN property differs.
+        if (currentState.getValue(BlockStateProperties.POWERED)
+                || requiredState.getValue(BlockStateProperties.POWERED)) return Result.SKIP;
+        if (facing.getOpposite() == currentFacing || facing == currentFacing && openMismatch) {
             return Result.success(new ClickAction()
                     .setSides(facing.getOpposite())
-                    .setLookDirection(facing));
+                    .setLookDirection(facing).setNeedWaitModifyLook());
         }
-        return Result.SKIP;
+        return currentFacing != facing ? Result.PASS : Result.SKIP;
     }
 }

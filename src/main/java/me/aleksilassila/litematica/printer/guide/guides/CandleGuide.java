@@ -24,6 +24,12 @@ public class CandleGuide extends Guide {
         boolean requiredLit = getProperty(requiredState, CandleBlock.LIT).orElseThrow();
         boolean currentLit = getProperty(currentState, CandleBlock.LIT).orElseThrow();
 
+        if (currentCandles > requiredCandles) {
+            // Right-clicking cannot remove one candle. Preserve wet blocks and
+            // leave dry geometry repair to the existing opt-in break policy.
+            return currentState.getFluidState().isEmpty() && requiredState.getFluidState().isEmpty()
+                    ? Result.PASS : Result.SKIP;
+        }
         // 添加蜡烛
         if (currentCandles < requiredCandles) {
             return Result.success(new ClickAction().setItem(requiredBlock.asItem()));

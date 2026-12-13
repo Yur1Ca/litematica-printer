@@ -9,6 +9,7 @@ import net.minecraft.world.level.portal.PortalShape;
 import net.minecraft.world.item.Items;
 import net.minecraft.core.Direction;
 import net.minecraft.world.level.block.NetherPortalBlock;
+import net.minecraft.world.level.block.Blocks;
 
 /**
  * 下界传送门
@@ -24,9 +25,10 @@ public class NetherPortalGuide extends Guide {
         Direction.Axis requiredAxis = getProperty(requiredState, NetherPortalBlock.AXIS)
                 .orElse(Direction.Axis.X);
         boolean canCreatePortal = PortalShape.findEmptyPortalShape(level, blockPos, requiredAxis).isPresent();
-        if (canCreatePortal) {
+        if (canCreatePortal && level.getBlockState(blockPos.below()).is(Blocks.OBSIDIAN)) {
             return Result.success(new Action()
                     .setItems(Items.FIRE_CHARGE, Items.FLINT_AND_STEEL)
+                    .setSides(Direction.DOWN)
                     .setRequiresSupport());
         }
         return Result.SKIP;

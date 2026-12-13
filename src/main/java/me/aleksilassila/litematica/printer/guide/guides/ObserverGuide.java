@@ -68,16 +68,6 @@ public class ObserverGuide extends Guide {
             return waitFor(blocker.blockPos.equals(blockPos) ? "cycle" : "chain", blocker);
         }
         if (BlockMatchResult.compare(output) != BlockMatchResult.CORRECT) {
-            // 检查输入端后面的落地方块链
-            SchematicBlockContext temp = input;
-            while (temp.requiredState.getBlock() instanceof FallingBlock) {
-                SchematicBlockContext offset = temp.offset(Direction.DOWN);
-                if (BlockMatchResult.compare(offset) != BlockMatchResult.CORRECT) {
-                    return waitFor("falling_support", offset);
-                }
-                temp = offset;
-            }
-
             // 侦测器隔空激活活塞检查
             for (Direction direction : Direction.values()) {
                 if (direction == facing) continue;
@@ -125,7 +115,7 @@ public class ObserverGuide extends Guide {
     }
 
     private static @Nullable SchematicBlockContext findChainBlocker(SchematicBlockContext start) {
-        if (!(start.requiredState.getBlock() instanceof ObserverBlock)) return null;
+
         Set<BlockPos> visited = new HashSet<>();
         SchematicBlockContext temp = start;
         while (temp.requiredState.getBlock() instanceof ObserverBlock) {
@@ -141,6 +131,21 @@ public class ObserverGuide extends Guide {
                 return offset;
             }
             temp = offset;
+        }
+        return fallingSupportBlocker(temp);
+    }
+
+    /** Matching air below sand is not support; check the terminal input even when output already matches. */
+    private static @Nullable SchematicBlockContext fallingSupportBlocker(SchematicBlockContext start) {
+        SchematicBlockContext current = start;
+        while (current.requiredState.getBlock() instanceof FallingBlock) {
+            if (current.blockPos.getY() <= current.level.getMinY()) return current;
+            BlockPos pos = current.blockPos.below();
+            if (!current.level.hasChunk(pos.getX() >> 4, pos.getZ() >> 4)) return current;
+            SchematicBlockContext below = current.offset(Direction.DOWN);
+            if (BlockMatchResult.compare(below) != BlockMatchResult.CORRECT
+                    || FallingBlock.isFree(below.currentState)) return below;
+            current = below;
         }
         return null;
     }

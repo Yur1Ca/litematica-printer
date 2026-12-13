@@ -48,13 +48,18 @@ class MultiBlockFootprintRegressionTest {
 
     @ParameterizedTest @ValueSource(booleans = {false, true})
     void plantsWaitForUpperHalfBeforePlantingOrGrowing(boolean fern) throws Exception {
+        var soil = net.minecraft.core.registries.BuiltInRegistries.BLOCK.wrapAsHolder(Blocks.FARMLAND);
+        var oldTags = soil.tags().toList();
+        var tags = new java.util.ArrayList<>(oldTags);
+        tags.add(net.minecraft.tags.BlockTags.SUPPORTS_VEGETATION);
         try (var f = new WaterSupportRegressionTest.WaterFixture()) {
+            WaterSupportRegressionTest.WaterFixture.bindTags(soil, tags);
             var tall = fern ? Blocks.LARGE_FERN : Blocks.TALL_GRASS;
             var small = fern ? Blocks.FERN : Blocks.SHORT_GRASS;
             var lower = tall.defaultBlockState().setValue(BlockStateProperties.DOUBLE_BLOCK_HALF, DoubleBlockHalf.LOWER);
             var upper = lower.setValue(BlockStateProperties.DOUBLE_BLOCK_HALF, DoubleBlockHalf.UPPER);
             f.setSchematicTarget(POS, lower);
-            f.setCurrentState(POS.below(), Blocks.DIRT.defaultBlockState());
+            f.setCurrentState(POS.below(), Blocks.FARMLAND.defaultBlockState());
             f.setCurrentState(POS, Blocks.AIR.defaultBlockState());
             assertFalse(new TallGrassGuide(f.context(POS)).buildAction(BlockMatchResult.MISSING).hasAction());
             f.setSchematicTarget(POS.above(), upper);
@@ -68,6 +73,8 @@ class MultiBlockFootprintRegressionTest {
             assertArrayEquals(new net.minecraft.world.item.Item[]{Items.BONE_MEAL}, grow.getRequiredItems(tall));
             f.setCurrentState(POS, Blocks.AIR.defaultBlockState());
             assertTrue(new TallGrassGuide(f.context(POS)).buildAction(BlockMatchResult.MISSING).hasAction());
+        } finally {
+            WaterSupportRegressionTest.WaterFixture.bindTags(soil, oldTags);
         }
     }
 }

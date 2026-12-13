@@ -4,12 +4,12 @@ on:
   workflow_dispatch:
     inputs:
       target_release_tag:
-        description: Existing or new GitHub release tag
+        description: Next RC tag, e.g. RC12. Rerun the same commit to resume an interrupted release.
         type: string
         required: true
 
 env:
-  IS_THIS_RELEASE: true
+  RELEASE_TAG: ${{ inputs.target_release_tag }}
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
   # Allow the Unsafe access used by test fixtures and third-party libraries on Java 25.
   GRADLE_OPTS: --sun-misc-unsafe-memory-access=allow
@@ -18,15 +18,22 @@ permissions:
   contents: write
 
 concurrency:
-  group: ${{ github.workflow }}-${{ inputs.target_release_tag }}
+  group: manual-rc-release
   cancel-in-progress: false
 
 jobs:
   release:
-    if: github.ref == 'refs/heads/master'
+    if: github.ref == 'refs/heads/master' && github.repository == 'Yur1Ca/litematica-printer'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Check GitHub tags and releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 .github/scripts/release.py check
 
       - name: Setup Java
         uses: actions/setup-java@v5
@@ -63,7 +70,8 @@ jobs:
       - name: Build all supported versions and wrapper
         shell: bash
         run: |
-          ./gradlew :fabricWrapper:build --no-parallel --max-workers=2 --stacktrace --console=plain --profile
+          ./gradlew :fabricWrapper:build "-PreleaseTag=$RELEASE_TAG" \
+            --no-parallel --max-workers=2 --stacktrace --console=plain --profile
 
       - name: Capture Gradle timing report
         if: ${{ !cancelled() }}
@@ -74,36 +82,7 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
-      - name: Collect release jars
-        shell: bash
-        run: |
-          rm -rf release-artifacts
-          mkdir -p release-artifacts/version-jars
-
-          find fabricWrapper/build/libs -maxdepth 1 -type f -name "*.jar" ! -name "*-sources.jar" -exec cp {} release-artifacts/ \;
-          find fabricWrapper/build/libs/jars -maxdepth 1 -type f -name "*.jar" ! -name "*-sources.jar" -exec cp {} release-artifacts/version-jars/ \;
-
-          find release-artifacts -type f -name "*.jar" -print | sort
-
-      - name: Upload jars to GitHub Release
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: ${{ inputs.target_release_tag }}
-          files: release-artifacts/**/*.jar
-          generate_release_notes: true
-          prerelease: true
-          make_latest: false
+      - name: Publish wrapper and standalone JARs to GitHub Releases
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Publish beta wrapper to Modrinth
-        shell: bash
-        env:
-          MODRINTH_TOKEN: ${{ secrets.MODRINTH_TOKEN }}
-          MODRINTH_FILE_DIR: release-artifacts
-          MODRINTH_VERSION_TYPE: beta
-          MODRINTH_CHANGELOG: |
-            Beta release `${{ inputs.target_release_tag }}`.
-
-            [View GitHub release](https://github.com/${{ github.repository }}/releases/tag/${{ inputs.target_release_tag }})
-        run: bash .github/scripts/publish-modrinth.sh
+          GH_TOKEN: ${{ github.token }}
+        run: python3 .github/scripts/release.py publish

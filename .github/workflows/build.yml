@@ -1,22 +1,13 @@
 name: build
 
 on:
-  # Build production changes and changes to the CI/release paths themselves.
   push:
     branches: [master]
     paths:
-      - 'src/**'
-      - 'versions/**'
-      - 'fabricWrapper/src/**'
-      - 'fabricWrapper/build.gradle.kts'
-      - 'buildSrc/**'
-      - 'gradle/**'
-      - '*.gradle.kts'
-      - 'gradle.properties'
-      - 'gradlew'
-      - 'gradlew.bat'
-      - '.github/workflows/**'
-      - '.github/scripts/**'
+      - 'src/main/**'
+      - 'fabricWrapper/src/main/**'
+  release:
+    types: [published]
   pull_request:
     branches: [master]
     paths:
@@ -43,7 +34,6 @@ on:
           - main
 
 env:
-  IS_THIS_RELEASE: false
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
   # Allow the Unsafe access used by test fixtures and third-party libraries on Java 25.
   GRADLE_OPTS: --sun-misc-unsafe-memory-access=allow
@@ -99,10 +89,15 @@ jobs:
         shell: bash
         env:
           CI_VALIDATION: ${{ github.event_name == 'push' && 'main' || inputs.validation || 'full' }}
-        run: >-
-          ./gradlew :fabricWrapper:build -x jacocoTestCoverageVerification
-          --init-script .github/scripts/ci-build.init.gradle "-PciValidation=$CI_VALIDATION"
-          --no-parallel --max-workers=2 --stacktrace --console=plain --profile
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: |
+          tag="${RELEASE_TAG#Hana-}"
+          if [[ "$tag" =~ ^[A-Za-z0-9][A-Za-z0-9._+-]*$ ]]; then
+            export ORG_GRADLE_PROJECT_releaseTag="$tag"
+          fi
+          ./gradlew :fabricWrapper:build -x jacocoTestCoverageVerification \
+            --init-script .github/scripts/ci-build.init.gradle "-PciValidation=$CI_VALIDATION" \
+            --no-parallel --max-workers=2 --stacktrace --console=plain --profile
 
       - name: Capture Gradle timing report
         if: ${{ !cancelled() }}
@@ -133,16 +128,3 @@ jobs:
           path: fabricWrapper/build/libs/jars/
           if-no-files-found: error
           retention-days: 1
-
-      - name: Publish development build to Modrinth
-        if: >-
-          github.event_name == 'push' &&
-          github.ref == 'refs/heads/master' &&
-          github.repository == 'Yur1Ca/litematica-printer'
-        shell: bash
-        env:
-          MODRINTH_TOKEN: ${{ secrets.MODRINTH_TOKEN }}
-          MODRINTH_VERSION_TYPE: alpha
-          MODRINTH_COMMIT_SHA: ${{ github.sha }}
-          MODRINTH_REPOSITORY: ${{ github.repository }}
-        run: bash .github/scripts/publish-modrinth.sh

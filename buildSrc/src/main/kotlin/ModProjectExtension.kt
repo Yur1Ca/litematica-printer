@@ -31,10 +31,9 @@ val Project.malilib get() = propStrOrNull("malilib")
 val Project.litematica get() = propStrOrNull("litematica")
 
 val Project.lombokVersion get() = propStr("lombok_version")
-val Project.githubRunNumber get() = System.getenv("GITHUB_RUN_NUMBER")?.takeIf { it.isNotBlank() }
-
+// Only an explicit release tag changes the version. Keep the old Forgejo input compatible.
 private val Project.ciBuildVersion: String?
-    get() = propStrOrNull("forgejoReleaseTag") ?: githubRunNumber?.let { "RC$it" }
+    get() = propStrOrNull("releaseTag") ?: propStrOrNull("forgejoReleaseTag")
 
 val Project.javaVersion get() = if (mcVersionInt == 12111) JavaVersion.VERSION_21 else JavaVersion.VERSION_25
 val Project.mixinJavaVersion get() = "JAVA_${javaVersion}"

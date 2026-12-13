@@ -24,7 +24,11 @@ class MultiBlockFootprintRegressionTest {
     @ParameterizedTest @EnumSource(value = Direction.class, names = {"NORTH", "SOUTH", "EAST", "WEST"})
     void bedWaitsForMatchingPlannedHeadAndEmptyCell(Direction facing) throws Exception {
         try (var f = new WaterSupportRegressionTest.WaterFixture()) {
-            var foot = Blocks.RED_BED.defaultBlockState()
+            // Colored bed constants changed in 26.3; use the registered vanilla bed type.
+            var bed = net.minecraft.core.registries.BuiltInRegistries.BLOCK.stream()
+                    .filter(block -> block instanceof net.minecraft.world.level.block.BedBlock)
+                    .findFirst().orElseThrow();
+            var foot = bed.defaultBlockState()
                     .setValue(BlockStateProperties.HORIZONTAL_FACING, facing)
                     .setValue(BlockStateProperties.BED_PART, BedPart.FOOT);
             var head = foot.setValue(BlockStateProperties.BED_PART, BedPart.HEAD);

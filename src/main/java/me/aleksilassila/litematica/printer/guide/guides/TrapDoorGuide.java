@@ -11,6 +11,9 @@ import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.TrapDoorBlock;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.level.block.state.properties.Half;
+import net.minecraft.world.phys.Vec3;
+import java.util.EnumMap;
+import java.util.Map;
 
 /**
  * 活板门
@@ -27,14 +30,22 @@ public class TrapDoorGuide extends Guide {
         Half half = getProperty(requiredState, TrapDoorBlock.HALF).orElse(Half.BOTTOM);
         if (facing == null) return Result.SKIP;
 
-        Direction side = half == Half.TOP ? Direction.UP : Direction.DOWN;
-        return Result.success(new Action()
-                .setSides(side)
-                .setLookDirection(facing.getOpposite()));
+        Map<Direction, Vec3> sides = new EnumMap<>(Direction.class);
+        sides.put(half == Half.TOP ? Direction.UP : Direction.DOWN, Vec3.ZERO);
+        // On a horizontal face vanilla uses the clicked face as the facing, not yaw.
+        if (!me.aleksilassila.litematica.printer.config.Configs.Print.PLACE_IN_AIR.getBooleanValue()) {
+            sides.put(facing.getOpposite(), new Vec3(0, half == Half.TOP ? 0.75 : -0.75, 0));
+        }
+        return Result.success(new Action().setSides(sides).setLookDirection(facing.getOpposite()));
     }
 
     @Override
     protected Result onBuildActionWrongState(BlockMatchResult state) {
+        if (requiredState.getValue(TrapDoorBlock.FACING) != currentState.getValue(TrapDoorBlock.FACING)
+                || requiredState.getValue(TrapDoorBlock.HALF) != currentState.getValue(TrapDoorBlock.HALF)) {
+            return Result.PASS; // Existing opt-in wrong-state repair, not an OPEN click.
+        }
+        if (currentState.getValue(BlockStateProperties.POWERED)) return Result.SKIP;
         // 铁活板门无法手动交互
         if (requiredState.is(Blocks.IRON_TRAPDOOR)) {
             return Result.SKIP;

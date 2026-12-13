@@ -36,14 +36,14 @@ public class StairGuide extends Guide {
         if (facing == null || half == null) return Result.PASS;
 
         Map<Direction, Vec3> sides = new HashMap<>();
-        if (half == Half.BOTTOM) {
-            sides.put(Direction.DOWN, Vec3.ZERO);
-            sides.put(facing, Vec3.ZERO);
-        } else {
-            sides.put(Direction.UP, new Vec3(0, 0.75, 0));
-            sides.put(facing.getOpposite(), new Vec3(0, 0.75, 0));
+        Direction vertical = half == Half.TOP ? Direction.UP : Direction.DOWN;
+        sides.put(vertical, Vec3.ZERO);
+        // Vertical clicks determine the half by their face; lateral clicks use height.
+        // Leave the configured support-free placement path intact.
+        if (!me.aleksilassila.litematica.printer.config.Configs.Print.PLACE_IN_AIR.getBooleanValue()) {
+            Vec3 lateral = new Vec3(0, half == Half.TOP ? 0.75 : -0.75, 0);
+            for (Direction side : Direction.Plane.HORIZONTAL) sides.put(side, lateral);
         }
-
         return Result.success(new Action().setSides(sides).setLookDirection(facing));
     }
 }

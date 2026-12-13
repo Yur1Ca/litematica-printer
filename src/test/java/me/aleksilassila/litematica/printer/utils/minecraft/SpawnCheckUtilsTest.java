@@ -8,23 +8,27 @@ import me.aleksilassila.litematica.printer.enums.CoverMobType;
 import net.minecraft.server.Bootstrap;
 import net.minecraft.SharedConstants;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.BeforeAll;
 
 import java.lang.reflect.Method;
 
 import static org.junit.jupiter.api.Assertions.*;
 
 class SpawnCheckUtilsTest {
-    @Test
-    void resolvesEntityTypesByStableRegistryId() throws Exception {
+    @BeforeAll static void bootstrapMinecraft() {
         SharedConstants.tryDetectVersion();
         Bootstrap.bootStrap();
+    }
+
+    @Test
+    void resolvesEntityTypesByStableRegistryId() throws Exception {
         Method resolver = SpawnCheckUtils.class.getDeclaredMethod("resolveEntityType", String.class);
         resolver.setAccessible(true);
 
         //#if MC > 260100
         //$$ assertSame(EntityTypes.CREEPER, resolver.invoke(null, "minecraft:creeper"));
-        //$ assertSame(EntityTypes.WITHER_SKELETON, resolver.invoke(null, "minecraft:wither_skeleton"));
-        //$ assertSame(EntityTypes.SLIME, resolver.invoke(null, "minecraft:slime"));
+        //$$ assertSame(EntityTypes.WITHER_SKELETON, resolver.invoke(null, "minecraft:wither_skeleton"));
+        //$$ assertSame(EntityTypes.SLIME, resolver.invoke(null, "minecraft:slime"));
         //#else
         assertSame(EntityType.CREEPER, resolver.invoke(null, "minecraft:creeper"));
         assertSame(EntityType.WITHER_SKELETON, resolver.invoke(null, "minecraft:wither_skeleton"));

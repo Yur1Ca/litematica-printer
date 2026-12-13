@@ -58,8 +58,8 @@ public final class SpawnCheckUtils {
         return switch (id) {
             //#if MC > 260100
             //$$ case "minecraft:creeper" -> EntityTypes.CREEPER;
-            //$ case "minecraft:wither_skeleton" -> EntityTypes.WITHER_SKELETON;
-            //$ case "minecraft:slime" -> EntityTypes.SLIME;
+            //$$ case "minecraft:wither_skeleton" -> EntityTypes.WITHER_SKELETON;
+            //$$ case "minecraft:slime" -> EntityTypes.SLIME;
             //#else
             case "minecraft:creeper" -> EntityType.CREEPER;
             case "minecraft:wither_skeleton" -> EntityType.WITHER_SKELETON;

@@ -128,8 +128,10 @@ public final class LeavesGuide extends Guide {
         }
         // A natural leaf stack configured by an earlier action must not accidentally
         // satisfy a later persistent-leaf request of the same item type.
-        if (requiredState.getValue(LeavesBlock.PERSISTENT) && requiredState.getFluidState().isEmpty()) {
+        if (creative() && requiredState.getValue(LeavesBlock.PERSISTENT)
+                && requiredState.getFluidState().isEmpty()) {
             return Result.success(new Action().setItem(requiredBlock.asItem())
+                    .setRequiredCreativeStack(new ItemStack(requiredBlock.asItem()))
                     .setRequiredStackPredicate(stack -> matchesPersistentStack(stack, requiredState)));
         }
         // Survival cannot reproduce natural persistence through ordinary item placement.

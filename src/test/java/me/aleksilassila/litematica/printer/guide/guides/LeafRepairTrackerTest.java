@@ -98,6 +98,17 @@ class LeafRepairTrackerTest {
         assertEquals(0, tracker.size());
     }
 
+    @Test void distanceOnlyDifferencesDoNotCauseDestructiveRepair() {
+        var desired = goal().setValue(LeavesBlock.DISTANCE, 2);
+        assertFalse(LeavesGuide.persistenceMismatch(desired, desired.setValue(LeavesBlock.DISTANCE, 7)));
+        assertTrue(LeavesGuide.persistenceMismatch(desired, desired.setValue(LeavesBlock.PERSISTENT, true)));
+        assertTrue(LeavesGuide.naturalReady(desired, 2));
+        assertFalse(LeavesGuide.naturalReady(desired, 7));
+        assertFalse(LeavesGuide.naturalReady(desired.setValue(LeavesBlock.DISTANCE, 7), 7));
+        assertEquals(3, LeavesGuide.neighborDistance(side -> side == net.minecraft.core.Direction.NORTH
+                ? desired : Blocks.AIR.defaultBlockState()));
+    }
+
     @Test void naturalAndPersistentItemsAreNotInterchangeable() {
         var natural = LeavesGuide.naturalStack(goal());
         assertTrue(LeavesGuide.matchesNaturalStack(natural, goal()));

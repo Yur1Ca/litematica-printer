@@ -353,7 +353,7 @@ public final class VoidWarehouseRestockAdapter implements InventoryProvider {
         int minimum = request.isReservedPrint() && preferred != request.preferredItem()
                 ? request.otherReserveMinimums().getOrDefault(preferred, 1) : request.minimumCount();
         return new MaterialRequest(request.token(), sent, preferred, minimum, request.source(),
-                request.emptyShulkerOnly(), request.requiredComponents(), request.otherReserveMinimums());
+                request.emptyShulkerOnly(), request.requiredComponents(), request.otherReserveMinimums(), request.stackReserve());
     }
 
     private static void addCandidate(List<String> candidates, Item item) {

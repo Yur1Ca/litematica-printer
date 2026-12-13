@@ -5,6 +5,7 @@ import me.aleksilassila.litematica.printer.config.Configs;
 import me.aleksilassila.litematica.printer.integration.quickshulker.QuickShulkerTargets.TargetChoice;
 import me.aleksilassila.litematica.printer.mixin.printer.litematica.InventoryUtilsAccessor;
 import me.aleksilassila.litematica.printer.runtime.RuntimeAccess;
+import me.aleksilassila.litematica.printer.utils.PrintReservePolicy;
 import me.aleksilassila.litematica.printer.utils.mods.ModLoadUtils;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.world.inventory.AbstractContainerMenu;
@@ -44,6 +45,7 @@ final class QuickShulkerWithdrawal {
                     || !counterpart.acceptsRemainder(player.getInventory().getItem(counterpart.playerInventorySlot)))) break;
             if (choice == null) choice = QuickShulkerTargets.selectTarget(state, menu, state.shulkerInventoryMenuSlot, List.of(), counterpart != null);
             if (choice == TargetChoice.NO_SPACE && state.openingForSupplyReturn && state.ordinaryPrint && !state.externalRequestAllowed
+                    && !PrintReservePolicy.perStackEnabled()
                     && Configs.Print.PRINT_SORT_TARGETS.getBooleanValue() && state.containerSession.ownsCurrentMenu()) {
                 var runtime = RuntimeAccess.currentOrNull();
                 var print = runtime == null || runtime.modules() == null ? null : runtime.modules().print();

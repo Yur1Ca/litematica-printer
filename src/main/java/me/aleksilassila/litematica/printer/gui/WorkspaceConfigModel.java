@@ -87,7 +87,7 @@ public final class WorkspaceConfigModel {
                 Configs.Print.SAFELY_OBSERVER, Configs.Print.PRINT_ICE_FOR_WATER,
                 Configs.Print.BREAK_WRONG_BLOCK, Configs.Print.BREAK_EXTRA_BLOCK,
                 Configs.Print.REPAIR_RAIL_SHAPE, Configs.Print.PRINT_RESERVE_ITEMS,
-                Configs.Print.PRINT_RESERVE_ITEM_COUNT);
+                Configs.Print.PRINT_RESERVE_PER_STACK, Configs.Print.PRINT_RESERVE_ITEM_COUNT);
         groups.add("placement", Configs.Placement.OPTIONS);
     }
 

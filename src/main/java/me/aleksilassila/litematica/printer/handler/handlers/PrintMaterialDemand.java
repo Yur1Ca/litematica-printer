@@ -31,6 +31,12 @@ final class PrintMaterialDemand {
             print.reserveCheckTick = Long.MIN_VALUE;
             return hand.getItem();
         }
+        if (PrintReservePolicy.perStackEnabled()) {
+            // A protected hand says nothing about other stacks of this material.
+            print.reservedHand = null;
+            print.reserveCheckTick = Long.MIN_VALUE;
+            return hand.isDamageableItem() || print.player().getAbilities().instabuild ? hand.getItem() : null;
+        }
         long tick = print.level().getGameTime();
         if (tick != print.reserveCheckTick || print.checkedHand != hand.getItem() || print.checkedCount != hand.getCount() || print.checkedLimit != reserve) {
             print.checkedHand = hand.getItem();
@@ -47,15 +53,19 @@ final class PrintMaterialDemand {
         if (print.player() == null || print.level() == null || print.player().getAbilities().instabuild) return Set.of();
         int reserve = Configs.Print.PRINT_RESERVE_ITEMS.getBooleanValue() ? Configs.Print.PRINT_RESERVE_ITEM_COUNT.getIntegerValue() : -1;
         long tick = print.level().getGameTime();
-        if (print.looseTick != tick || print.looseReserve != reserve) {
+        boolean perStack = PrintReservePolicy.perStackEnabled();
+        if (print.looseTick != tick || print.looseReserve != reserve || print.loosePerStack != perStack) {
+            print.loosePerStack = perStack;
             print.looseCounts.clear();
             int usableWithoutReserve = Math.max(1, reserve + 1);
             for (var stack : InventoryUtils.getMainStacks(print.player().getInventory())) {
                 if (stack.isEmpty() || !VoidWarehouseTriggerItem.isUsableAsMaterial(stack)) continue;
+                if (perStack && PrintReservePolicy.allowance(stack, reserve) <= 0) continue;
                 print.looseCounts.addTo(stack.getItem(), stack.isDamageableItem() ? usableWithoutReserve : stack.getCount());
             }
             var offhand = print.player().getOffhandItem();
-            if (!offhand.isEmpty() && (reserve < 0 || offhand.isDamageableItem()) && VoidWarehouseTriggerItem.isUsableAsMaterial(offhand)) {
+            if (!offhand.isEmpty() && (reserve < 0 || offhand.isDamageableItem() || perStack && offhand.getCount() > reserve)
+                    && VoidWarehouseTriggerItem.isUsableAsMaterial(offhand)) {
                 print.looseCounts.addTo(offhand.getItem(), usableWithoutReserve);
             }
             print.looseCounts.values().removeIf((int count) -> count <= reserve);

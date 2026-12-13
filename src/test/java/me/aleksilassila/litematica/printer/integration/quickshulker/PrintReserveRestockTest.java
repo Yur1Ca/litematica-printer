@@ -21,6 +21,71 @@ import static org.junit.jupiter.api.Assertions.*;
 class PrintReserveRestockTest {
     @BeforeAll static void bootstrap() { InventoryRegressionTest.bootstrap(); }
 
+    @ParameterizedTest @ValueSource(booleans = {false, true})
+    void perStackReserveSkipsProtectedStacksAndResumesAfterRestock(boolean matching) throws Exception {
+        boolean old = Configs.Print.PRINT_RESERVE_PER_STACK.getBooleanValue();
+        boolean enabled = Configs.Print.PRINT_RESERVE_ITEMS.getBooleanValue();
+        int count = Configs.Print.PRINT_RESERVE_ITEM_COUNT.getIntegerValue();
+        try (var f = new MaterialSelectionFixture()) {
+            Configs.Print.PRINT_RESERVE_ITEMS.setBooleanValue(true);
+            Configs.Print.PRINT_RESERVE_ITEM_COUNT.setIntegerValue(1);
+            Configs.Print.PRINT_RESERVE_PER_STACK.setBooleanValue(true);
+            Item[] carpet = {Items.RED_CARPET};
+            for (int slot : List.of(0, 1, 2)) f.player.inventory.setItem(slot, new ItemStack(Items.RED_CARPET));
+            var held = f.player.getMainHandItem();
+            assertEquals(0, f.surplus(held, null, 1));
+            assertEquals(Integer.MAX_VALUE, f.surplus(held, null, -1));
+            assertFalse(f.items(carpet, 1));
+            assertTrue(f.traffic.isEmpty());
+            assertNull(f.requests.getFirst().findAvailableItem(f.player));
+
+            var replenished = new ItemStack(Items.RED_CARPET, 64);
+            f.player.inventory.setItem(2, replenished);
+            assertSame(Items.RED_CARPET, f.requests.getFirst().findAvailableItem(f.player));
+            assertTrue(matching ? f.matching(stack -> stack.is(Items.RED_CARPET), replenished, 1) : f.items(carpet, 1));
+            assertEquals(List.of("select:2"), f.traffic);
+            assertEquals(63, f.surplus(f.player.getMainHandItem(), null, 1));
+            replenished.shrink(63);
+            assertEquals(0, f.surplus(f.player.getMainHandItem(), null, 1));
+            for (int slot : List.of(0, 1, 2)) assertEquals(1, f.player.inventory.getItem(slot).getCount());
+            Configs.Print.PRINT_RESERVE_PER_STACK.setBooleanValue(false);
+            assertEquals(2, f.surplus(held, null, 1));
+        } finally {
+            Configs.Print.PRINT_RESERVE_PER_STACK.setBooleanValue(old);
+            Configs.Print.PRINT_RESERVE_ITEM_COUNT.setIntegerValue(count);
+            Configs.Print.PRINT_RESERVE_ITEMS.setBooleanValue(enabled);
+        }
+    }
+
+    @Test void perStackRestockRequiresOneUsableBoxSlot() throws Exception {
+        boolean old = Configs.Print.PRINT_RESERVE_PER_STACK.getBooleanValue();
+        boolean enabled = Configs.Print.PRINT_RESERVE_ITEMS.getBooleanValue();
+        int count = Configs.Print.PRINT_RESERVE_ITEM_COUNT.getIntegerValue();
+        try (var f = new QuickShulkerQueryFixture(false)) {
+            Configs.Print.PRINT_RESERVE_ITEMS.setBooleanValue(true);
+            Configs.Print.PRINT_RESERVE_PER_STACK.setBooleanValue(true);
+            Configs.Print.PRINT_RESERVE_ITEM_COUNT.setIntegerValue(1);
+            var source = new Source();
+            var requests = new MaterialRequestCoordinator(List.of(source));
+            var stock = new CarriedShulkerStock();
+            Item[] stone = {Items.STONE};
+            f.inventory(0, new ItemStack(Items.STONE));
+            f.inventory(34, QuickShulkerQueryFixture.box(new ItemStack(Items.STONE), new ItemStack(Items.STONE)));
+            requests.requestFromCarriedBox(Items.STONE, f.player);
+            assertNull(stock.find(f.player, stone, 1, null));
+            f.query(source.request);
+            assertTrue(f.attempts.isEmpty());
+            f.inventory(35, QuickShulkerQueryFixture.box(new ItemStack(Items.STONE, 2)));
+            assertSame(Items.STONE, stock.find(f.player, stone, 1, null));
+            f.query(source.request);
+            assertEquals(List.of(35), f.attempts);
+        } finally {
+            Configs.Print.PRINT_RESERVE_ITEM_COUNT.setIntegerValue(count);
+            Configs.Print.PRINT_RESERVE_PER_STACK.setBooleanValue(old);
+            Configs.Print.PRINT_RESERVE_ITEMS.setBooleanValue(enabled);
+        }
+    }
+
     static class Source implements InventoryProvider {
         MaterialRequest request;
         int starts;
@@ -104,6 +169,37 @@ class PrintReserveRestockTest {
             assertEquals(1, f.requests.getLast().minimumCount());
             assertTrue(f.items(stone, -1));
             assertEquals(2, f.requests.size());
+        }
+    }
+
+    @Test void perStackModeSkipsProtectedStacksAndResumesOnConsumableDelivery() throws Exception {
+        boolean oldReserve = Configs.Print.PRINT_RESERVE_ITEMS.getBooleanValue();
+        boolean oldMode = Configs.Print.PRINT_RESERVE_PER_STACK.getBooleanValue();
+        int oldCount = Configs.Print.PRINT_RESERVE_ITEM_COUNT.getIntegerValue();
+        try (var f = new MaterialSelectionFixture()) {
+            Configs.Print.PRINT_RESERVE_ITEMS.setBooleanValue(true);
+            Configs.Print.PRINT_RESERVE_PER_STACK.setBooleanValue(true);
+            Configs.Print.PRINT_RESERVE_ITEM_COUNT.setIntegerValue(1);
+            f.player.inventory.setItem(0, new ItemStack(Items.STONE, 1));
+            f.player.inventory.setItem(1, new ItemStack(Items.STONE, 1));
+            f.player.inventory.setItem(3, new ItemStack(Items.STONE, 64));
+            assertEquals(0, f.surplus(f.player.inventory.getItem(0), null, 1));
+            assertEquals(63, f.surplus(f.player.inventory.getItem(3), null, 1));
+            assertTrue(f.items(new Item[]{Items.STONE}, 1));
+            assertEquals(64, f.player.getMainHandItem().getCount());
+            f.player.inventory.setItem(3, new ItemStack(Items.STONE, 1));
+            assertFalse(f.items(new Item[]{Items.STONE}, 1));
+            var request = f.requests.getLast();
+            assertTrue(request.isReservedPrint());
+            assertEquals(1, request.stackReserve());
+            assertNull(request.findAvailableItem(f.player));
+            f.player.inventory.setItem(3, new ItemStack(Items.STONE, 2));
+            assertSame(Items.STONE, request.findAvailableItem(f.player));
+            assertTrue(f.items(new Item[]{Items.STONE}, 1));
+        } finally {
+            Configs.Print.PRINT_RESERVE_ITEMS.setBooleanValue(oldReserve);
+            Configs.Print.PRINT_RESERVE_PER_STACK.setBooleanValue(oldMode);
+            Configs.Print.PRINT_RESERVE_ITEM_COUNT.setIntegerValue(oldCount);
         }
     }
 

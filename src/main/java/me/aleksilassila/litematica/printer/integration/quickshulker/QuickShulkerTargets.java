@@ -5,6 +5,7 @@ import me.aleksilassila.litematica.printer.integration.inventory.MaterialRequest
 import me.aleksilassila.litematica.printer.integration.inventory.WorkMaterialDemand;
 import me.aleksilassila.litematica.printer.mixin.printer.litematica.InventoryUtilsAccessor;
 import me.aleksilassila.litematica.printer.runtime.RuntimeAccess;
+import me.aleksilassila.litematica.printer.utils.PrintReservePolicy;
 import me.aleksilassila.litematica.printer.utils.VoidWarehouseTriggerItem;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.world.inventory.AbstractContainerMenu;
@@ -101,6 +102,7 @@ final class QuickShulkerTargets {
 
     private static Exchange exchangePriority(QuickShulkerRequestController state, LocalPlayer player, int index, ItemStack stack, Set<Item> nearbyDemand) {
         if (VoidWarehouseTriggerItem.isTrigger(stack)) return Exchange.PROTECTED;
+        if (state.ordinaryPrint && PrintReservePolicy.protects(stack)) return Exchange.PROTECTED;
         if (state.materialRequest != null && state.materialRequest.isReservedPrint() && state.materialRequest.acceptsStack(stack)) {
             return Exchange.PROTECTED;
         }
@@ -116,13 +118,19 @@ final class QuickShulkerTargets {
                 && me.aleksilassila.litematica.printer.utils.ConfigUtils.isPrintMode()) {
             remaining = Math.max(remaining, Configs.Print.PRINT_RESERVE_ITEM_COUNT.getIntegerValue() + 1);
         }
-        return hasRemaining(player, index, stack, remaining) ? Exchange.WORK_SURPLUS : Exchange.PROTECTED;
+        return hasRemaining(player, index, stack, remaining, state.ordinaryPrint && PrintReservePolicy.perStackEnabled())
+                ? Exchange.WORK_SURPLUS : Exchange.PROTECTED;
     }
 
     private static boolean hasRemaining(LocalPlayer player, int index, ItemStack stack, int minimum) {
+        return hasRemaining(player, index, stack, minimum, false);
+    }
+
+    private static boolean hasRemaining(LocalPlayer player, int index, ItemStack stack, int minimum, boolean perStack) {
         for (int i = 0; i < 36; i++) {
             ItemStack other = player.getInventory().getItem(i);
             if (i != index && ItemStack.isSameItemSameComponents(stack, other)) {
+                if (perStack && PrintReservePolicy.protects(other)) continue;
                 minimum -= other.getCount();
                 if (minimum <= 0) return true;
             }
@@ -131,6 +139,8 @@ final class QuickShulkerTargets {
     }
 
     static boolean acceptsStoredStack(QuickShulkerRequestController state, ItemStack stack) {
+        if (state.materialRequest != null && state.materialRequest.stackReserve() >= 0
+                && PrintReservePolicy.allowance(stack, state.materialRequest.stackReserve()) <= 0) return false;
         if (state.materialRequest != null && state.materialRequest.requiredComponents() != null) return state.materialRequest.acceptsStack(stack);
         return !stack.isEmpty() && VoidWarehouseTriggerItem.isUsableAsMaterial(stack) && (!state.emptyShulkerOnly
                 || MaterialRequest.isEmptyShulker(stack));
@@ -158,6 +168,7 @@ final class QuickShulkerTargets {
     }
 
     static boolean canReturnToSupplyBox(QuickShulkerRequestController state, int boxSlot, ItemStack box, List<ItemStack> contents, Item material) {
+        if (PrintReservePolicy.perStackEnabled()) return false;
         if (state.useSeparateReturn || state.materialRequest == null || state.materialRequest.source() != MaterialRequest.Source.PRINT || state.externalRequestAllowed
                 || !Configs.Placement.STORE_ORDERLY.getBooleanValue() || !Configs.Print.PRINT_SORT_TARGETS.getBooleanValue()) return false;
         var runtime = RuntimeAccess.currentOrNull();

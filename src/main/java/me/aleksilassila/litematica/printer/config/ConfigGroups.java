@@ -144,6 +144,7 @@ final class ConfigGroups {
             Configs.Print.REPAIR_RAIL_SHAPE,
             Configs.Print.PRINT_FORCED_SNEAK,
             Configs.Print.PRINT_RESERVE_ITEMS,
+            Configs.Print.PRINT_RESERVE_PER_STACK,
             Configs.Print.PRINT_RESERVE_ITEM_COUNT,
             Configs.Print.BREAK_WRONG_BLOCK,
             Configs.Print.BREAK_EXTRA_BLOCK,

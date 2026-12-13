@@ -147,6 +147,8 @@
   "litematica-printer.config.printForcedSneak.desc": "列印過程中自動保持潛行狀態。",
   "litematica-printer.config.printReserveItems": "保留列印耗材",
   "litematica-printer.config.printReserveItems.desc": "啟用後，列印機不會執行會使目前耗材數量低於設定保留值的操作。\n僅影響列印模式，不影響耐久工具、手動操作和其他工作模式。",
+  "litematica-printer.config.printReservePerStack": "按欄位保留列印耗材",
+  "litematica-printer.config.printReservePerStack.desc": "每組物品各自保留設定的數量。自動換手可能移動物品組。批次從界伏盒預取額外材料時只使用空位。",
   "litematica-printer.config.printReserveItemCount": "列印耗材保留數量",
   "litematica-printer.config.printReserveItemCount.desc": "每種實際列印耗材至少保留的數量。達到保留數量後會暫停消耗，補充材料後自動繼續。",
   "litematica-printer.config.printIceForWater": "破冰放水",

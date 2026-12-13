@@ -153,6 +153,8 @@
   "litematica-printer.config.printForcedSneak.desc": "Автоматически удерживает состояние скрытности во время печати.",
   "litematica-printer.config.printReserveItems": "Сохранять запас материалов печати",
   "litematica-printer.config.printReserveItems.desc": "Не позволяет принтеру выполнять действие, которое уменьшит количество текущего материала ниже настроенного запаса.\nВлияет только на режим печати; инструменты с прочностью, ручные действия и другие рабочие режимы не затрагиваются.",
+  "litematica-printer.config.printReservePerStack": "Резерв каждого стака",
+  "litematica-printer.config.printReservePerStack.desc": "Сохраняет заданное количество в каждом стаке. Автоматическая смена предметов может перемещать стаки. Дополнительные материалы из шалкеров извлекаются только в свободные слоты.",
   "litematica-printer.config.printReserveItemCount": "Запас материалов печати",
   "litematica-printer.config.printReserveItemCount.desc": "Минимальное сохраняемое количество каждого фактически используемого материала. Расход приостанавливается на уровне запаса и возобновляется после пополнения.",
   "litematica-printer.config.printIceForWater": "Ломать лёд для воды",

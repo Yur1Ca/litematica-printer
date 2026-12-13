@@ -3,6 +3,7 @@ package me.aleksilassila.litematica.printer.integration.inventory;
 import me.aleksilassila.litematica.printer.PrinterDebug;
 import me.aleksilassila.litematica.printer.core.runtime.RuntimeComponent;
 import me.aleksilassila.litematica.printer.core.runtime.RuntimeEvent;
+import me.aleksilassila.litematica.printer.utils.PrintReservePolicy;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
@@ -274,6 +275,7 @@ public final class MaterialRequestCoordinator implements RuntimeComponent {
         return left.source() == right.source()
                 && left.emptyShulkerOnly() == right.emptyShulkerOnly()
                 && left.isReservedPrint() == reservedPrint && (reservedPrint || left.minimumCount() == right.minimumCount())
+                && (!reservedPrint || left.stackReserve() == PrintReservePolicy.activeStackReserve())
                 && Objects.equals(left.requiredComponents(), right.requiredComponents())
                 && left.preferredItem() == right.preferredItem()
                 && left.acceptedItems().equals(right.acceptedItems());

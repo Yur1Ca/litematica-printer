@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.function.Supplier;
 import me.aleksilassila.litematica.printer.integration.quickshulker.OrderedStorageEntry.WholeReturn;
+import me.aleksilassila.litematica.printer.utils.PrintReservePolicy;
 import me.aleksilassila.litematica.printer.utils.VoidWarehouseTriggerItem;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
@@ -50,6 +51,8 @@ final class PrintShulkerBatch {
                                     boolean mustMakeRoom, Supplier<List<OrderedStorageEntry>> giveBack,
                                     Supplier<List<Integer>> additionalHands, Supplier<List<Item>> nearby) {
         if (!menu.getCarried().isEmpty()) return null;
+        boolean perStack = reserve > 0 && PrintReservePolicy.perStackEnabled();
+        if (perStack && (mustMakeRoom || PrintReservePolicy.allowance(menu.getSlot(primary).getItem(), reserve) <= 0)) return null;
         if (menu.getSlot(hand).getContainerSlot() == boxInventorySlot) return null;
         var player = client.player;
         var empty = new ArrayList<Integer>(4);
@@ -88,6 +91,7 @@ final class PrintShulkerBatch {
             int index = slot.getContainerSlot();
             if (index < 0 || index >= 36 || index == boxInventorySlot) continue;
             var stack = slot.getItem();
+            if (perStack && PrintReservePolicy.allowance(stack, reserve) <= 0) continue;
             if (!stack.isEmpty() && VoidWarehouseTriggerItem.isUsableAsMaterial(stack)) {
                 loose.merge(stack.getItem(), stack.getCount(), Integer::sum);
             }
@@ -98,6 +102,7 @@ final class PrintShulkerBatch {
             var stock = menu.getSlot(i).getItem();
             if (i != primary && (reservedSources & (1 << i)) == 0 && !stock.isEmpty() && !stock.is(demanded)
                     && stock.getMaxStackSize() > 1 && stock.getComponentsPatch().isEmpty()
+                    && (!perStack || stock.getCount() > reserve)
                     && VoidWarehouseTriggerItem.isUsableAsMaterial(stock)) {
                 int carried = loose.getOrDefault(stock.getItem(), 0);
                 if (carried <= reserve && carried + stock.getCount() > reserve) sources.putIfAbsent(stock.getItem(), i);

@@ -489,6 +489,35 @@ class VoidWarehouseRestockRegressionTest {
         }
     }
 
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void truncatedCandidateListPreservesTheReserveInEachStack(boolean cancel) throws Exception {
+        try (var f = new Fixture()) {
+            set(f.player, net.minecraft.world.entity.LivingEntity.class, "equipment", new net.minecraft.world.entity.EntityEquipment());
+            var items = List.of(Items.STONE, Items.DIRT, Items.COBBLESTONE, Items.SAND, Items.GRAVEL,
+                    Items.DIORITE, Items.GRANITE, Items.ANDESITE, Items.NETHERRACK);
+            var request = new MaterialRequest(1, items, Items.STONE, 1, MaterialRequest.Source.PRINT,
+                    false, null, java.util.Map.of(), 1);
+            f.player.inventory.setItem(10, new ItemStack(Items.STONE));
+            f.player.inventory.setItem(11, new ItemStack(Items.STONE));
+            assertEquals(MaterialReservation.State.PENDING, f.warehouse.request(request).state());
+            if (cancel) {
+                f.warehouse.cancelWork();
+                var sent = f.warehouse.unsettledDelivery();
+                assertNotNull(sent);
+                assertEquals(items.subList(0, 8), sent.acceptedItems());
+                assertEquals(1, sent.stackReserve());
+                assertNull(sent.findAvailableItem(f.player));
+                return;
+            }
+            f.network.status = PrinterTakeResultPayload.OK;
+            assertEquals(MaterialReservation.State.PENDING, f.warehouse.status(request).state());
+            f.player.inventory.setItem(11, new ItemStack(Items.STONE, 2));
+            assertEquals(MaterialReservation.State.AVAILABLE, f.warehouse.status(request).state());
+            assertEquals(1, f.network.sends);
+        }
+    }
+
     @Test void cancelledTakeOnlyBlocksAlternativesSentToTheWarehouse() throws Exception {
         try (var f = new Fixture()) {
             var items = List.of(Items.STONE, Items.DIRT, Items.COBBLESTONE, Items.SAND, Items.GRAVEL,

@@ -63,6 +63,7 @@ public class PrintHandler extends IterationHandler {
     final Reference2IntOpenHashMap<Item> looseCounts = new Reference2IntOpenHashMap<>();
     long looseTick = Long.MIN_VALUE;
     int looseReserve;
+    boolean loosePerStack;
     LocalDemandCache localDemand;
     PreviewChecks previewChecks;
 

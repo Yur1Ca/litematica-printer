@@ -14,6 +14,10 @@ public class ConfigBuilders {
         return bool(key).defaultValue(defaultValue).build();
     }
 
+    protected static ConfigBoolean toggleWhen(String key, ConfigBoolean enabled) {
+        return bool(key).defaultValue(false).setVisible(enabled::getBooleanValue).build();
+    }
+
     public static BooleanConfigBuilder bool(String translateKey) {
         return new BooleanConfigBuilder(translateKey);
     }

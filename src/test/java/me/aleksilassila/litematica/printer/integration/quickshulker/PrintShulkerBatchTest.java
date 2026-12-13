@@ -401,6 +401,47 @@ class PrintShulkerBatchTest {
         }
     }
 
+    @Test void perStackPrefetchSkipsSmallSourcesAndIgnoresProtectedLooseStacks() throws Exception {
+        boolean enabled = Configs.Print.PRINT_RESERVE_ITEMS.getBooleanValue();
+        boolean old = Configs.Print.PRINT_RESERVE_PER_STACK.getBooleanValue();
+        try (var f = new Fixture()) {
+            Configs.Print.PRINT_RESERVE_ITEMS.setBooleanValue(true);
+            Configs.Print.PRINT_RESERVE_PER_STACK.setBooleanValue(true);
+            f.player.inventory.setItem(12, new ItemStack(Items.GLASS));
+            f.player.inventory.setItem(13, new ItemStack(Items.GLASS));
+            f.menu.getSlot(1).set(new ItemStack(Items.GLASS));
+            f.menu.getSlot(3).set(new ItemStack(Items.GLASS, 9));
+            var batch = f.singleHand(List.of(Items.GLASS), 1, -1, -1, false, List::of);
+            assertNotNull(batch);
+            f.finish(batch);
+            assertEquals(9, f.player.inventory.getItem(9).getCount());
+            assertTrue(f.menu.getSlot(3).getItem().isEmpty());
+            assertEquals(1, f.menu.getSlot(1).getItem().getCount());
+            assertEquals(1, f.player.inventory.getItem(12).getCount());
+            assertEquals(1, f.player.inventory.getItem(13).getCount());
+        } finally {
+            Configs.Print.PRINT_RESERVE_PER_STACK.setBooleanValue(old);
+            Configs.Print.PRINT_RESERVE_ITEMS.setBooleanValue(enabled);
+        }
+    }
+
+    @Test void perStackPrefetchDoesNotReturnProtectedStacksToMakeRoom() throws Exception {
+        boolean enabled = Configs.Print.PRINT_RESERVE_ITEMS.getBooleanValue();
+        boolean old = Configs.Print.PRINT_RESERVE_PER_STACK.getBooleanValue();
+        try (var f = new Fixture()) {
+            Configs.Print.PRINT_RESERVE_ITEMS.setBooleanValue(true);
+            Configs.Print.PRINT_RESERVE_PER_STACK.setBooleanValue(true);
+            f.fillPack();
+            f.menu.getSlot(f.hand).set(ItemStack.EMPTY);
+            assertNull(f.singleHand(List.of(Items.GLASS), 1, -1, -1, false,
+                    () -> fail("Prefetch must not request returns")));
+            assertTrue(f.listener.packets.isEmpty());
+        } finally {
+            Configs.Print.PRINT_RESERVE_PER_STACK.setBooleanValue(old);
+            Configs.Print.PRINT_RESERVE_ITEMS.setBooleanValue(enabled);
+        }
+    }
+
     @Test void missingFenceOnlyRefreshesAndNeverRepeatsTheSwaps() throws Exception {
         try (var f = new Fixture()) {
             var batch = f.singleHand(List.of(Items.GLASS), 0, -1, -1, false, List::of);

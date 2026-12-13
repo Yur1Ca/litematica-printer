@@ -210,6 +210,8 @@
   "litematica-printer.config.printForcedSneak.desc": "Automatically maintain sneaking state during printing process.",
   "litematica-printer.config.printReserveItems": "Reserve Printing Materials",
   "litematica-printer.config.printReserveItems.desc": "Prevent the printer from performing an action that would reduce the current material below the configured reserve.\nOnly affects printing mode; damageable tools, manual actions, and other work modes are unaffected.",
+  "litematica-printer.config.printReservePerStack": "Reserve Each Stack",
+  "litematica-printer.config.printReservePerStack.desc": "Keep the configured amount in each stack. Automatic swaps can move stacks. Extra materials from shulker boxes are only prefetched into free space.",
   "litematica-printer.config.printReserveItemCount": "Printing Material Reserve",
   "litematica-printer.config.printReserveItemCount.desc": "Minimum quantity to keep for each actual printing material. Consumption pauses at the reserve and resumes after the material is replenished.",
   "litematica-printer.config.printIceForWater": "Break Ice for Water",

@@ -169,6 +169,7 @@ public class Configs extends ConfigBuilders implements IConfigHandler {
         public static final ConfigStringList PRINT_SKIP_LIST = stringList("printSkipList").build();
         public static final ConfigBoolean PRINT_FORCED_SNEAK = toggle("printForcedSneak", false);
         public static final ConfigBoolean PRINT_RESERVE_ITEMS = toggle("printReserveItems", false);
+        public static final ConfigBoolean PRINT_RESERVE_PER_STACK = toggleWhen("printReservePerStack", PRINT_RESERVE_ITEMS);
         public static final ConfigInteger PRINT_RESERVE_ITEM_COUNT =
                 integer("printReserveItemCount").defaultValue(1).range(1, 64)
                 .setVisible(PRINT_RESERVE_ITEMS::getBooleanValue).build();

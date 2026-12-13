@@ -4,6 +4,7 @@ import fi.dy.masa.malilib.util.InventoryUtils;
 import me.aleksilassila.litematica.printer.config.Configs;
 import me.aleksilassila.litematica.printer.enums.QuickShulkerModeType;
 import me.aleksilassila.litematica.printer.runtime.RuntimeAccess;
+import me.aleksilassila.litematica.printer.utils.PrintReservePolicy;
 import me.aleksilassila.litematica.printer.utils.VoidWarehouseTriggerItem;
 import me.aleksilassila.litematica.printer.utils.mods.ModLoadUtils;
 import net.minecraft.client.player.LocalPlayer;
@@ -67,16 +68,21 @@ public final class CarriedShulkerStock {
     Item find(LocalPlayer player, Item[] candidates, int reserve, @Nullable OrderedStorageController storage) {
         var inventory = player.getInventory();
         int size = Math.min(inventory.getContainerSize(), boxes.length);
+        int stackReserve = reserve > 0 && PrintReservePolicy.perStackEnabled() ? reserve : -1;
         for (Item candidate : candidates) {
             int available = 0;
             boolean boxed = false;
             for (int slot = 0; slot < size; slot++) {
                 if (slot >= 36 && slot != 40) continue;
                 ItemStack stack = inventory.getItem(slot);
-                if (reserve > 0 && slot < 36 && stack.is(candidate) && VoidWarehouseTriggerItem.isUsableAsMaterial(stack)) {
+                if (stackReserve < 0 && reserve > 0 && slot < 36 && stack.is(candidate) && VoidWarehouseTriggerItem.isUsableAsMaterial(stack)) {
                     available += stack.getCount();
                 }
-                int count = countInBox(player, slot, stack, candidate, storage);
+                int count = countInBox(player, slot, stack, candidate, storage, stackReserve);
+                if (stackReserve >= 0) {
+                    if (count > 0) return candidate;
+                    continue;
+                }
                 boxed |= count > 0;
                 available += count;
                 if (boxed && available > reserve) return candidate;
@@ -86,12 +92,21 @@ public final class CarriedShulkerStock {
     }
 
     private int countInBox(LocalPlayer player, int slot, ItemStack stack, Item candidate,
-                           @Nullable OrderedStorageController storage) {
+                           @Nullable OrderedStorageController storage, int stackReserve) {
         var box = this.contents(slot, stack);
         if (box == null) return 0;
         int count = box.counts.getOrDefault(candidate, 0);
         if (count == 0) return 0;
         int reserved = reservedSlots(player, slot, stack, box, storage);
+        if (stackReserve >= 0) {
+            for (int i = 0; i < Math.min(27, box.items.size()); i++) {
+                ItemStack inner = box.items.get(i);
+                if ((reserved & (1 << i)) == 0 && inner.is(candidate)
+                        && VoidWarehouseTriggerItem.isUsableAsMaterial(inner)
+                        && PrintReservePolicy.allowance(inner, stackReserve) > 0) return 1;
+            }
+            return 0;
+        }
         while (reserved != 0) {
             ItemStack protectedStack = box.items.get(Integer.numberOfTrailingZeros(reserved));
             if (protectedStack.is(candidate) && VoidWarehouseTriggerItem.isUsableAsMaterial(protectedStack)) {

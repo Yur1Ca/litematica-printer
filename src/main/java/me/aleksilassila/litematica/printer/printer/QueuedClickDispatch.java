@@ -120,7 +120,8 @@ final class QueuedClickDispatch {
         try {
             BlockHitResult blockHitResult = new BlockHitResult(hitVec, click.side, click.target, false);
             for (int i = 0; i < click.repeatCount; i++) {
-                if (reserveAllowance <= 0) {
+                // Prediction may empty the hand while the backpack still has a surplus.
+                if (reserveAllowance <= 0 || (i > 0 && !ActionManager.isHoldingExpectedItem(player, click))) {
                     break;
                 }
                 boolean interactionAccepted;

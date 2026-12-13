@@ -178,6 +178,27 @@ class PrintDispatchRegressionTest {
     }
 
     @Test
+    void repeatedUseStopsWhenPredictionConsumesTheLastHeldBoneMeal() throws Exception {
+        try (var f = new DispatchFixture()) {
+            var inventory = f.client.player.getInventory();
+            inventory.setItem(0, new ItemStack(Items.BONE_MEAL));
+            inventory.setItem(9, new ItemStack(Items.BONE_MEAL, 16));
+            f.dispatch.result = InteractionResult.SUCCESS;
+            f.dispatch.emitOnCall = call -> {
+                if (call == 1) f.client.player.getMainHandItem().shrink(1);
+                return true;
+            };
+            assertTrue(f.manager.queueClick(TARGET, Direction.UP, Vec3.ZERO, false, 3,
+                    new Item[]{Items.BONE_MEAL}, ActionManager.ActionSource.PRINT));
+
+            assertEquals(ActionManager.SendResult.SENT, f.manager.sendQueue(f.client.player));
+            assertEquals(1, f.transport.packets.size());
+            assertEquals(1, f.dispatch.calls);
+            assertEquals(16, inventory.getItem(9).getCount());
+        }
+    }
+
+    @Test
     void cancelledRepeatDoesNotConsumeTheNextRepeatsReserveAllowance() throws Exception {
         try (var f = new DispatchFixture()) {
             // Two available items permit two dispatched uses, even with a cancelled use between them.

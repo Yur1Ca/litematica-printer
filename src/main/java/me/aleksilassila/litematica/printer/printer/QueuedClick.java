@@ -19,6 +19,7 @@ final class QueuedClick {
     final BlockPos target;
     final Direction side;
     Vec3 hitModifier;
+    /** World-axis offset from the face center, scaled by 0.5 at dispatch. */
     final Vec3 physicalHitModifier;
     final boolean useShift;
     boolean useProtocol;

@@ -122,6 +122,7 @@ public class Action {
         return this;
     }
 
+    /** Offsets use world axes relative to each clicked face center (half-block units). */
     public Action setSides(Map<Direction, Vec3> sides) {
         this.sides = copySidesInDefaultOrder(sides);
         this.customSides = true;

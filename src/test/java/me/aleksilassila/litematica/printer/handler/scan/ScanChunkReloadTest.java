@@ -27,6 +27,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicLong;
 
+import static me.aleksilassila.litematica.printer.testsupport.UnsafeTestAccess.allocate;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -323,11 +324,5 @@ class ScanChunkReloadTest {
         Field field = instance.getClass().getDeclaredField(name);
         field.setAccessible(true);
         return type.cast(field.get(instance));
-    }
-
-    private static <T> T allocate(Class<T> type) throws Exception {
-        Field field = sun.misc.Unsafe.class.getDeclaredField("theUnsafe");
-        field.setAccessible(true);
-        return type.cast(((sun.misc.Unsafe) field.get(null)).allocateInstance(type));
     }
 }

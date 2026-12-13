@@ -4,6 +4,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.block.state.BlockState;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.Iterator;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -77,6 +78,16 @@ final class BedrockTargetRegistry {
             }
         }
         return penalty;
+    }
+
+    /** Single read-only planning snapshot. Admission always rechecks the live reservations. */
+    Set<BlockPos> reservedPositions() {
+        if (this.targets.isEmpty()) return Set.of();
+        var occupied = new HashSet<BlockPos>();
+        for (var target : this.targets) {
+            if (target != null) occupied.addAll(target.getReservedPositions());
+        }
+        return occupied;
     }
 
     boolean isReserved(BlockPos pos) {

@@ -1,5 +1,6 @@
 package me.aleksilassila.litematica.printer.handler.handlers.bedrock;
 
+import me.aleksilassila.litematica.printer.testsupport.UnsafeTestAccess;
 import me.aleksilassila.litematica.printer.Reference;
 import me.aleksilassila.litematica.printer.config.Configs;
 import me.aleksilassila.litematica.printer.mixin.printer.mc.MixinConnection;
@@ -251,7 +252,6 @@ class PrintDispatchRegressionTest {
         }
     }
 
-    @SuppressWarnings({"removal", "deprecation"})
     private static class DispatchFixture extends BedrockPlacementRegressionTest.Fixture {
         final boolean oldQuickShulker = Configs.Placement.QUICK_SHULKER.getBooleanValue();
         final ActionManager manager = new ActionManager(source -> new PlacementPolicy(() -> 0, false, false));
@@ -262,7 +262,7 @@ class PrintDispatchRegressionTest {
             var referenceClient = Reference.class.getDeclaredField("MINECRAFT");
             referenceClient.setAccessible(true);
             cachedClients.put(referenceClient, referenceClient.get(null));
-            unsafe.putObject(unsafe.staticFieldBase(referenceClient), unsafe.staticFieldOffset(referenceClient), client);
+            UnsafeTestAccess.setStaticReference(referenceClient, client);
             Configs.Placement.QUICK_SHULKER.setBooleanValue(false);
             client.player.getInventory().setItem(0, new ItemStack(Items.STONE, 16));
             InventoryUtils.setSelectedSlot(client.player.getInventory(), 0);

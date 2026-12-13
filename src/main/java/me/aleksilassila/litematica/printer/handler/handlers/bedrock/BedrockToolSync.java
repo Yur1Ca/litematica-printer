@@ -1,5 +1,6 @@
 package me.aleksilassila.litematica.printer.handler.handlers.bedrock;
 
+import me.aleksilassila.litematica.printer.core.diagnostics.RuntimeTiming;
 import me.aleksilassila.litematica.printer.runtime.RuntimeAccess;
 import me.aleksilassila.litematica.printer.utils.InventoryUtils;
 import me.aleksilassila.litematica.printer.utils.minecraft.ToolSelectionMarker;
@@ -20,6 +21,7 @@ final class BedrockToolSync {
     private Signature confirmed;
     private Signature pending;
     private int pendingSequence = -1;
+    private RuntimeTiming timing;
 
     BedrockToolSync(Minecraft client) { this.client = client; }
 
@@ -35,6 +37,7 @@ final class BedrockToolSync {
             this.player = this.client.player;
             this.level = this.client.level;
             this.epoch = currentEpoch;
+            this.timing = runtime == null ? null : runtime.timing();
         }
         return this.connection != null && this.player != null && this.level != null;
     }
@@ -71,9 +74,14 @@ final class BedrockToolSync {
         if (same(this.confirmed, this.observed)) return true;
         if (this.pendingSequence >= 0) return false;
         this.pendingSequence = ToolSelectionMarker.send(this.client, this.observed.slot());
-        if (this.pendingSequence >= 0) this.pending = this.observed;
+        if (this.pendingSequence >= 0) {
+            this.pending = this.observed;
+            if (this.timing != null) this.timing.count("bedrock", RuntimeTiming.Reason.BEDROCK_TOOL_MARKERS, 1);
+        }
         return false;
     }
+
+    int pendingMarker() { return this.pendingSequence; }
 
     boolean isPending() {
         this.onMainHandSelection();
@@ -85,17 +93,22 @@ final class BedrockToolSync {
         if (this.connection != connection || this.pendingSequence < 0 || sequence < this.pendingSequence
                 || !same(this.pending, this.observed)) return;
         this.confirmed = this.pending;
+        if (this.timing != null) this.timing.count("bedrock", RuntimeTiming.Reason.BEDROCK_TOOL_ACKS, 1);
         this.pending = null;
         this.pendingSequence = -1;
     }
 
     void invalidateTool() {
+        if (this.timing != null && this.pendingSequence >= 0) {
+            this.timing.count("bedrock", RuntimeTiming.Reason.BEDROCK_TOOL_INVALIDATIONS, 1);
+        }
         this.confirmed = null;
         this.pending = null;
         this.pendingSequence = -1;
     }
 
     void reset() {
+        this.timing = null;
         this.invalidateTool();
         this.observed = null;
         this.connection = null;

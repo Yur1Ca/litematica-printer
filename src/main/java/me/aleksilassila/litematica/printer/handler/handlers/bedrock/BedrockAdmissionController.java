@@ -7,7 +7,6 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.BlockPos;
 
-import java.util.LinkedHashSet;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Map;
@@ -89,6 +88,8 @@ final class BedrockAdmissionController {
     void beginTick(ClientLevel level) {
         this.exposureApprovedThisTick.clear();
         this.cleanupDependencies.keySet().removeIf(pos -> !this.isPositionOnRetryCooldown(pos));
+        // Inventory and tool waits can outlast the scanner's first recovery pass.
+        this.cleanupDependencies.values().forEach(this.cleanup::markBlocked);
         this.blockedCleanupDemand = 0;
         this.cleanupPressure = this.cleanup.samplePressure(level, this.targets::isReserved);
     }
@@ -115,12 +116,12 @@ final class BedrockAdmissionController {
 
     boolean canScanForTargets() {
         if (BedrockInventory.warningMessage() != null) {
-            this.stats.lastReason = "missing_resources";
+            this.stats.reject("missing_resources");
             return false;
         }
         AcceptProbe probe = this.probeCanScanForTargets();
         if (!probe.accepted()) {
-            this.stats.lastReason = probe.reason();
+            this.stats.reject(probe.reason());
         }
         return probe.accepted();
     }
@@ -131,7 +132,7 @@ final class BedrockAdmissionController {
         if (probe.accepted()) {
             return true;
         }
-        this.stats.lastReason = probe.reason();
+        this.stats.reject(probe.reason());
         if ("out_of_range_bedrock".equals(probe.reason())) {
             this.setRetryCooldown(stablePos, SUBMIT_RETRY_COOLDOWN_TICKS);
         } else if ("await_target_exposure".equals(probe.reason())) {
@@ -141,13 +142,15 @@ final class BedrockAdmissionController {
     }
 
     boolean submit(BlockPos pos) {
+        this.stats.scan.submission();
         BlockPos stablePos = stablePos(pos);
         ClientLevel level = this.client.level;
         if (level == null || !BedrockTargetBlocks.isTargetBlock(level.getBlockState(stablePos))) {
+            this.stats.scan.rejected("target_gone");
             return false;
         }
         if (!isWithinActiveSelection(stablePos)) {
-            this.stats.lastReason = "outside_selection";
+            this.stats.reject("outside_selection");
             return false;
         }
         if (!this.canAccept(stablePos)) {
@@ -161,32 +164,32 @@ final class BedrockAdmissionController {
                 ? new BedrockTarget(stablePos, level, plan.layout(), plan.placement(), plan.slimePos(), this.criticalExecutor, this.placer, this.networkSync)
                 : new BedrockTarget(stablePos, level, this.criticalExecutor, this.placer, this.networkSync);
         if (target.getStatus() == BedrockTarget.Status.FAILED) {
-            this.stats.lastReason = "target_failed_on_create";
+            this.stats.reject("target_failed_on_create");
             this.setRetryCooldown(stablePos, SUBMIT_RETRY_COOLDOWN_TICKS);
             return false;
         }
         if (BedrockEnvironment.findFirstOutOfRangePosition(target.getStaticMachinePositions()) != null) {
-            this.stats.lastReason = "out_of_range_machine";
+            this.stats.reject("out_of_range_machine");
             this.setRetryCooldown(stablePos, SUBMIT_RETRY_COOLDOWN_TICKS);
             return false;
         }
         BlockPos pendingCleanup = this.findPendingCleanupConflict(target);
         if (pendingCleanup != null) {
-            this.stats.lastReason = "pending_cleanup";
-            this.setRetryCooldown(stablePos, SUBMIT_RETRY_COOLDOWN_TICKS);
-            this.cleanupDependencies.put(stablePos, pendingCleanup);
+            this.waitForCleanup(stablePos, pendingCleanup);
+            this.stats.reject("pending_cleanup");
             this.noteSubmitRejected("pending_cleanup");
             return false;
         }
         BedrockTarget conflict = this.targets.findConflict(target);
         if (conflict != null) {
-            this.stats.lastReason = "machine_overlap";
+            this.stats.reject("machine_overlap");
             this.setRetryCooldown(stablePos, MACHINE_OVERLAP_RETRY_COOLDOWN_TICKS);
             this.noteSubmitRejected("machine_overlap");
             return false;
         }
         this.cleanup.transferOwnership(target.getReservedPositions());
         this.targets.add(target);
+        this.stats.scan.admitted(target);
         this.stats.acceptedThisTick++;
         this.submissionBudget--;
         this.stats.submittedTargets++;
@@ -256,8 +259,12 @@ final class BedrockAdmissionController {
         return this.effectiveThroughput();
     }
 
+    BedrockCleanupCoordinator.Load cleanupLoad() {
+        return this.cleanup.load(this.activeCap(), this.configuredInterval());
+    }
+
     int activeCycleCount() {
-        return this.targets.countActive() + this.cleanup.reachableCycleCount();
+        return this.targets.countActive() + this.cleanupLoad().occupied();
     }
 
     int verticalActiveCap() {
@@ -307,39 +314,26 @@ final class BedrockAdmissionController {
         });
     }
 
+    private void waitForCleanup(BlockPos target, BlockPos blocker) {
+        this.blockedCleanupDemand++;
+        this.cleanup.markBlocked(blocker);
+        this.setRetryCooldown(target, SUBMIT_RETRY_COOLDOWN_TICKS);
+        this.cleanupDependencies.put(target, blocker);
+    }
+
+    boolean deferPendingCleanup(BedrockCandidatePlan plan) {
+        BlockPos blocker = this.cleanup.pendingPlanConflict(plan, this.checkPendingPower());
+        if (blocker == null) return false;
+        this.waitForCleanup(plan.pos(), blocker);
+        return true;
+    }
+
+    private boolean checkPendingPower() {
+        return BedrockSchedulingPolicy.overlapLimit(this.activeCap(), this.configuredInterval()) > 0;
+    }
+
     private BlockPos findPendingCleanupConflict(BedrockTarget candidate) {
-        if (this.client.level == null) {
-            return null;
-        }
-        for (BlockPos pos : blockingCleanupPositions(candidate)) {
-            if (pos.equals(candidate.getBedrockPos())) {
-                continue;
-            }
-            if (this.placer.isCleanupPendingAt(pos)
-                    || this.cleanup.contains(pos) && !BedrockEnvironment.isChunkLoaded(this.client.level, pos)) {
-                this.blockedCleanupDemand++;
-                this.cleanup.markBlocked(pos);
-                return pos;
-            }
-            var state = this.client.level.getBlockState(pos);
-            if (state.isAir() || (!BedrockTargetBlocks.isCleanupResidue(state) && !this.targets.isReserved(pos))) {
-                this.cleanup.remove(pos);
-                continue;
-            }
-            if (candidate.canReusePendingCleanupPosition(pos, state)
-                    || this.targets.canReuseBlockingPosition(candidate, pos, state)) {
-                continue;
-            }
-            if (this.cleanup.contains(pos) || BedrockTargetBlocks.isCleanupResidue(state)) {
-                if (!this.cleanup.contains(pos) && !this.targets.isReserved(pos)) {
-                    this.cleanup.add(pos, false);
-                }
-                this.blockedCleanupDemand++;
-                this.cleanup.markBlocked(pos);
-                return pos;
-            }
-        }
-        return null;
+        return this.cleanup.pendingTargetConflict(candidate, this.targets, this.checkPendingPower());
     }
 
     private AcceptProbe probeCanScanForTargets() {
@@ -415,16 +409,6 @@ final class BedrockAdmissionController {
                     this.tickClock.getAsLong() + ACCEPT_BACKPRESSURE_TICKS
             );
         }
-    }
-
-    private static Set<BlockPos> blockingCleanupPositions(BedrockTarget candidate) {
-        LinkedHashSet<BlockPos> positions = new LinkedHashSet<>();
-        positions.add(candidate.getPistonPos());
-        positions.add(candidate.getHeadPos());
-        if (candidate.getTorchSupportPos() != null) positions.add(candidate.getTorchSupportPos());
-        if (candidate.getTorchPos() != null) positions.add(candidate.getTorchPos());
-        if (candidate.getSlimePos() != null) positions.add(candidate.getSlimePos());
-        return positions;
     }
 
     private static BlockPos stablePos(BlockPos pos) {

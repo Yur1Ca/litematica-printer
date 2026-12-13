@@ -1,5 +1,6 @@
 package me.aleksilassila.litematica.printer.integration.containersync;
 
+import me.aleksilassila.litematica.printer.testsupport.UnsafeTestAccess;
 import me.aleksilassila.litematica.printer.core.action.ResourceLease;
 import me.aleksilassila.litematica.printer.core.runtime.RuntimeEpoch;
 import me.aleksilassila.litematica.printer.integration.quickshulker.InventoryRecoveryFence;
@@ -427,9 +428,7 @@ class ContainerSyncControllerTest {
     }
 
     static <T> T allocate(Class<T> type) throws Exception {
-        Field field = sun.misc.Unsafe.class.getDeclaredField("theUnsafe");
-        field.setAccessible(true);
-        return type.cast(((sun.misc.Unsafe) field.get(null)).allocateInstance(type));
+        return UnsafeTestAccess.allocate(type);
     }
     private static void set(Object instance, String name, Object value) throws Exception {
         set(instance, instance.getClass(), name, value);

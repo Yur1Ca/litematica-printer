@@ -35,6 +35,11 @@ final class BedrockCleanupAttempt {
         this.stopTick = open ? -1 : tick;
     }
 
+    boolean awaitingClear(long now) {
+        return stopTick >= 0 && now >= stopTick && now - stopTick < BedrockNetworkSync.DEFAULT_CONFIRMATION_TIMEOUT_TICKS
+                && !fallback && !retryNeeded && !retryPaused && !abortRequested && !discardAfterAbort;
+    }
+
     static ItemStack normalizedTool(ItemStack stack) {
         if (stack.isEmpty()) return ItemStack.EMPTY;
         var copy = stack.copy();

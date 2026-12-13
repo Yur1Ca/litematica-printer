@@ -65,6 +65,8 @@ public final class BedrockPlacer {
 
     boolean isToolSettling() { return this.inventory.isToolSettling(); }
 
+    BedrockPipelineMetrics.Hands profileHands() { return this.inventory.profileHands(); }
+
     boolean isInventoryPreparationPending() { return this.inventory.isInventoryPreparationPending(); }
 
     boolean reconcileMaterialsIfDirty() { return this.inventory.reconcileMaterialsIfDirty(); }
@@ -192,6 +194,8 @@ public final class BedrockPlacer {
 
     boolean isCleanupPendingAt(BlockPos pos) { return this.cleanupBreaker != null && this.cleanupBreaker.isPendingAt(pos); }
 
+    boolean awaitingCleanupClear(BlockPos pos) { return this.cleanupBreaker != null && this.cleanupBreaker.awaitingClear(pos); }
+
     boolean isCleanupRetryPausedAt(BlockPos pos) { return this.cleanupBreaker != null && this.cleanupBreaker.isRetryPausedAt(pos); }
 
     void onCleanupBlockUpdate(BlockPos pos) { this.cleanupBreaker.onServerBlockUpdate(pos); }
@@ -277,15 +281,16 @@ public final class BedrockPlacer {
     }
 
     List<PistonRequest> placePistonBatch(List<PistonRequest> requests) {
-        return this.placePistonBatch(requests, Integer.MAX_VALUE, request -> false);
+        return this.placePistonBatch(requests, new BedrockThroughputScheduler.StartWindow(Integer.MAX_VALUE, false), request -> false);
     }
 
-    List<PistonRequest> placePistonBatch(List<PistonRequest> requests, int newStarts, Predicate<PistonRequest> started) {
+    List<PistonRequest> placePistonBatch(List<PistonRequest> requests, BedrockThroughputScheduler.StartWindow window,
+                                         Predicate<PistonRequest> started) {
         this.initialRequests.clear();
         if (this.hasActiveCleanupMining()) return List.of();
         var context = this.bindInitialContext();
         var preparation = BedrockInitialPackets.placeBatch(this.client, this.inventory, requests,
-                this::isCleanupPendingAt, newStarts, started);
+                this::isCleanupPendingAt, window, started);
         if (this.isCurrentInitialContext(context)) preparation.receipts().forEach((pos, receipt) ->
                 this.initialRequests.put(pos, new InitialRequest(context, receipt, context.acknowledgementRevision)));
         if (preparation.powered()) {
@@ -304,9 +309,7 @@ public final class BedrockPlacer {
                 || !player.containerMenu.getCarried().isEmpty()
                 || !NetworkUtils.canSendPacketBatch()) return null;
 
-        var offhand = InventoryUtils.getOffhandStack(player);
         if (!this.preparePistons(requiredPistons)) return null;
-        offhand = InventoryUtils.getOffhandStack(player);
         if (this.availablePistons() < requiredPistons) return null;
         PlayerLook look = new PlayerLook(facing.getOpposite());
         if (pistonLook.await(player, pistonPos, facing, look, false)) return null;
@@ -339,8 +342,7 @@ public final class BedrockPlacer {
             return false;
         }
 
-        // Pistons face opposite to the direction the player is looking when placed.
-        // We want the resulting piston facing to match `facing`, so look at the opposite side.
+        // Pistons face opposite the placement look.
         PlayerLook look = new PlayerLook(facing.getOpposite());
         if (pistonLook.await(player, pistonPos, facing, look, true)) {
             return false;

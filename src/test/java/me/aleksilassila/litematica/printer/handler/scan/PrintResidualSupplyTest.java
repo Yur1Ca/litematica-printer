@@ -4,6 +4,7 @@ package me.aleksilassila.litematica.printer.handler.scan;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.util.List;
+import me.aleksilassila.litematica.printer.testsupport.UnsafeTestAccess;
 import me.aleksilassila.litematica.printer.config.Configs;
 import me.aleksilassila.litematica.printer.enums.RadiusShapeType;
 import me.aleksilassila.litematica.printer.handler.FeatureModuleBase;
@@ -175,9 +176,7 @@ class PrintResidualSupplyTest {
             positions = handler.getClass().getDeclaredMethod("positions");
             positions.setAccessible(true);
             Configs.Print.PRINT_SORT_TARGETS.setBooleanValue(true);
-            var unsafeField = sun.misc.Unsafe.class.getDeclaredField("theUnsafe");
-            unsafeField.setAccessible(true);
-            var client = (Minecraft) ((sun.misc.Unsafe) unsafeField.get(null)).allocateInstance(Minecraft.class);
+            var client = UnsafeTestAccess.allocate(Minecraft.class);
             client.level = world.level;
             client.player = world.player;
             stats = new HudStatsManager(client, () -> world.level.tick);

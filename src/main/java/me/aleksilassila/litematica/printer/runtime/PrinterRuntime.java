@@ -333,6 +333,7 @@ public final class PrinterRuntime {
             }
             // 放在最后：这一 tick 的取料/放置都已结算，看到的是背包的最终状态。
             this.warehouseReturn.tick();
+            if (this.timing.enabled()) this.bedrockEngine.recordProfileTick();
         } finally {
             this.diagnostics.tickCompleted(this.epoch, tickStart);
         }

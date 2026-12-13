@@ -13,6 +13,7 @@ import org.junit.jupiter.api.BeforeAll;
 import java.util.ArrayDeque;
 import java.util.Queue;
 import java.util.concurrent.atomic.AtomicInteger;
+import static me.aleksilassila.litematica.printer.testsupport.UnsafeTestAccess.allocate;
 import static org.junit.jupiter.api.Assertions.*;
 
 class ConnectionDisconnectTest {
@@ -38,11 +39,6 @@ class ConnectionDisconnectTest {
         @Override public Connection getConnection() { return network; }
     }
 
-    static <T> T allocate(Class<T> type) throws Exception {
-        var field = sun.misc.Unsafe.class.getDeclaredField("theUnsafe");
-        field.setAccessible(true);
-        return type.cast(((sun.misc.Unsafe) field.get(null)).allocateInstance(type));
-    }
     static Object get(Object target, Class<?> type, String name) throws Exception {
         var field = type.getDeclaredField(name); field.setAccessible(true); return field.get(target);
     }

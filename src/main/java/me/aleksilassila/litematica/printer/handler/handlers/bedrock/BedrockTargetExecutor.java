@@ -74,6 +74,7 @@ final class BedrockTargetExecutor {
         }
         if (this.placer.isInventorySettling() || this.placer.hasActiveCleanupMining()) return;
         var active = this.snapshot();
+        int beforeRetirement = this.targets.size();
         var side = this.targets.findSideExclusive();
         for (var target : active) {
             if (side != null && target != side || this.processed.contains(target)) continue;
@@ -81,6 +82,11 @@ final class BedrockTargetExecutor {
                 this.retire(target, "out_of_range", level);
                 this.processed.add(target);
             }
+        }
+        if (!this.cleanup.isEmpty() && this.starts.allowsOverlap()) {
+            // A late update can reintroduce power after the scanner reserved this footprint.
+            active.removeIf(target -> !target.hasTried() && !this.starts.hasStarted(target.getBedrockPos())
+                    && this.cleanup.pendingPowerConflict(target) != null);
         }
         boolean finishMaterials = this.hasPreparationMaterialHand();
         if (finishMaterials) this.prepareTargets(active, side, allowConstruction);
@@ -97,10 +103,13 @@ final class BedrockTargetExecutor {
         }
         if (!finishMaterials) this.prepareTargets(active, side, allowConstruction);
         this.observeAndRetire(level);
+        if (this.targets.size() != beforeRetirement) {
+            active.removeIf(target -> !this.targets.containsOwner(target.getBedrockPos()));
+        }
         if (allowConstruction && side == null && !this.placer.isInventorySettling()
-                && !this.placer.hasActiveCleanupMining()) this.primeTargets();
+                && !this.placer.hasActiveCleanupMining()) this.primeTargets(active);
         // Finish the current material handoff before recovery may select or move a tool.
-        if (side == null && this.snapshot().stream().anyMatch(target ->
+        if (side == null && active.stream().anyMatch(target ->
                 this.canAdvanceConstruction(target) && this.needsCriticalTool(target))) {
             this.placer.prewarmCriticalTool();
         }
@@ -160,7 +169,7 @@ final class BedrockTargetExecutor {
         }
     }
 
-    private void primeTargets() {
+    private void primeTargets(List<BedrockTarget> active) {
         boolean toolPending = this.placer.isToolSettling();
         var player = Minecraft.getInstance().player;
         // A pending MAIN acknowledgement may overlap only an already-funded absolute OFF_HAND use.
@@ -168,19 +177,22 @@ final class BedrockTargetExecutor {
                 || this.placer.availablePistons() <= 0)) return;
         var owners = new LinkedHashMap<BlockPos, BedrockTarget>();
         var requests = new ArrayList<BedrockPlacer.PistonRequest>();
-        for (BedrockTarget target : this.snapshot()) {
+        var window = this.starts.initialWindow(this.freeConstructionSlots(), toolPending);
+        for (BedrockTarget target : active) {
             if (target.getStatus() != BedrockTarget.Status.UNINITIALIZED || target.hasTried()
                     || !target.canMutatePower() || !target.canBuildInitialMachine()
                     || !BedrockEnvironment.arePositionsInteractable(target.getStaticMachinePositions())) continue;
-            if (!this.canAdvanceConstruction(target)) continue;
+            if (window.due() == 0 && !this.starts.hasStarted(target.getBedrockPos())) continue;
             requests.add(new BedrockPlacer.PistonRequest(target.getPistonPos(), target.layout().getPrimingFacing(),
                     toolPending ? null : target.initialBatchTorchPlacement()));
             owners.put(target.getPistonPos(), target);
         }
-        for (var sent : this.placer.placePistonBatch(requests, this.availableNewStarts(),
-                request -> this.starts.hasStarted(owners.get(request.pistonPos()).getBedrockPos()))) {
+        var accepted = this.placer.placePistonBatch(requests, window,
+                request -> this.starts.hasStarted(owners.get(request.pistonPos()).getBedrockPos()));
+        if (accepted.isEmpty()) return;
+        this.starts.startedBatch(accepted.stream().map(sent -> owners.get(sent.pistonPos()).getBedrockPos()).toList(), window);
+        for (var sent : accepted) {
             var owner = owners.get(sent.pistonPos());
-            this.starts.started(owner.getBedrockPos());
             owner.onInitialBatchDispatched(sent.torchPlacement());
         }
     }
@@ -190,6 +202,11 @@ final class BedrockTargetExecutor {
     }
 
     private int availableNewStarts() {
+        int due = this.starts.availableStarts();
+        return due == 0 ? 0 : Math.min(due, this.freeConstructionSlots());
+    }
+
+    private int freeConstructionSlots() {
         int cap = BedrockSchedulingPolicy.effectiveThroughput(Configs.Bedrock.BEDROCK_BLOCKS_PER_TICK.getIntegerValue(),
                 Configs.Bedrock.BEDROCK_ALLOW_SIDE.getBooleanValue());
         int running = 0;
@@ -199,7 +216,8 @@ final class BedrockTargetExecutor {
         }
         // Late server residue can reclaim a retired owner's slot. Pending reservations
         // cannot start through it, including after the configured cap was reduced.
-        return Math.max(0, Math.min(this.starts.availableStarts(), cap - running - this.cleanup.reachableCycleCount()));
+        var load = this.cleanup.load(cap, Configs.Bedrock.BEDROCK_INTERVAL.getIntegerValue());
+        return Math.max(0, cap - running - load.occupied());
     }
 
     private List<BedrockTarget> snapshot() {

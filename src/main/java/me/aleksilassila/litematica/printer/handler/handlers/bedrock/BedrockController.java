@@ -67,6 +67,10 @@ public final class BedrockController {
         return engine().canAccept(pos);
     }
 
+    static boolean deferPendingCleanup(BedrockCandidatePlan plan) {
+        return engine().deferPendingCleanup(plan);
+    }
+
     public static boolean isPositionOnRetryCooldown(BlockPos pos) {
         return engine().isPositionOnRetryCooldown(pos);
     }
@@ -93,6 +97,10 @@ public final class BedrockController {
 
     static boolean isPositionReservedByOtherTarget(BlockPos pos, BedrockTarget self) {
         return engine().isPositionReservedByOtherTarget(pos, self);
+    }
+
+    static java.util.Set<BlockPos> reservedPositions() {
+        return engine().reservedPositions();
     }
 
     static boolean isTorchPlacementReservedByOtherTarget(

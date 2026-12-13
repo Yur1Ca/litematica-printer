@@ -1,5 +1,6 @@
 package me.aleksilassila.litematica.printer.handler.scan;
 
+import me.aleksilassila.litematica.printer.testsupport.UnsafeTestAccess;
 import me.aleksilassila.litematica.printer.core.scan.ConstructionOrder;
 import me.aleksilassila.litematica.printer.core.runtime.RuntimeEpoch;
 import me.aleksilassila.litematica.printer.config.Configs;
@@ -414,9 +415,7 @@ class ConstructionPositionCursorTest {
         private final int previousWorkRange = Configs.Core.WORK_RANGE.getIntegerValue();
 
         PlayerScope(BlockPos position) throws Exception {
-            var unsafeField = sun.misc.Unsafe.class.getDeclaredField("theUnsafe");
-            unsafeField.setAccessible(true);
-            this.player = (LocalPlayer) ((sun.misc.Unsafe) unsafeField.get(null)).allocateInstance(LocalPlayer.class);
+            this.player = UnsafeTestAccess.allocate(LocalPlayer.class);
             Configs.Core.CHECK_PLAYER_INTERACTION_RANGE.setBooleanValue(false);
             Configs.Core.ITERATOR_SHAPE.setOptionListValue(RadiusShapeType.CUBE);
             Configs.Core.WORK_RANGE.setIntegerValue(6);

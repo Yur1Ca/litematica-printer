@@ -1,5 +1,6 @@
 package me.aleksilassila.litematica.printer.integration.quickshulker;
 
+import me.aleksilassila.litematica.printer.testsupport.UnsafeTestAccess;
 import me.aleksilassila.litematica.printer.enums.BlockMatchResult;
 import me.aleksilassila.litematica.printer.guide.Result;
 import me.aleksilassila.litematica.printer.guide.Guide;
@@ -47,10 +48,7 @@ class InventoryRegressionTest {
         //#endif
     }
     static SchematicBlockContext context(BlockState required) throws Exception {
-        Field f = sun.misc.Unsafe.class.getDeclaredField("theUnsafe");
-        f.setAccessible(true);
-        var unsafe = (sun.misc.Unsafe) f.get(null);
-        var ctx = (SchematicBlockContext) unsafe.allocateInstance(SchematicBlockContext.class);
+        var ctx = UnsafeTestAccess.allocate(SchematicBlockContext.class);
         set(ctx, "blockPos", BlockPos.ZERO);
         set(ctx, "currentState", Blocks.AIR.defaultBlockState());
         set(ctx, "requiredState", required);

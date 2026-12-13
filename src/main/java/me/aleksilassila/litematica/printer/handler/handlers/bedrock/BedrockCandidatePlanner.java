@@ -1,6 +1,7 @@
 package me.aleksilassila.litematica.printer.handler.handlers.bedrock;
 
 import me.aleksilassila.litematica.printer.handler.scan.ScanWorkSlice;
+import me.aleksilassila.litematica.printer.core.diagnostics.RuntimeTiming;
 
 import me.aleksilassila.litematica.printer.config.Configs;
 import me.aleksilassila.litematica.printer.handler.scan.ScanEngine;
@@ -20,6 +21,8 @@ import java.util.List;
 import java.util.HashMap;
 import java.util.Map;
 
+import static me.aleksilassila.litematica.printer.core.diagnostics.RuntimeTiming.Reason.*;
+
 public final class BedrockCandidatePlanner {
     private static final int REJECTED_PLAN_RETRY_TICKS = 20;
     private static final int MAX_REJECTED_PLANS = 1024;
@@ -30,23 +33,27 @@ public final class BedrockCandidatePlanner {
     /** Avoid rebuilding the same unavailable piston layout on every scan pass. */
     private final Long2ObjectLinkedOpenHashMap<RejectedPlan> rejectedPlans = new Long2ObjectLinkedOpenHashMap<>();
     private long lastRejectedPruneTick = Long.MIN_VALUE;
-    private boolean rejectionRetryDue;
     private PrinterBox sourceScope;
     private final Map<BlockPos, Long> retryUntil = new HashMap<>();
     private boolean sourceHasMore;
     private long deliveryGeneration;
     private long plannerTick;
     private final BedrockSourceEligibility eligibility = new BedrockSourceEligibility();
+    private final BedrockScanMetrics metrics;
 
     public BedrockCandidatePlanner(ScanEngine scanEngine, LitematicaAdapter litematica) {
+        this(scanEngine, litematica, new BedrockScanMetrics(RuntimeTiming.disabled()));
+    }
+
+    public BedrockCandidatePlanner(ScanEngine scanEngine, LitematicaAdapter litematica, BedrockScanMetrics metrics) {
+        this.metrics = metrics;
         this.scanEngine = scanEngine;
         this.litematica = litematica;
     }
 
-    /** Reopen only a completed bedrock source whose live eligibility or rejection deadline changed. */
+    /** Eligibility changes reopen the source. Layout retries only wake their own coordinates. */
     public boolean refreshEligibility(ClientLevel level, LocalPlayer player) {
         if (level == null || player == null) return false;
-        this.pruneRejectedPlans(level.getGameTime());
         var whitelist = Configs.Bedrock.BEDROCK_WHITELIST.getStrings();
         if (!this.eligibility.initialized()) {
             this.eligibility.captureWhitelist(whitelist);
@@ -57,14 +64,13 @@ public final class BedrockCandidatePlanner {
         // walking repeatedly rescans its prefix and starves positions at the edge of the range.
         boolean rulesChanged = !this.eligibility.matchesWhitelist(whitelist);
         if (this.sourceHasMore && !rulesChanged) return false;
-        boolean contextChanged = rulesChanged || this.eligibility.changed(player);
-        boolean retryDue = this.rejectionRetryDue;
-        if (!contextChanged && !retryDue) return false;
-        if (contextChanged) this.rejectedPlans.clear();
-        this.rejectionRetryDue = false;
+        boolean contextChanged = rulesChanged || this.eligibility.changed(player, this.metrics);
+        if (!contextChanged) return this.reofferRejectedPlans(level.getGameTime());
+        if (rulesChanged) this.metrics.event(BEDROCK_RESET_RULES);
+        this.metrics.count(BEDROCK_MEMO_CLEARED, this.rejectedPlans.size());
+        this.rejectedPlans.clear();
         if (rulesChanged) this.eligibility.captureWhitelist(whitelist);
         this.eligibility.capture(player);
-        // A deadline must produce another source, not merely keep the outer coordinator busy.
         // Owner reset preserves all other features' sessions and the world's dirty revision.
         this.scanEngine.resetOwner("bedrock");
         this.sourceHasMore = true;
@@ -81,10 +87,9 @@ public final class BedrockCandidatePlanner {
         int selectionLimit = this.getCandidateSelectionLimit(maxEffectiveExecutions);
         List<BedrockCandidatePlan> candidates = this.getEligibleCandidates();
         ScanCandidateIterable discoveryGuard = null;
-        boolean backlogNeedsScanAdvance = this.candidateBacklog.remainingCapacity() == 0
-                && this.sourceHasMore;
-        if ((candidates.size() < selectionLimit || backlogNeedsScanAdvance)
-                && (discoverBeforeRestock || backlogNeedsScanAdvance || BedrockController.canScanForTargets())) {
+        if (this.candidateBacklog.remainingCapacity() > 0
+                && BedrockCandidateConflictIndex.needsDiscovery(candidates, selectionLimit)
+                && (discoverBeforeRestock || BedrockController.canScanForTargets())) {
             CandidateShard shard = this.collectCandidateShard(
                     sourceBox,
                     level,
@@ -94,13 +99,17 @@ public final class BedrockCandidatePlanner {
             this.sourceHasMore = shard.hasMoreSource();
             discoveryGuard = shard.sourceGuard();
             for (BedrockCandidatePlan candidate : shard.candidates()) {
-                this.candidateBacklog.offer(candidate.pos(), candidate);
+                boolean added = this.candidateBacklog.offer(candidate.pos(), candidate);
+                if (added) this.metrics.event(BEDROCK_BACKLOG_ADDED);
+                else if (this.candidateBacklog.contains(candidate.pos())) this.metrics.event(BEDROCK_FILTER_CACHED);
+                else this.metrics.event(BEDROCK_BACKLOG_FULL);
             }
             candidates = this.getEligibleCandidates();
         }
 
         // Refresh the bounded backlog before admission: dirty geometry and active reservations
         // must not reserve a local conflict slot ahead of an independent eligible plan.
+        int backlog = this.candidateBacklog.size();
         List<BedrockCandidatePlan> liveCandidates = new ArrayList<>(candidates.size());
         for (BedrockCandidatePlan cachedCandidate : candidates) {
             BedrockCandidatePlan candidate = this.refreshModeledCandidate(
@@ -109,7 +118,9 @@ public final class BedrockCandidatePlanner {
                     Configs.Bedrock.BEDROCK_ALLOW_SIDE.getBooleanValue()
             );
             if (candidate == null) {
+                this.metrics.event(BEDROCK_DROP_LAYOUT);
                 this.candidateBacklog.remove(cachedCandidate.pos());
+                this.rememberRejection(cachedCandidate.pos(), level.getGameTime());
                 continue;
             }
             this.candidateBacklog.offer(candidate.pos(), candidate);
@@ -118,60 +129,11 @@ public final class BedrockCandidatePlanner {
         liveCandidates.sort(java.util.Comparator.comparing(BedrockCandidatePlan::pos,
                 this.scanEngine.targetComparator("bedrock")));
 
-        selectionLimit = Math.min(liveCandidates.size(), selectionLimit);
-        List<BedrockCandidatePlan> liveSelection = new ArrayList<>(selectionLimit);
-        BedrockCandidateConflictIndex conflicts = new BedrockCandidateConflictIndex();
-        for (BedrockCandidatePlan candidate : liveCandidates) {
-            if (liveSelection.size() >= selectionLimit) {
-                break;
-            }
-            // Admission probes mutate exposure/cooldown state, so run them once in stable
-            // order, outside the comparator and before reserving this pass's local footprint.
-            BedrockController.primeSubmissionPlan(candidate.pos(), candidate.layout(), candidate.placement(), candidate.slimePos());
-            if (!BedrockController.canAccept(candidate.pos()) || this.hasActiveConflict(candidate)) {
-                continue;
-            }
-            if (!conflicts.tryReserve(candidate)) {
-                continue;
-            }
-            liveSelection.add(candidate);
-        }
-
-        List<BlockPos> filtered = new ArrayList<>(liveSelection.size() + 1);
-        for (BedrockCandidatePlan candidate : liveSelection) {
-            BedrockController.primeSubmissionPlan(candidate.pos(), candidate.layout(), candidate.placement(), candidate.slimePos());
-            filtered.add(candidate.pos());
-        }
+        List<BlockPos> filtered = BedrockCandidateConflictIndex.select(liveCandidates, selectionLimit, this.metrics);
         ScanCandidateIterable guard = discoveryGuard;
-        boolean discoveryPending = this.sourceHasMore;
-        return new ScanCandidateIterable() {
-            private int remaining = filtered.size();
-
-            @Override public boolean isValid() {
-                return generation == deliveryGeneration && (guard == null || guard.isValid());
-            }
-
-            @Override public boolean isBuffered() { return true; }
-
-            @Override public ScanAvailability availability() {
-                if (!this.isValid()) return ScanAvailability.COMPLETE;
-                if (this.remaining > 0) return ScanAvailability.READY;
-                return discoveryPending ? ScanAvailability.PAUSED : ScanAvailability.COMPLETE;
-            }
-
-            @Override public Iterator<BlockPos> iterator() {
-                this.remaining = filtered.size();
-                Iterator<BlockPos> ready = filtered.iterator();
-                return new Iterator<>() {
-                    @Override public boolean hasNext() { return isValid() && ready.hasNext(); }
-                    @Override public BlockPos next() {
-                        if (!this.hasNext()) throw new java.util.NoSuchElementException("bedrock candidate batch was exhausted or replaced");
-                        remaining--;
-                        return ready.next();
-                    }
-                };
-            }
-        };
+        this.metrics.pass(backlog, candidates.size(), liveCandidates.size(), filtered.size(), this.sourceHasMore);
+        return new BedrockCandidateBatch(filtered,
+                () -> generation == this.deliveryGeneration && (guard == null || guard.isValid()), this.sourceHasMore, this.metrics);
     }
 
     public void recordSubmissionResult(BlockPos pos, boolean submitted) {
@@ -217,20 +179,11 @@ public final class BedrockCandidatePlanner {
         this.candidateBacklog.clear();
         this.rejectedPlans.clear();
         this.lastRejectedPruneTick = Long.MIN_VALUE;
-        this.rejectionRetryDue = false;
         this.sourceScope = null;
         this.retryUntil.clear();
         this.sourceHasMore = false;
         this.plannerTick = 0L;
         this.eligibility.reset();
-    }
-
-    private boolean hasActiveConflict(BedrockCandidatePlan candidate) {
-        for (BlockPos pos : candidate.structuralPositions()) {
-            if (BedrockController.isPositionReservedByOtherTarget(pos, null)) return true;
-        }
-        return candidate.placement() != null
-                && BedrockController.isTorchPlacementReservedByOtherTarget(candidate.placement(), null);
     }
 
     private List<BedrockCandidatePlan> getEligibleCandidates() {
@@ -245,14 +198,12 @@ public final class BedrockCandidatePlanner {
 
     private void pruneCandidateBacklog(PrinterBox sourceBox, ClientLevel level) {
         this.retainSupplyCandidates(sourceBox, level);
-        this.pruneRejectedPlans(level.getGameTime());
         this.retryUntil.keySet().removeIf(pos -> !this.candidateBacklog.contains(pos));
     }
 
     public void retainSupplyCandidates(PrinterBox sourceBox, ClientLevel level) {
-        this.candidateBacklog.removeIf((pos, ignored) -> !sourceBox.contains(pos)
-                || !this.litematica.isWithinSelectionRange(pos)
-                || !BedrockTargetBlocks.isTargetBlock(level.getBlockState(pos)));
+        this.candidateBacklog.removeIf((pos, ignored) ->
+                BedrockSourceEligibility.drop(sourceBox, level, pos, this.litematica, this.metrics));
     }
 
     private CandidateShard collectCandidateShard(
@@ -264,16 +215,14 @@ public final class BedrockCandidatePlanner {
         int scanLimit = this.getCandidateScanLimit(scanGuardLimit);
         Iterable<BlockPos> source = this.scanEngine.iterable(
                 "bedrock",
-                this.selectedSourceBoxes(sourceBox),
+                BedrockSourceEligibility.selectedSourceBoxes(sourceBox, this.litematica),
                 level,
                 null,
                 player,
                 scanLimit,
                 ScanIntent.BEDROCK,
                 pos -> true,
-                pos -> this.passesCheapFilters(level, pos)
-                        && !this.candidateBacklog.contains(pos)
-                        && !this.isRejectedAtCurrentRevision(pos, level.getGameTime())
+                pos -> this.acceptSource(level, pos)
         );
         Iterator<BlockPos> iterator = source.iterator();
         List<BedrockCandidatePlan> candidates = new ArrayList<>();
@@ -283,74 +232,70 @@ public final class BedrockCandidatePlanner {
         boolean hasMoreSource = false;
         long modelingStart = System.nanoTime();
         long modelingBudgetNanos = ScanWorkSlice.configuredTimeLimitNanos();
+        int room = this.candidateBacklog.remainingCapacity();
 
         while (scanned < scanLimit) {
+            // A local retry may be the only delivery of this target. Leave it on the
+            // source until there is room, including when this shard fills the backlog.
+            if (candidates.size() >= room) {
+                this.metrics.event(BEDROCK_BACKLOG_FULL);
+                hasMoreSource = true;
+                break;
+            }
             // Always model at least one candidate so a very small budget cannot
             // deadlock progress. After that, yield cooperatively to the next tick.
             if (modeled > 0 && System.nanoTime() - modelingStart >= modelingBudgetNanos) {
+                this.metrics.event(BEDROCK_MODEL_YIELD);
                 hasMoreSource = true;
                 break;
             }
             if (!iterator.hasNext()) {
                 if (source instanceof ScanCandidateIterable scanSource
                         && scanSource.availability() == ScanAvailability.PAUSED) {
+                    this.metrics.event(BEDROCK_SOURCE_PAUSED);
                     hasMoreSource = true;
                 }
                 break;
             }
             BlockPos pos = iterator.next();
             scanned++;
-            if (this.candidateBacklog.remainingCapacity() == 0) {
-                continue;
-            }
             modeled++;
             BedrockCandidatePlan candidate = this.buildModeledCandidate(level, pos, allowSide);
             if (candidate != null) {
                 candidates.add(candidate);
             } else {
-                this.rejectedPlans.putAndMoveToLast(pos.asLong(),
-                        new RejectedPlan(this.scanEngine.dirtyVersion(), level.getGameTime() + REJECTED_PLAN_RETRY_TICKS));
-                if (this.rejectedPlans.size() > MAX_REJECTED_PLANS) this.rejectedPlans.removeFirst();
+                this.rememberRejection(pos, level.getGameTime());
             }
         }
 
         if (scanned >= scanLimit) {
+            this.metrics.event(BEDROCK_SOURCE_LIMIT);
             hasMoreSource = true;
         }
+        if (!hasMoreSource) this.metrics.event(BEDROCK_SOURCE_COMPLETE);
+        this.metrics.count(BEDROCK_SCANNED, scanned);
+        this.metrics.count(BEDROCK_MODELED, modeled);
         return new CandidateShard(candidates, hasMoreSource,
                 source instanceof ScanCandidateIterable scanSource ? scanSource : null);
     }
 
-    /** Clip discovery to the same selection checked live below, before traversing its volume. */
-    private List<PrinterBox> selectedSourceBoxes(PrinterBox interactionBox) {
-        List<PrinterBox> selected = new ArrayList<>();
-        for (PrinterBox box : this.litematica.createSelectionBoxes()) {
-            int minX = Math.max(box.minX, interactionBox.minX);
-            int minY = Math.max(box.minY, interactionBox.minY);
-            int minZ = Math.max(box.minZ, interactionBox.minZ);
-            int maxX = Math.min(box.maxX, interactionBox.maxX);
-            int maxY = Math.min(box.maxY, interactionBox.maxY);
-            int maxZ = Math.min(box.maxZ, interactionBox.maxZ);
-            if (minX <= maxX && minY <= maxY && minZ <= maxZ) {
-                selected.add(new PrinterBox(minX, minY, minZ, maxX, maxY, maxZ));
-            }
-        }
-        return selected;
-    }
-
-    private boolean passesCheapFilters(ClientLevel level, BlockPos pos) {
-        // Leave cooldown to admission so the backlog can wake without another world scan.
-        return pos != null && BedrockEnvironment.canInteract(pos)
-                && this.litematica.isWithinSelectionRange(pos)
-                && BedrockTargetBlocks.isTargetBlock(level.getBlockState(pos));
+    private boolean acceptSource(ClientLevel level, BlockPos pos) {
+        // Cooldown stays in admission so cached plans can wake without another scan.
+        if (!BedrockSourceEligibility.passes(level, pos, this.litematica, this.metrics)) return false;
+        if (this.candidateBacklog.contains(pos)) this.metrics.event(BEDROCK_FILTER_CACHED);
+        else if (this.isRejectedAtCurrentRevision(pos, level.getGameTime())) this.metrics.event(BEDROCK_FILTER_REJECTED);
+        else return true;
+        return false;
     }
 
     private BedrockCandidatePlan buildModeledCandidate(ClientLevel level, BlockPos pos, boolean allowSide) {
         BedrockCandidatePlan candidate = BedrockCandidatePlan.build(level, pos.immutable(), this.scanEngine::dirtyVersion);
         if (candidate.layout() == null) {
+            this.metrics.noLayout(false);
             return null;
         }
         if (candidate.layout().isHorizontal() && !allowSide) {
+            this.metrics.noLayout(true);
             return null;
         }
         return candidate;
@@ -364,12 +309,15 @@ public final class BedrockCandidatePlanner {
         if ((cached.layout().isHorizontal() && !allowSide)
                 || !BedrockEnvironment.arePositionsInteractable(cached.structuralPositions())
                 || !BedrockEnvironment.arePositionsInteractable(cached.powerReservationPositions())) {
+            this.metrics.event(BEDROCK_REBUILD_REACH);
             return this.buildModeledCandidate(level, cached.pos(), allowSide);
         }
         var dirty = this.scanEngine.dirtySnapshotAfter(cached.planRevision(), cached.footprint());
         if (dirty.boxes().isEmpty()) {
+            this.metrics.event(BEDROCK_PLAN_REUSED);
             return cached.refreshSchedulingPriority(level, dirty.version());
         }
+        this.metrics.event(BEDROCK_REBUILD_DIRTY);
         return this.buildModeledCandidate(level, cached.pos(), allowSide);
     }
 
@@ -377,34 +325,58 @@ public final class BedrockCandidatePlanner {
         return Math.max(1, maxEffectiveExecutions);
     }
 
+    private void rememberRejection(BlockPos pos, long gameTick) {
+        this.rejectedPlans.putAndMoveToLast(pos.asLong(),
+                new RejectedPlan(this.scanEngine.localChanges().revision(), gameTick + REJECTED_PLAN_RETRY_TICKS));
+        if (this.rejectedPlans.size() > MAX_REJECTED_PLANS) this.rejectedPlans.removeFirst();
+    }
+
     private boolean isRejectedAtCurrentRevision(BlockPos pos, long gameTick) {
         var rejected = this.rejectedPlans.getAndMoveToLast(pos.asLong());
-        // Movement and range settings do not dirty the world; range-dependent failures must expire.
-        if (rejected != null && rejected.revision() == this.scanEngine.dirtyVersion()
-                && gameTick < rejected.retryTick()) return true;
+        if (rejected == null) return false;
+        if (!this.retryDue(pos, rejected, gameTick)) return true;
         this.rejectedPlans.remove(pos.asLong());
         return false;
     }
 
-    private void pruneRejectedPlans(long gameTick) {
-        if (this.lastRejectedPruneTick == gameTick) return;
+    private boolean retryDue(BlockPos pos, RejectedPlan rejected, long gameTick) {
+        // Piston, torch, support, then its adjacent anchor: at most four face steps.
+        var changes = this.scanEngine.localChanges();
+        boolean changed = changes.changedWithin(rejected.revision(), pos, 4);
+        if (!changed && gameTick < rejected.retryTick()) {
+            if (changes.revision() != rejected.revision()) {
+                this.metrics.event(BEDROCK_MEMO_RETAINED);
+                this.rejectedPlans.put(pos.asLong(), new RejectedPlan(changes.revision(), rejected.retryTick()));
+            }
+            return false;
+        }
+        this.metrics.event(changed ? BEDROCK_MEMO_CHANGED : BEDROCK_MEMO_EXPIRED);
+        return true;
+    }
+
+    private boolean reofferRejectedPlans(long gameTick) {
+        if (this.lastRejectedPruneTick == gameTick || this.rejectedPlans.isEmpty()) return false;
         this.lastRejectedPruneTick = gameTick;
-        long revision = this.scanEngine.dirtyVersion();
+        boolean reoffered = false;
         int remaining = Math.min(REJECTED_PRUNE_PER_TICK, this.rejectedPlans.size());
         while (remaining-- > 0 && !this.rejectedPlans.isEmpty()) {
             long key = this.rejectedPlans.firstLongKey();
             RejectedPlan rejected = this.rejectedPlans.get(key);
             BlockPos pos = BlockPos.of(key);
-            boolean due = rejected.revision() != revision || rejected.retryTick() <= gameTick;
-            if (due || this.sourceScope != null && !this.sourceScope.contains(pos)
+            if (this.sourceScope != null && !this.sourceScope.contains(pos)
                     || !this.litematica.isWithinSelectionRange(pos)) {
                 this.rejectedPlans.removeFirst();
-                this.rejectionRetryDue |= due;
+            } else if (this.retryDue(pos, rejected, gameTick)) {
+                this.rejectedPlans.removeFirst();
+                this.scanEngine.reoffer("bedrock", pos);
+                this.metrics.event(BEDROCK_RETRY_REOFFERED);
+                reoffered = true;
             } else {
                 // Rotate the finite memo so a valid prefix cannot hide expired later entries.
                 this.rejectedPlans.getAndMoveToLast(key);
             }
         }
+        return reoffered;
     }
 
     private int getCandidateScanLimit(int scanGuardLimit) {

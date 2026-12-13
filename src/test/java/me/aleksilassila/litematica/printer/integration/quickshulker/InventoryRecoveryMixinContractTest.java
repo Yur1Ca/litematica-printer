@@ -1,6 +1,7 @@
 package me.aleksilassila.litematica.printer.integration.quickshulker;
 
 import java.util.List;
+import me.aleksilassila.litematica.printer.testsupport.UnsafeTestAccess;
 import me.aleksilassila.litematica.printer.mixin.printer.mc.MixinConnection;
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.game.ServerboundClientCommandPacket;
@@ -79,11 +80,8 @@ class InventoryRecoveryMixinContractTest {
         types.add(net.minecraft.network.protocol.game.ServerboundUseItemPacket.class);
         types.add(net.minecraft.network.protocol.game.ServerboundPickItemFromBlockPacket.class);
         types.add(net.minecraft.network.protocol.game.ServerboundPickItemFromEntityPacket.class);
-        var field = sun.misc.Unsafe.class.getDeclaredField("theUnsafe");
-        field.setAccessible(true);
-        var unsafe = (sun.misc.Unsafe) field.get(null);
         for (var type : types) {
-            var packet = (Packet<?>) unsafe.allocateInstance(type);
+            var packet = UnsafeTestAccess.allocate(type);
             var connection = new MixinConnection();
             var ticket = InventoryRecoveryFence.prepare(connection);
             assertSame(packet, call(connection, "printer$trackRecoveryInput", packet));

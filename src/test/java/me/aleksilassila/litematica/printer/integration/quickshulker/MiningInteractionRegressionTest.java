@@ -1,6 +1,7 @@
 //#if MC == 260100 || MC == 260300
 package me.aleksilassila.litematica.printer.integration.quickshulker;
 
+import me.aleksilassila.litematica.printer.testsupport.UnsafeTestAccess;
 import me.aleksilassila.litematica.printer.config.Configs;
 import me.aleksilassila.litematica.printer.interaction.*;
 import me.aleksilassila.litematica.printer.integration.tweakeroo.TweakerooToolSwitchPort;
@@ -47,16 +48,10 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 class MiningInteractionRegressionTest {
     @BeforeAll static void bootstrap() { InventoryRegressionTest.bootstrap(); }
     static final BlockPos TARGET = new BlockPos(2, 64, 2);
-    static final sun.misc.Unsafe U;
-    static {
-        try { var f = sun.misc.Unsafe.class.getDeclaredField("theUnsafe"); f.setAccessible(true); U = (sun.misc.Unsafe) f.get(null); }
-        catch (Exception e) { throw new RuntimeException(e); }
-    }
-    static <T> T alloc(Class<T> t) throws Exception { return t.cast(U.allocateInstance(t)); }
-    @SuppressWarnings("removal")
+    static <T> T alloc(Class<T> t) throws Exception { return UnsafeTestAccess.allocate(t); }
     static void set(Object o, Class<?> t, String n, Object v) throws Exception {
         var f = t.getDeclaredField(n); f.setAccessible(true);
-        if (Modifier.isStatic(f.getModifiers())) U.putObject(U.staticFieldBase(f), U.staticFieldOffset(f), v);
+        if (Modifier.isStatic(f.getModifiers())) UnsafeTestAccess.setStaticReference(f, v);
         else f.set(o, v);
     }
     static Object get(Object o, Class<?> t, String n) throws Exception {

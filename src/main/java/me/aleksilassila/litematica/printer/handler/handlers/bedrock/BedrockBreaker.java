@@ -166,6 +166,13 @@ public final class BedrockBreaker {
                 && (!BedrockEnvironment.isChunkLoaded(this.level, pos) || !this.level.getBlockState(pos).isAir());
     }
 
+    boolean awaitingClear(BlockPos pos) {
+        var attempt = this.pending.get(pos);
+        return attempt != null && attempt != this.active && !this.resetPending && this.sameContext()
+                && attempt.awaitingClear(this.level.getGameTime()) && BedrockEnvironment.isChunkLoaded(this.level, pos)
+                && this.level.getBlockState(pos) == attempt.state;
+    }
+
     /** Failed work yields capacity until its next real START, even after its retry deadline passes. */
     boolean isRetryPausedAt(BlockPos pos) {
         BedrockCleanupAttempt attempt = pos == null || !this.sameContext() ? null : this.pending.get(pos);

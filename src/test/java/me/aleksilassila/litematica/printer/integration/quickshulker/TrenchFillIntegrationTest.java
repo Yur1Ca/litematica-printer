@@ -9,6 +9,7 @@ import fi.dy.masa.litematica.selection.SelectionMode;
 import fi.dy.masa.malilib.config.IConfigOptionListEntry;
 import fi.dy.masa.malilib.config.options.ConfigOptionList;
 import fi.dy.masa.malilib.config.options.ConfigStringList;
+import me.aleksilassila.litematica.printer.testsupport.UnsafeTestAccess;
 import me.aleksilassila.litematica.printer.config.Configs;
 import me.aleksilassila.litematica.printer.enums.QuickShulkerModeType;
 import me.aleksilassila.litematica.printer.enums.PrintModeType;
@@ -274,7 +275,6 @@ class TrenchFillIntegrationTest {
         final IConfigOptionListEntry oldSelectionType = Configs.Mine.MINE_SELECTION_TYPE.getOptionListValue();
         final Object oldClient = get(null, Minecraft.class, "instance");
         final Object oldRuntime = get(null, RuntimeAccess.class, "current");
-        final sun.misc.Unsafe unsafe;
         final java.lang.reflect.Field playerUtilsClient;
         final Object oldPlayerUtilsClient;
         final java.lang.reflect.Field inventoryUtilsClient;
@@ -314,9 +314,6 @@ class TrenchFillIntegrationTest {
             level.targetState = Blocks.LAVA.defaultBlockState();
             client.player = player;
             client.level = level;
-            var unsafeField = sun.misc.Unsafe.class.getDeclaredField("theUnsafe");
-            unsafeField.setAccessible(true);
-            unsafe = (sun.misc.Unsafe) unsafeField.get(null);
             playerUtilsClient = PlayerUtils.class.getDeclaredField("client");
             playerUtilsClient.setAccessible(true);
             oldPlayerUtilsClient = playerUtilsClient.get(null);
@@ -324,8 +321,8 @@ class TrenchFillIntegrationTest {
             inventoryUtilsClient.setAccessible(true);
             oldInventoryUtilsClient = inventoryUtilsClient.get(null);
             set(null, Minecraft.class, "instance", client);
-            setClientField(playerUtilsClient, client);
-            setClientField(inventoryUtilsClient, client);
+            UnsafeTestAccess.setStaticReference(playerUtilsClient, client);
+            UnsafeTestAccess.setStaticReference(inventoryUtilsClient, client);
             switchGuard = new InventorySwitchGuard(client, () -> level.tick);
             var runtime = allocate(PrinterRuntime.class);
             set(runtime, PrinterRuntime.class, "inventorySwitchGuard", switchGuard);
@@ -522,11 +519,6 @@ class TrenchFillIntegrationTest {
             return next;
         }
 
-        @SuppressWarnings("removal")
-        void setClientField(java.lang.reflect.Field field, Object value) {
-            unsafe.putObject(unsafe.staticFieldBase(field), unsafe.staticFieldOffset(field), value);
-        }
-
         @Override public void close() throws Exception {
             config.setStrings(oldFilters);
             Configs.Core.WORK_SWITCH.setBooleanValue(oldWorkSwitch);
@@ -536,8 +528,8 @@ class TrenchFillIntegrationTest {
             Configs.Mine.MINE_SELECTION_TYPE.setOptionListValue(oldSelectionType);
             set(data, DataManager.class, "areaSimple", oldArea);
             set(selections, SelectionManager.class, "mode", oldSelectionMode);
-            setClientField(inventoryUtilsClient, oldInventoryUtilsClient);
-            setClientField(playerUtilsClient, oldPlayerUtilsClient);
+            UnsafeTestAccess.setStaticReference(inventoryUtilsClient, oldInventoryUtilsClient);
+            UnsafeTestAccess.setStaticReference(playerUtilsClient, oldPlayerUtilsClient);
             set(null, Minecraft.class, "instance", oldClient);
             set(null, RuntimeAccess.class, "current", oldRuntime);
         }

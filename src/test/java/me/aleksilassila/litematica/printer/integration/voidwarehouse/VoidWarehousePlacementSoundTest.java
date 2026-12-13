@@ -1,5 +1,6 @@
 package me.aleksilassila.litematica.printer.integration.voidwarehouse;
 
+import me.aleksilassila.litematica.printer.testsupport.UnsafeTestAccess;
 import neko.voidwarehouse.restock.PrinterPlaceResultPayload;
 import net.minecraft.SharedConstants;
 import net.minecraft.client.multiplayer.ClientLevel;
@@ -49,9 +50,7 @@ class VoidWarehousePlacementSoundTest {
         tickField.setLong(null, 0L);
         state.receiveHello(state.beginHello(0L), true, 0L);
 
-        Field unsafeField = sun.misc.Unsafe.class.getDeclaredField("theUnsafe");
-        unsafeField.setAccessible(true);
-        level = (RecordingLevel) ((sun.misc.Unsafe) unsafeField.get(null)).allocateInstance(RecordingLevel.class);
+        level = UnsafeTestAccess.allocate(RecordingLevel.class);
         level.placedState = Blocks.STONE.defaultBlockState();
         level.sounds = new ArrayList<>();
     }

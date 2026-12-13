@@ -2,15 +2,61 @@ package me.aleksilassila.litematica.printer.handler.handlers.bedrock;
 
 import net.minecraft.core.BlockPos;
 
+import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+
+import static me.aleksilassila.litematica.printer.core.diagnostics.RuntimeTiming.Reason.*;
 
 /** Incremental occupancy index used while admitting a same-tick bedrock batch. */
 final class BedrockCandidateConflictIndex {
     private final Set<BlockPos> structural = new HashSet<>();
     private final Set<BlockPos> power = new HashSet<>();
-    private final List<BedrockCandidatePlan> selected = new java.util.ArrayList<>();
+    private final List<BedrockCandidatePlan> selected = new ArrayList<>();
+
+    // A cache entry may still be owned by a live machine. Keep its rank for later,
+    // but do not let it suppress discovery. Power sharing stays in the real admission pass.
+    static boolean needsDiscovery(List<BedrockCandidatePlan> cached, int limit) {
+        if (cached.size() < limit) return true;
+        Set<BlockPos> occupied = BedrockController.reservedPositions();
+        if (occupied.isEmpty()) return false;
+        int available = 0;
+        for (var plan : cached) {
+            if (!intersects(plan.structuralPositions(), occupied) && ++available >= limit) return false;
+        }
+        return true;
+    }
+
+    static List<BlockPos> select(List<BedrockCandidatePlan> ranked, int limit, BedrockScanMetrics metrics) {
+        var conflicts = new BedrockCandidateConflictIndex();
+        List<BlockPos> result = new ArrayList<>(Math.min(ranked.size(), limit));
+        for (BedrockCandidatePlan candidate : ranked) {
+            if (result.size() >= limit) break;
+            // Exposure and cleanup probes can arm a cooldown. Run once in stable order,
+            // before reserving space that an independent fallback could use this tick.
+            BedrockController.primeSubmissionPlan(candidate.pos(), candidate.layout(), candidate.placement(), candidate.slimePos());
+            if (!BedrockController.canAccept(candidate.pos())) continue;
+            if (hasActiveConflict(candidate)) {
+                metrics.event(BEDROCK_ACTIVE_CONFLICT);
+            } else if (BedrockController.deferPendingCleanup(candidate)) {
+                metrics.event(BEDROCK_DEFER_CLEANUP);
+            } else if (!conflicts.tryReserve(candidate)) {
+                metrics.event(BEDROCK_LOCAL_CONFLICT);
+            } else {
+                result.add(candidate.pos());
+            }
+        }
+        return result;
+    }
+
+    private static boolean hasActiveConflict(BedrockCandidatePlan candidate) {
+        for (BlockPos pos : candidate.structuralPositions()) {
+            if (BedrockController.isPositionReservedByOtherTarget(pos, null)) return true;
+        }
+        return candidate.placement() != null
+                && BedrockController.isTorchPlacementReservedByOtherTarget(candidate.placement(), null);
+    }
 
     boolean tryReserve(BedrockCandidatePlan candidate) {
         if (intersects(candidate.structuralPositions(), this.structural)

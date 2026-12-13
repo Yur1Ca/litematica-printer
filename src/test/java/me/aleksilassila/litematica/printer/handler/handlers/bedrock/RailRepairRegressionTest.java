@@ -16,6 +16,7 @@ import me.aleksilassila.litematica.printer.printer.action.ActionBroker;
 import me.aleksilassila.litematica.printer.runtime.PrinterRuntime;
 import me.aleksilassila.litematica.printer.utils.InventorySwitchGuard;
 import net.minecraft.core.*;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.tags.TagKey;
 import net.minecraft.world.inventory.ChestMenu;
@@ -39,7 +40,7 @@ class RailRepairRegressionTest {
 
     @ParameterizedTest @EnumSource(value=RailShape.class, names={"SOUTH_EAST", "ASCENDING_EAST", "EAST_WEST"})
     void repairWaitsForTheConnectingRailAtItsActualHeight(RailShape shape) throws Exception {
-        var holder = Blocks.RAIL.builtInRegistryHolder();
+        var holder = BuiltInRegistries.BLOCK.wrapAsHolder(Blocks.RAIL);
         var oldTags = holder.tags().toList();
         var tags = new HashSet<TagKey<Block>>(oldTags);
         tags.add(BlockTags.RAILS);

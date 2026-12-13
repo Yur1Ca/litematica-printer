@@ -6,6 +6,7 @@ import java.lang.reflect.Method;
 import me.aleksilassila.litematica.printer.config.Configs;
 import me.aleksilassila.litematica.printer.config.ConfiguredPlacementSettings;
 import org.junit.jupiter.api.Test;
+import static me.aleksilassila.litematica.printer.testsupport.UnsafeTestAccess.allocate;
 import static org.junit.jupiter.api.Assertions.*;
 
 class SharedPlacementSettingsTest {
@@ -58,10 +59,5 @@ class SharedPlacementSettingsTest {
         Field field = target.getClass().getDeclaredField(name);
         field.setAccessible(true);
         field.set(target, value);
-    }
-    private static <T> T allocate(Class<T> type) throws Exception {
-        Field field = sun.misc.Unsafe.class.getDeclaredField("theUnsafe");
-        field.setAccessible(true);
-        return type.cast(((sun.misc.Unsafe) field.get(null)).allocateInstance(type));
     }
 }

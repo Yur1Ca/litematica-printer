@@ -48,7 +48,7 @@ final class BedrockInitialPackets {
 
     static Preparation placeBatch(Minecraft client, BedrockInventorySession inventory,
             List<BedrockPlacer.PistonRequest> requests, Predicate<BlockPos> cleanupPending,
-            int newStarts, Predicate<BedrockPlacer.PistonRequest> started) {
+            BedrockThroughputScheduler.StartWindow window, Predicate<BedrockPlacer.PistonRequest> started) {
         var player = client.player;
         var level = client.level;
         if (requests == null || requests.isEmpty() || player == null || level == null || client.gameMode == null
@@ -81,7 +81,7 @@ final class BedrockInitialPackets {
         for (var request : eligible) {
             if (accepted.size() >= availablePistons) break;
             boolean newStart = !started.test(request);
-            if (newStart && selectedStarts >= newStarts) continue;
+            if (newStart && selectedStarts >= window.limit()) continue;
             var torch = request.torchPlacement();
             if (torch != null && BlockUtils.isReplaceable(level.getBlockState(torch.getTorchPos()))
                     && !torches.containsKey(torch.getTorchPos()) && torches.size() >= availableTorches) {
@@ -89,6 +89,9 @@ final class BedrockInitialPackets {
                 request = new BedrockPlacer.PistonRequest(request.pistonPos(), request.facing(), null);
                 torch = null;
             }
+            // Only a funded second torch sharing this exact slot switch can move ahead of cadence.
+            if (newStart && selectedStarts >= window.due() && (torches.isEmpty() || torch == null
+                    || !BlockUtils.isReplaceable(level.getBlockState(torch.getTorchPos())))) continue;
             var previous = torch == null ? null : power.get(torch.getTorchPos());
             if (previous != null && (!previous.getSupportPos().equals(torch.getSupportPos())
                     || previous.getClickedFace() != torch.getClickedFace())) continue;

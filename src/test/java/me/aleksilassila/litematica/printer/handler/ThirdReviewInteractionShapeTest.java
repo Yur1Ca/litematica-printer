@@ -1,5 +1,6 @@
 package me.aleksilassila.litematica.printer.handler;
 
+import me.aleksilassila.litematica.printer.testsupport.UnsafeTestAccess;
 import me.aleksilassila.litematica.printer.config.Configs;
 import me.aleksilassila.litematica.printer.enums.RadiusShapeType;
 import me.aleksilassila.litematica.printer.printer.PrinterBox;
@@ -29,7 +30,6 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.assertNull;
 
-@SuppressWarnings("removal")
 class ThirdReviewInteractionShapeTest {
     @BeforeAll static void bootstrap() {
         SharedConstants.tryDetectVersion();
@@ -130,27 +130,23 @@ class ThirdReviewInteractionShapeTest {
         private final int previousRange = Configs.Core.WORK_RANGE.getIntegerValue();
         private final RadiusShapeType previousShape = (RadiusShapeType) Configs.Core.ITERATOR_SHAPE.getOptionListValue();
         private final boolean previousInteractionCheck = Configs.Core.CHECK_PLAYER_INTERACTION_RANGE.getBooleanValue();
-        private final sun.misc.Unsafe unsafe;
         private final Map<Field, Object> previousClients = new LinkedHashMap<>();
         private final LocalPlayer player;
         private final InteractionBoxTracker tracker = new InteractionBoxTracker(true);
 
         Fixture() throws Exception {
-            Field unsafeField = sun.misc.Unsafe.class.getDeclaredField("theUnsafe");
-            unsafeField.setAccessible(true);
-            this.unsafe = (sun.misc.Unsafe) unsafeField.get(null);
-            this.player = (LocalPlayer) this.unsafe.allocateInstance(LocalPlayer.class);
+            this.player = UnsafeTestAccess.allocate(LocalPlayer.class);
             Field attributes = LivingEntity.class.getDeclaredField("attributes");
             attributes.setAccessible(true);
             attributes.set(this.player, new AttributeMap(Player.createAttributes().build()));
             this.player.getAttribute(Attributes.BLOCK_INTERACTION_RANGE).setBaseValue(5.0D);
-            Minecraft client = (Minecraft) this.unsafe.allocateInstance(Minecraft.class);
+            Minecraft client = UnsafeTestAccess.allocate(Minecraft.class);
             client.player = this.player;
             for (Class<?> owner : new Class<?>[]{ConfigUtils.class, PlayerUtils.class, PrinterBox.class}) {
                 Field field = owner.getDeclaredField("client");
                 field.setAccessible(true);
                 this.previousClients.put(field, field.get(null));
-                this.unsafe.putObject(this.unsafe.staticFieldBase(field), this.unsafe.staticFieldOffset(field), client);
+                UnsafeTestAccess.setStaticReference(field, client);
             }
             Configs.Core.WORK_RANGE.setIntegerValue(5);
             Configs.Core.CHECK_PLAYER_INTERACTION_RANGE.setBooleanValue(false);
@@ -176,7 +172,7 @@ class ThirdReviewInteractionShapeTest {
             Configs.Core.CHECK_PLAYER_INTERACTION_RANGE.setBooleanValue(this.previousInteractionCheck);
             for (var entry : this.previousClients.entrySet()) {
                 Field field = entry.getKey();
-                this.unsafe.putObject(this.unsafe.staticFieldBase(field), this.unsafe.staticFieldOffset(field), entry.getValue());
+                UnsafeTestAccess.setStaticReference(field, entry.getValue());
             }
         }
     }

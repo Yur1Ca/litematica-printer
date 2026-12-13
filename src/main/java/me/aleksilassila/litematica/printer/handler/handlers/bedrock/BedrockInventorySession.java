@@ -14,7 +14,7 @@ import net.minecraft.world.level.block.state.BlockState;
 
 import java.util.List;
 
-/** Owns authoritative inventory preparation separately from piston exploit timing. */
+/** Owns confirmed inventory budgets and synchronization. */
 final class BedrockInventorySession {
     interface InventoryAccess {
         boolean selectOffhand(Item item);
@@ -81,6 +81,10 @@ final class BedrockInventorySession {
             this.pendingGuardReceipt = -1L;
         }
         return false;
+    }
+
+    BedrockPipelineMetrics.Hands profileHands() {
+        return new BedrockPipelineMetrics.Hands(this.pending != null, this.refresh != null, this.toolSync.pendingMarker());
     }
 
     boolean isToolSettling() {
@@ -336,7 +340,7 @@ final class BedrockInventorySession {
             this.reconcileInventoryIfDirty();
             return false;
         }
-        // A real hotbar change has sent SetCarried; the already-held early return has not.
+        // Only an actual slot change sends SetCarried.
         if (previousSlot == InventoryUtils.getSelectedSlot(this.client.player.getInventory())) InventoryUtils.syncSelectedHotbarSlot();
         return ready && (this.availableCount(InventoryUtils.getSelectedSlot(this.client.player.getInventory())) > 0
                 || this.synchronize(null));
@@ -401,7 +405,7 @@ final class BedrockInventorySession {
         }
     }
 
-    /** The dispatcher chooses when material preparation is complete and the tool can be warmed. */
+    /** The dispatcher owns tool prewarming. */
     void onInitialPreparationSent(boolean changedMainHand) {
         this.observeConnection();
         if (changedMainHand) this.toolSync.invalidateTool();

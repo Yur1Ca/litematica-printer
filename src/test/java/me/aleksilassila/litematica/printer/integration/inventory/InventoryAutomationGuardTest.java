@@ -32,6 +32,7 @@ import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import static me.aleksilassila.litematica.printer.testsupport.UnsafeTestAccess.allocate;
 import static org.junit.jupiter.api.Assertions.*;
 
 class InventoryAutomationGuardTest {
@@ -264,10 +265,6 @@ class InventoryAutomationGuardTest {
     }
     static void set(Object object, Class<?> type, String name, Object value) throws Exception {
         var field = type.getDeclaredField(name); field.setAccessible(true); field.set(object, value);
-    }
-    static <T> T allocate(Class<T> type) throws Exception {
-        var unsafe = Class.forName("sun.misc.Unsafe");
-        return type.cast(unsafe.getMethod("allocateInstance", Class.class).invoke(get(null, unsafe, "theUnsafe"), type));
     }
 }
 //#endif

@@ -4,6 +4,7 @@ package me.aleksilassila.litematica.printer.integration.voidwarehouse;
 import java.lang.reflect.*;
 import java.nio.file.*;
 import java.util.*;
+import me.aleksilassila.litematica.printer.testsupport.UnsafeTestAccess;
 import me.aleksilassila.litematica.printer.config.Configs;
 import me.aleksilassila.litematica.printer.integration.inventory.*;
 import me.aleksilassila.litematica.printer.printer.action.ActionBroker;
@@ -30,8 +31,7 @@ import static org.junit.jupiter.api.Assertions.*;
 class VoidWarehouseReturnLedgerRegressionTest {
     @BeforeAll static void bootstrap() { VoidWarehouseMaterialConsumersTest.bootstrap(); }
     static <T> T allocate(Class<T> type) throws Exception {
-        var field=sun.misc.Unsafe.class.getDeclaredField("theUnsafe"); field.setAccessible(true);
-        return type.cast(((sun.misc.Unsafe)field.get(null)).allocateInstance(type));
+        return UnsafeTestAccess.allocate(type);
     }
     static void set(Object target, Class<?> type, String name, Object value) throws Exception {
         var field=type.getDeclaredField(name); field.setAccessible(true); field.set(target,value);

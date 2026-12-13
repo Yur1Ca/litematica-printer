@@ -1,7 +1,7 @@
 //#if MC == 260100
 package me.aleksilassila.litematica.printer.integration.quickshulker;
 
-import java.lang.reflect.Field;
+import me.aleksilassila.litematica.printer.testsupport.UnsafeTestAccess;
 import java.util.*;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -15,8 +15,7 @@ import static org.junit.jupiter.api.Assertions.*;
 class QuickShulkerPacketContractTest {
     @BeforeAll static void bootstrap() { InventoryRegressionTest.bootstrap(); }
     static <T> T allocate(Class<T> type) throws Exception {
-        Field f=sun.misc.Unsafe.class.getDeclaredField("theUnsafe"); f.setAccessible(true);
-        return type.cast(((sun.misc.Unsafe)f.get(null)).allocateInstance(type));
+        return UnsafeTestAccess.allocate(type);
     }
     static class AuditLevel extends net.minecraft.client.multiplayer.ClientLevel {
         AuditLevel() { super(null,null,null,null,0,0,null,false,0L,0); }

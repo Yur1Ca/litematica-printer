@@ -1,6 +1,7 @@
 //#if MC == 260100
 package me.aleksilassila.litematica.printer.handler.scan;
 
+import me.aleksilassila.litematica.printer.testsupport.UnsafeTestAccess;
 import me.aleksilassila.litematica.printer.config.Configs;
 import me.aleksilassila.litematica.printer.core.runtime.RuntimeEvent;
 import me.aleksilassila.litematica.printer.core.runtime.RuntimeEventBus;
@@ -37,17 +38,14 @@ class CoverScanWakeupTest {
         var feature = Configs.Core.WORK_MODE_TYPE.getOptionListValue();
         boolean enabled = Configs.Core.WORK_SWITCH.getBooleanValue();
         try (var world = new ScanIntegrationFixture(0)) {
-            var unsafeField = sun.misc.Unsafe.class.getDeclaredField("theUnsafe");
-            unsafeField.setAccessible(true);
-            var unsafe = (sun.misc.Unsafe) unsafeField.get(null);
-            var client = (Minecraft) unsafe.allocateInstance(Minecraft.class);
+            var client = UnsafeTestAccess.allocate(Minecraft.class);
             client.level = world.level;
             instance.set(null, client);
             Configs.Core.WORK_MODE.setOptionListValue(WorkingModeType.SINGLE);
             Configs.Core.WORK_MODE_TYPE.setOptionListValue(PrintModeType.COVER);
             Configs.Core.WORK_SWITCH.setBooleanValue(true);
 
-            var runtime = (PrinterRuntime) unsafe.allocateInstance(PrinterRuntime.class);
+            var runtime = UnsafeTestAccess.allocate(PrinterRuntime.class);
             var scanner = world.engine();
             setRuntimeField(runtime, "events", new RuntimeEventBus());
             setRuntimeField(runtime, "scanEngine", scanner);

@@ -10,6 +10,7 @@ import fi.dy.masa.litematica.selection.Box;
 import fi.dy.masa.litematica.selection.SelectionManager;
 import fi.dy.masa.litematica.selection.SelectionMode;
 import fi.dy.masa.malilib.config.options.ConfigOptionList;
+import me.aleksilassila.litematica.printer.testsupport.UnsafeTestAccess;
 import me.aleksilassila.litematica.printer.enums.SelectionType;
 import me.aleksilassila.litematica.printer.integration.litematica.LitematicaAdapter;
 import me.aleksilassila.litematica.printer.printer.PrinterBox;
@@ -272,9 +273,7 @@ class ModuleSelectionScopeTest {
             this.oldSelectionId = (String) field(SelectionManager.class, "currentSelectionId").get(this.manager);
             this.selections = selectionMap(this.manager);
             this.oldNormalArea = this.selections.get(this.selectionId);
-            var unsafeField = field(sun.misc.Unsafe.class, "theUnsafe");
-            var owner = (SelectionModule) ((sun.misc.Unsafe) unsafeField.get(null))
-                    .allocateInstance(SelectionModule.class);
+            var owner = UnsafeTestAccess.allocate(SelectionModule.class);
             owner.schematic = schematic;
             field(FeatureModuleBase.class, "litematica").set(owner, new LitematicaAdapter());
             this.scope = new ModuleSelectionScope(owner, selection);

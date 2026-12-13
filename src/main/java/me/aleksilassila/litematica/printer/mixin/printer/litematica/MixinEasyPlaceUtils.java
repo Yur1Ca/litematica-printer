@@ -19,13 +19,16 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 @Mixin(value = EasyPlaceUtils.class, remap = false)
 public class MixinEasyPlaceUtils {
     @ModifyExpressionValue(method = "handleEasyPlace", at = @At(value = "INVOKE",
-            target = "Lfi/dy/masa/litematica/util/EntityUtils;getUsedHandForItem"))
+            target = "Lfi/dy/masa/litematica/util/EntityUtils;getUsedHandForItem("
+                    + "Lnet/minecraft/world/entity/player/Player;Lnet/minecraft/world/item/ItemStack;)Lnet/minecraft/world/InteractionHand;"))
     private static InteractionHand litematicaPrinter$matchingHand(InteractionHand hand, @Local(ordinal = 0) ItemStack stack) {
         return ManualEasyPlace.verifiedHand(hand, stack);
     }
 
     @Inject(method = "handleEasyPlace", at = @At(value = "INVOKE",
-            target = "Lfi/dy/masa/litematica/util/InventoryUtils;schematicWorldPickBlock"),
+            target = "Lfi/dy/masa/litematica/util/InventoryUtils;schematicWorldPickBlock("
+                    + "Lnet/minecraft/world/item/ItemStack;Lnet/minecraft/core/BlockPos;"
+                    + "Lnet/minecraft/world/level/Level;Lnet/minecraft/client/Minecraft;)V"),
             cancellable = true)
     private static void litematicaPrinter$restock(CallbackInfoReturnable<InteractionResult> cir,
                                                  @Local(ordinal = 0) ItemStack requiredStack,

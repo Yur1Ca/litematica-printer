@@ -12,6 +12,7 @@ import fi.dy.masa.malilib.gui.button.ConfigButtonKeybind;
 import fi.dy.masa.malilib.gui.button.ConfigButtonOptionList;
 import fi.dy.masa.malilib.gui.wrappers.TextFieldWrapper;
 import fi.dy.masa.malilib.render.GuiContext;
+import me.aleksilassila.litematica.printer.testsupport.UnsafeTestAccess;
 import me.aleksilassila.litematica.printer.config.ConfigMetadata;
 import me.aleksilassila.litematica.printer.config.Configs;
 import com.mojang.blaze3d.platform.InputConstants;
@@ -29,7 +30,6 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
-import sun.misc.Unsafe;
 
 import java.lang.reflect.Field;
 import java.util.LinkedHashSet;
@@ -439,9 +439,7 @@ class WorkspaceUiTest {
         org.joml.Matrix3x2fStack matrix;
         private RecordingContext() { super(null, new GuiRenderState(), 0, 0); }
         static RecordingContext create() throws Exception {
-            Field unsafeField = Unsafe.class.getDeclaredField("theUnsafe");
-            unsafeField.setAccessible(true);
-            var context = (RecordingContext) ((Unsafe) unsafeField.get(null)).allocateInstance(RecordingContext.class);
+            var context = UnsafeTestAccess.allocate(RecordingContext.class);
             context.draws = new ArrayList<>();
             context.paints = new ArrayList<>();
             context.clips = new ArrayDeque<>();
@@ -535,11 +533,8 @@ class WorkspaceUiTest {
         Field instance = Minecraft.class.getDeclaredField("instance");
         instance.setAccessible(true);
         Object previous = instance.get(null);
-        Field unsafeField = Unsafe.class.getDeclaredField("theUnsafe");
-        unsafeField.setAccessible(true);
-        Unsafe unsafe = (Unsafe) unsafeField.get(null);
-        Minecraft client = (Minecraft) unsafe.allocateInstance(Minecraft.class);
-        var window = (com.mojang.blaze3d.platform.Window) unsafe.allocateInstance(com.mojang.blaze3d.platform.Window.class);
+        Minecraft client = UnsafeTestAccess.allocate(Minecraft.class);
+        var window = UnsafeTestAccess.allocate(com.mojang.blaze3d.platform.Window.class);
         for (String name : List.of("guiScaledWidth", "guiScaledHeight")) {
             Field dimension = com.mojang.blaze3d.platform.Window.class.getDeclaredField(name);
             dimension.setAccessible(true);
@@ -550,10 +545,10 @@ class WorkspaceUiTest {
         windowField.set(client, window);
         Field textInputField = Minecraft.class.getDeclaredField("textInputManager");
         textInputField.setAccessible(true);
-        textInputField.set(client, unsafe.allocateInstance(HeadlessTextInputManager.class));
+        textInputField.set(client, UnsafeTestAccess.allocate(HeadlessTextInputManager.class));
         Field keyboardField = Minecraft.class.getDeclaredField("keyboardHandler");
         keyboardField.setAccessible(true);
-        keyboardField.set(client, unsafe.allocateInstance(net.minecraft.client.KeyboardHandler.class));
+        keyboardField.set(client, UnsafeTestAccess.allocate(net.minecraft.client.KeyboardHandler.class));
         Field font = Minecraft.class.getDeclaredField("font");
         font.setAccessible(true);
         font.set(client, new Font(null) {

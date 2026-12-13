@@ -1,7 +1,10 @@
 package me.aleksilassila.litematica.printer.handler.handlers.bedrock;
 
+import me.aleksilassila.litematica.printer.core.diagnostics.RuntimeTiming;
+
 /** Mutable counters owned by one runtime epoch. */
 final class BedrockRunStats {
+    final BedrockScanMetrics scan;
     int acceptedThisTick;
     int rejectedThisTick;
     int confirmedSuccesses;
@@ -10,7 +13,17 @@ final class BedrockRunStats {
     int stuckTargets;
     String lastReason = "idle";
 
+    BedrockRunStats() { this(RuntimeTiming.disabled()); }
+
+    BedrockRunStats(RuntimeTiming timing) { this.scan = new BedrockScanMetrics(timing); }
+
+    void reject(String reason) {
+        this.lastReason = reason;
+        this.scan.rejected(reason);
+    }
+
     void reset() {
+        this.scan.reset();
         this.acceptedThisTick = 0;
         this.rejectedThisTick = 0;
         this.confirmedSuccesses = 0;
@@ -21,6 +34,7 @@ final class BedrockRunStats {
     }
 
     void beginTick() {
+        this.scan.reset();
         this.acceptedThisTick = 0;
         this.rejectedThisTick = 0;
     }

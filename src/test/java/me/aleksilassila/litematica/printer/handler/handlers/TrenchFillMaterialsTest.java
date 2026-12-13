@@ -1,6 +1,7 @@
 package me.aleksilassila.litematica.printer.handler.handlers;
 
 import fi.dy.masa.malilib.config.options.ConfigStringList;
+import me.aleksilassila.litematica.printer.testsupport.UnsafeTestAccess;
 import me.aleksilassila.litematica.printer.config.Configs;
 import net.minecraft.SharedConstants;
 import net.minecraft.server.Bootstrap;
@@ -31,9 +32,7 @@ class TrenchFillMaterialsTest {
     @Test void configuredBlocksReplaceSandAndInvalidListsStayEmpty() throws Exception {
         var config = (ConfigStringList) Configs.Mine.class.getField("MINE_TRENCH_FILL_BLOCK_LIST").get(null);
         var original = List.copyOf(config.getStrings());
-        var unsafeField = sun.misc.Unsafe.class.getDeclaredField("theUnsafe");
-        unsafeField.setAccessible(true);
-        var handler = (MineHandler) ((sun.misc.Unsafe) unsafeField.get(null)).allocateInstance(MineHandler.class);
+        var handler = UnsafeTestAccess.allocate(MineHandler.class);
         var refresh = MineHandler.class.getDeclaredMethod("refreshTrenchFillMaterials");
         refresh.setAccessible(true);
         var items = MineHandler.class.getDeclaredField("trenchFillItems");

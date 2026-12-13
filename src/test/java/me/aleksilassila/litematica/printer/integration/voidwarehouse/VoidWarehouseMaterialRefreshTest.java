@@ -20,6 +20,7 @@ import org.junit.jupiter.api.*;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
+import static me.aleksilassila.litematica.printer.testsupport.UnsafeTestAccess.allocate;
 import static me.aleksilassila.litematica.printer.integration.voidwarehouse.VoidWarehouseMaterialConsumersTest.*;
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -43,18 +44,13 @@ class VoidWarehouseMaterialRefreshTest {
         @Override protected String getFilterText() { return filter; }
     }
 
-    static Object allocate(Class<?> type) throws Exception {
-        var field = sun.misc.Unsafe.class.getDeclaredField("theUnsafe"); field.setAccessible(true);
-        return ((sun.misc.Unsafe) field.get(null)).allocateInstance(type);
-    }
-
     static void set(Object instance, Class<?> type, String name, Object value) throws Exception {
         var field = type.getDeclaredField(name); field.setAccessible(true); field.set(instance, value);
     }
 
     static final class Fixture implements AutoCloseable {
         final Minecraft oldClient = Minecraft.getInstance();
-        final Minecraft client = (Minecraft) allocate(Minecraft.class);
+        final Minecraft client = allocate(Minecraft.class);
         final MaterialListTestLoader loader = new MaterialListTestLoader(
                 VoidWarehouseMaterialNetwork.class.getName(), "fi.dy.masa.litematica.data.DataManager",
                 GuiMaterialList.class.getName(), WidgetListMaterialList.class.getName(),
@@ -163,8 +159,8 @@ class VoidWarehouseMaterialRefreshTest {
         try (var f = new Fixture(true, 1)) {
             f.receive(7, PrinterQueryResultPayload.OK, 100);
             if (disable) {
-                f.client.player = (LocalPlayer) allocate(LocalPlayer.class);
-                f.client.level = (ClientLevel) allocate(ClientLevel.class);
+                f.client.player = allocate(LocalPlayer.class);
+                f.client.level = allocate(ClientLevel.class);
                 Configs.Special.VOID_WAREHOUSE_MATERIAL_LIST.setBooleanValue(false);
             }
             f.network.getMethod("tick").invoke(null);

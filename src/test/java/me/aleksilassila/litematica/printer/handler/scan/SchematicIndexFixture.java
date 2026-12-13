@@ -17,6 +17,8 @@ import net.minecraft.world.level.chunk.LevelChunkSection;
 import net.minecraft.world.level.chunk.PalettedContainer;
 import net.minecraft.world.level.chunk.Strategy;
 
+import static me.aleksilassila.litematica.printer.testsupport.UnsafeTestAccess.allocate;
+
 /** Headless world shells; all measured chunk, palette, registry and index methods remain real. */
 final class SchematicIndexFixture {
     final WorldSchematic world;
@@ -82,12 +84,6 @@ final class SchematicIndexFixture {
     }
 
     static BlockPos firstPosition(int ordinal) { return new BlockPos(x(ordinal) * 16, 0, z(ordinal) * 16); }
-
-    private static <T> T allocate(Class<T> type) throws Exception {
-        Field field = sun.misc.Unsafe.class.getDeclaredField("theUnsafe");
-        field.setAccessible(true);
-        return type.cast(((sun.misc.Unsafe) field.get(null)).allocateInstance(type));
-    }
 
     private static void set(Object target, String name, Object value) throws Exception {
         for (Class<?> type = target.getClass(); type != null; type = type.getSuperclass()) {

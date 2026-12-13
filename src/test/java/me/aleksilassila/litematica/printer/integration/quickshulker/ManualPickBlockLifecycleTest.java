@@ -2,6 +2,7 @@
 package me.aleksilassila.litematica.printer.integration.quickshulker;
 
 import java.util.List;
+import me.aleksilassila.litematica.printer.testsupport.UnsafeTestAccess;
 import me.aleksilassila.litematica.printer.config.Configs;
 import me.aleksilassila.litematica.printer.core.action.ResourceLease;
 import me.aleksilassila.litematica.printer.integration.inventory.MaterialRequestCoordinator;
@@ -40,13 +41,9 @@ class ManualPickBlockLifecycleTest {
             setInventoryClient(client);
         }
 
-        @SuppressWarnings("removal")
         private static void setInventoryClient(Object client) throws Exception {
-            var access = sun.misc.Unsafe.class.getDeclaredField("theUnsafe");
-            access.setAccessible(true);
-            var unsafe = (sun.misc.Unsafe) access.get(null);
             var field = InventoryUtils.class.getDeclaredField("client");
-            unsafe.putObject(unsafe.staticFieldBase(field), unsafe.staticFieldOffset(field), client);
+            UnsafeTestAccess.setStaticReference(field, client);
         }
 
         @Override public void close() throws Exception {

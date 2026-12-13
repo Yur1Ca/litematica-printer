@@ -9,6 +9,7 @@ import me.aleksilassila.litematica.printer.handler.handlers.bedrock.BedrockCandi
 import me.aleksilassila.litematica.printer.handler.handlers.bedrock.BedrockController;
 import me.aleksilassila.litematica.printer.handler.handlers.bedrock.BedrockEnvironment;
 import me.aleksilassila.litematica.printer.handler.handlers.bedrock.BedrockInventory;
+import me.aleksilassila.litematica.printer.handler.handlers.bedrock.BedrockScanMetrics;
 import me.aleksilassila.litematica.printer.handler.handlers.bedrock.BedrockTargetBlocks;
 import me.aleksilassila.litematica.printer.I18n;
 import me.aleksilassila.litematica.printer.printer.PrinterBox;
@@ -27,13 +28,21 @@ public class BedrockHandler extends FeatureModuleBase {
             ResourceLease.CONTAINER, ResourceLease.INTERACTION
     };
     private final BedrockCandidatePlanner candidatePlanner;
+    private final BedrockScanMetrics scanMetrics;
     private boolean materialsPrepared;
     private boolean discoverBeforeRestock;
     private boolean controllerTickStarted;
 
     public BedrockHandler(PrinterRuntime runtime) {
         super(runtime, "bedrock", PrintModeType.BEDROCK, Configs.Hotkeys.BEDROCK, null, true);
-        this.candidatePlanner = new BedrockCandidatePlanner(this.scanEngine, this.litematica);
+        this.scanMetrics = runtime.bedrockEngine().scanMetrics();
+        this.candidatePlanner = new BedrockCandidatePlanner(this.scanEngine, this.litematica, this.scanMetrics);
+    }
+
+    @Override
+    protected void onInventoryAvailabilityChanged() {
+        this.scanMetrics.inventoryReset();
+        super.onInventoryAvailabilityChanged();
     }
 
     @Override

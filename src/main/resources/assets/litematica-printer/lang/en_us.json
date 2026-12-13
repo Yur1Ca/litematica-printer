@@ -74,7 +74,7 @@
   "litematica-printer.config.bedrockStartInterval": "Concurrency Interval",
   "litematica-printer.config.bedrockStartInterval.desc": "Minimum interval between starting individual bedrock cycles, in game ticks.\n0 (default) automatically adjusts the start cadence to complete-cycle duration and available capacity. A positive value N keeps new cycle starts at least N ticks apart.\nThe interval only controls new starts; existing building, breaking and cleanup continue each tick.",
   "litematica-printer.config.bedrockBlocksPerTick": "Concurrency Limit",
-  "litematica-printer.config.bedrockBlocksPerTick.desc": "Maximum complete cycles running at once: building, breaking and reachable cleanup share one concurrency slot.\nUnfinished cleanup keeps its slot. Distant unreachable residue remains owned without using nearby capacity.\nEnabling horizontal layouts fixes total concurrency at one; vertical layouts are still preferred.",
+  "litematica-printer.config.bedrockBlocksPerTick.desc": "Building, breaking and nearby cleanup share the concurrency limit.\nWith automatic timing, cleanup awaiting only server confirmation can share up to half the slots with independent builds. Distant residue stays queued without taking a slot.\nEnabling horizontal layouts limits concurrency to one and still favors vertical layouts.",
   "litematica-printer.config.bedrockAllowSide": "Allow Horizontal (Side) Layouts",
   "litematica-printer.config.bedrockAllowSide.desc": "Allow horizontal piston layouts when no vertical layout is available.\nDisabled by default. Enabling this limits total concurrency to one and retains horizontal look-settle waits; vertical layouts are still preferred.",
   "litematica-printer.config.bedrockWhitelist": "Extra Target Whitelist",

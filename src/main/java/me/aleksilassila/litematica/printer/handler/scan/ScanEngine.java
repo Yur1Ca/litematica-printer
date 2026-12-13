@@ -79,6 +79,10 @@ public final class ScanEngine implements RuntimeComponent {
         this.cache.invalidateChunk(chunkX, chunkZ, minY, minY + level.getHeight() - 1);
     }
 
+    public LocalBlockChanges localChanges() {
+        return this.cache.localChanges();
+    }
+
     public long dirtyVersion() {
         return this.cache.dirtyVersion();
     }

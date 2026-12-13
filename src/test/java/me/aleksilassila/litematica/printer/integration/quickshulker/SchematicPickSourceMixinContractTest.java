@@ -21,7 +21,7 @@ import static org.junit.jupiter.api.Assertions.*;
 class SchematicPickSourceMixinContractTest {
     private static final String WORLD_UTILS = "fi/dy/masa/litematica/util/WorldUtils";
     private static final String PICK_METHOD = "doSchematicWorldPickBlock";
-    private static final String PICK_SELECTOR = "L" + WORLD_UTILS + ";" + PICK_METHOD;
+    private static final String PICK_SELECTOR = "L" + WORLD_UTILS + ";" + PICK_METHOD + "(ZLnet/minecraft/client/Minecraft;)Z";
     private static final Type OPERATION = Type.getObjectType("com/llamalad7/mixinextras/injector/wrapoperation/Operation");
 
     @ParameterizedTest
@@ -40,7 +40,7 @@ class SchematicPickSourceMixinContractTest {
         assertEquals(expectedEntryDescriptor, entry.get(0).desc);
 
         var nativePick = read(WORLD_UTILS).methods.stream().filter(method -> method.name.equals(PICK_METHOD)).toList();
-        assertEquals(1, nativePick.size(), "The descriptor-free selector must identify exactly one native method");
+        assertEquals(1, nativePick.size(), "Expected one native schematic pick entry");
         assertEquals("(ZLnet/minecraft/client/Minecraft;)Z", nativePick.get(0).desc);
         assertTrue((nativePick.get(0).access & Opcodes.ACC_STATIC) != 0);
         var calls = new ArrayList<MethodInsnNode>();

@@ -40,7 +40,7 @@ public class MixinSchematicPickUseKey {
 
     // Litematica also allows PICK_BLOCK_LAST to be explicitly bound to the use key.
     @WrapOperation(method = "handleUseKey", at = @At(value = "INVOKE",
-            target = "Lfi/dy/masa/litematica/util/WorldUtils;doSchematicWorldPickBlock"))
+            target = "Lfi/dy/masa/litematica/util/WorldUtils;doSchematicWorldPickBlock(ZLnet/minecraft/client/Minecraft;)Z"))
     private boolean litematicaPrinter$userPick(boolean closest, Minecraft client, Operation<Boolean> original) {
         ManualEasyPlace.cancel();
         return PickBlockRequestScope.withUserPick(() -> original.call(closest, client));

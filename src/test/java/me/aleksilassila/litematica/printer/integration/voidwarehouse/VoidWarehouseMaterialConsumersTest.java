@@ -10,6 +10,7 @@ import net.minecraft.world.item.Items;
 import fi.dy.masa.litematica.materials.MaterialListBase;
 import fi.dy.masa.litematica.materials.MaterialListEntry;
 import fi.dy.masa.malilib.gui.GuiBase;
+import me.aleksilassila.litematica.printer.testsupport.UnsafeTestAccess;
 import me.aleksilassila.litematica.printer.mixin.printer.litematica.MixinMaterialListHudRenderer;
 import me.aleksilassila.litematica.printer.mixin.printer.litematica.MixinWidgetMaterialListEntry;
 import org.junit.jupiter.api.*;
@@ -72,8 +73,7 @@ class VoidWarehouseMaterialConsumersTest {
         var loader = new MaterialListTestLoader();
         var entry = entry(loader, 64, 60, 20, inventory);
         var list = list(loader, entry, multiplier);
-        var unsafeField = sun.misc.Unsafe.class.getDeclaredField("theUnsafe"); unsafeField.setAccessible(true);
-        var widget = ((sun.misc.Unsafe) unsafeField.get(null)).allocateInstance(
+        var widget = UnsafeTestAccess.allocate(
                 loader.loadClass("fi.dy.masa.litematica.gui.widgets.WidgetMaterialListEntry"));
         field(widget, "entry", entry);
         field(widget, "materialList", list);
@@ -144,9 +144,7 @@ class VoidWarehouseMaterialConsumersTest {
     }
 
     static Object list(ClassLoader loader, Object entry, int multiplier) throws Exception {
-        var unsafeField = sun.misc.Unsafe.class.getDeclaredField("theUnsafe"); unsafeField.setAccessible(true);
-        var unsafe = (sun.misc.Unsafe) unsafeField.get(null);
-        var result = unsafe.allocateInstance(loader.loadClass("fi.dy.masa.litematica.materials.MaterialListSchematic"));
+        var result = UnsafeTestAccess.allocate(loader.loadClass("fi.dy.masa.litematica.materials.MaterialListSchematic"));
         field(result, "materialListAll", ImmutableList.of(entry));
         field(result, "materialListPreFiltered", new ArrayList<>(List.of(entry)));
         field(result, "materialListFiltered", new ArrayList<>());

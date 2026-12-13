@@ -1,6 +1,7 @@
 //#if MC == 260100 || MC == 260300
 package me.aleksilassila.litematica.printer.integration.quickshulker;
 
+import me.aleksilassila.litematica.printer.testsupport.UnsafeTestAccess;
 import me.aleksilassila.litematica.printer.config.Configs;
 import me.aleksilassila.litematica.printer.handler.handlers.bedrock.BedrockBreaker;
 import me.aleksilassila.litematica.printer.handler.handlers.bedrock.BedrockInventory;
@@ -65,9 +66,7 @@ class BedrockToolEligibilityTest {
     @BeforeAll static void bootstrap() { InventoryRegressionTest.bootstrap(); }
 
     static <T> T allocate(Class<T> type) throws Exception {
-        var field = sun.misc.Unsafe.class.getDeclaredField("theUnsafe");
-        field.setAccessible(true);
-        return type.cast(((sun.misc.Unsafe) field.get(null)).allocateInstance(type));
+        return UnsafeTestAccess.allocate(type);
     }
 
     static void set(Object instance, Class<?> type, String name, Object value) throws Exception {
@@ -164,15 +163,11 @@ class BedrockToolEligibilityTest {
         final Connection connection = allocate(Connection.class);
         final Map<Field, Object> staticClients = new LinkedHashMap<>();
         final List<TagKey<net.minecraft.world.level.block.Block>> oldTags = Blocks.PISTON.builtInRegistryHolder().tags().toList();
-        final sun.misc.Unsafe unsafe;
         final InventorySwitchGuard guard;
         long tick;
         Runnable duringPreparation;
 
         Fixture(int efficiency) throws Exception {
-            var unsafeField = sun.misc.Unsafe.class.getDeclaredField("theUnsafe");
-            unsafeField.setAccessible(true);
-            unsafe = (sun.misc.Unsafe) unsafeField.get(null);
             player.inventory = new Inventory(player, new EntityEquipment());
             set(player, net.minecraft.world.entity.player.Player.class, "inventory", player.inventory);
             player.abilities = new Abilities();
@@ -221,9 +216,8 @@ class BedrockToolEligibilityTest {
             return tool;
         }
 
-        @SuppressWarnings("removal")
         void putStatic(Field field, Object value) {
-            unsafe.putObject(unsafe.staticFieldBase(field), unsafe.staticFieldOffset(field), value);
+            UnsafeTestAccess.setStaticReference(field, value);
         }
 
         static void bindTags(Collection<TagKey<net.minecraft.world.level.block.Block>> tags) throws Exception {

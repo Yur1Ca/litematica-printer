@@ -91,7 +91,9 @@ public class MixinInventoryUtils {
     }
 
     @Inject(method = "doEasyPlaceAction", at = @At(value = "INVOKE",
-            target = "Lfi/dy/masa/litematica/util/InventoryUtils;schematicWorldPickBlock"), cancellable = true, remap = false)
+            target = "Lfi/dy/masa/litematica/util/InventoryUtils;schematicWorldPickBlock("
+                    + "Lnet/minecraft/world/item/ItemStack;Lnet/minecraft/core/BlockPos;"
+                    + "Lnet/minecraft/world/level/Level;Lnet/minecraft/client/Minecraft;)V"), cancellable = true, remap = false)
     private static void litematicaPrinter$nativeTarget(Minecraft client, CallbackInfoReturnable<InteractionResult> cir,
             @Local(ordinal = 0) BlockPos pos, @Local(ordinal = 0) BlockState expected, @Local(ordinal = 0) ItemStack stack) {
         if (!ManualEasyPlace.requiresLegacyHead() && ManualEasyPlace.intercept(client, pos, expected, stack, false)) {
@@ -100,7 +102,9 @@ public class MixinInventoryUtils {
     }
 
     @ModifyExpressionValue(method = "doEasyPlaceAction", at = @At(value = "INVOKE",
-            target = "Lfi/dy/masa/litematica/util/EntityUtils;getUsedHandForItem"), remap = false)
+            target = "Lfi/dy/masa/litematica/util/EntityUtils;getUsedHandForItem("
+                    + "Lnet/minecraft/world/entity/player/Player;Lnet/minecraft/world/item/ItemStack;)Lnet/minecraft/world/InteractionHand;"),
+            remap = false)
     private static InteractionHand litematicaPrinter$matchingHand(InteractionHand hand, @Local(ordinal = 0) ItemStack stack) {
         return ManualEasyPlace.verifiedHand(hand, stack);
     }

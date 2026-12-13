@@ -1,5 +1,6 @@
 package me.aleksilassila.litematica.printer.integration.quickshulker;
 
+import me.aleksilassila.litematica.printer.testsupport.UnsafeTestAccess;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import org.junit.jupiter.api.BeforeAll;
@@ -60,10 +61,7 @@ class ShulkerCursorRecoveryTest {
         var runtimeField = me.aleksilassila.litematica.printer.runtime.RuntimeAccess.class.getDeclaredField("current");
         runtimeField.setAccessible(true);
         Object previousRuntime = runtimeField.get(null);
-        var unsafeField = sun.misc.Unsafe.class.getDeclaredField("theUnsafe");
-        unsafeField.setAccessible(true);
-        var runtime = (me.aleksilassila.litematica.printer.runtime.PrinterRuntime)
-                ((sun.misc.Unsafe) unsafeField.get(null)).allocateInstance(me.aleksilassila.litematica.printer.runtime.PrinterRuntime.class);
+        var runtime = UnsafeTestAccess.allocate(me.aleksilassila.litematica.printer.runtime.PrinterRuntime.class);
         InventoryRegressionTest.set(runtime, "quickShulkerAdapter", new QuickShulkerAdapter(null));
         try {
             me.aleksilassila.litematica.printer.runtime.RuntimeAccess.install(runtime);

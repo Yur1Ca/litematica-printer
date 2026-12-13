@@ -1,5 +1,6 @@
 package me.aleksilassila.litematica.printer.handler.handlers.bedrock;
 
+import me.aleksilassila.litematica.printer.core.diagnostics.RuntimeTiming;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.BlockPos;
@@ -21,17 +22,25 @@ import java.util.function.BooleanSupplier;
 final class BedrockCleanupCoordinator {
     private static final int CLEANUP_WATCH_TICKS = 40;
     private final Minecraft client;
+    private final RuntimeTiming timing;
     private final BooleanSupplier mutationsDeferred;
     private final BedrockPlacer placer;
     private final BedrockCleanupQueue queue = new BedrockCleanupQueue();
     private final Set<BlockPos> blocked = new LinkedHashSet<>();
+    private final Set<BlockPos> previousBlockers = new LinkedHashSet<>();
     private final Map<BlockPos, Long> recentAuthoritativeCleanup = new HashMap<>();
     private final NavigableMap<Long, Set<BlockPos>> watchDeadlines = new TreeMap<>();
     private final Map<BlockPos, CleanupCycle> cycles = new HashMap<>();
     private final Map<BlockPos, Set<BlockPos>> positionOwners = new HashMap<>();
 
     BedrockCleanupCoordinator(Minecraft client, BooleanSupplier mutationsDeferred, BedrockPlacer placer) {
+        this(client, mutationsDeferred, placer, RuntimeTiming.disabled());
+    }
+
+    BedrockCleanupCoordinator(Minecraft client, BooleanSupplier mutationsDeferred, BedrockPlacer placer,
+                              RuntimeTiming timing) {
         this.client = client;
+        this.timing = timing;
         this.mutationsDeferred = mutationsDeferred;
         this.placer = placer;
     }
@@ -39,6 +48,7 @@ final class BedrockCleanupCoordinator {
     void reset() {
         this.queue.clear();
         this.blocked.clear();
+        this.previousBlockers.clear();
         this.recentAuthoritativeCleanup.clear();
         this.watchDeadlines.clear();
         this.cycles.clear();
@@ -46,6 +56,9 @@ final class BedrockCleanupCoordinator {
     }
 
     void beginTick() {
+        // The first recovery pass runs before this tick's scanner can report conflicts.
+        this.previousBlockers.clear();
+        this.previousBlockers.addAll(this.blocked);
         this.blocked.clear();
         long now = this.currentTick();
         while (!this.watchDeadlines.isEmpty() && this.watchDeadlines.firstKey() < now) {
@@ -92,7 +105,7 @@ final class BedrockCleanupCoordinator {
         this.add(pos, false);
     }
 
-    /** Retired machines keep their slot through reachable cleanup, with shared positions queued once. */
+    /** Ownership survives dispatch and is independent of construction capacity. */
     void enqueueCycle(BlockPos owner, Set<BlockPos> positions, boolean horizontal) {
         if (owner == null || positions == null || positions.isEmpty()) return;
         BlockPos stableOwner = owner.immutable();
@@ -113,19 +126,17 @@ final class BedrockCleanupCoordinator {
         if (positions == null || positions.isEmpty()) return;
         for (BlockPos pos : positions) {
             if (pos == null || this.placer.isCleanupPendingAt(pos)) continue;
-            this.queue.remove(pos);
-            this.blocked.remove(pos);
             this.unwatch(pos);
-            this.releasePositionIfUnowned(pos);
+            this.remove(pos);
         }
     }
 
     int reachableCycleCount() {
-        return this.countReachableCycles(false);
+        return this.load(0, 0).total();
     }
 
     int verticalCycleCount() {
-        return this.countReachableCycles(true);
+        return this.load(0, 0).vertical();
     }
 
     boolean hasReachableCycle(BlockPos owner) {
@@ -146,18 +157,107 @@ final class BedrockCleanupCoordinator {
                 this.queue.contains(pos) && BedrockEnvironment.canInteract(pos) && this.isReachableResidue(pos));
     }
 
-    private int countReachableCycles(boolean verticalOnly) {
-        ClientLevel level = this.client.level;
-        if (level == null || this.client.player == null) return 0;
+    record Load(int total, int vertical, int overlap) {
+        int occupied() { return total - overlap; }
+        int usedOverlap(int active, int cap) { return Math.min(overlap, Math.max(0, active + total - cap)); }
+    }
+
+    Load load(int cap, int interval) {
+        if (this.client.level == null || this.client.player == null || this.queue.isEmpty()) return new Load(0, 0, 0);
         Set<BlockPos> reachable = new LinkedHashSet<>();
         for (BlockPos pos : this.queue.nearby(this.client)) {
             Set<BlockPos> owners = this.positionOwners.get(pos);
             if (owners == null || !this.isReachableResidue(pos)) continue;
-            for (BlockPos owner : owners) {
-                if (!verticalOnly || !this.cycles.get(owner).horizontal) reachable.add(owner);
+            reachable.addAll(owners);
+        }
+        int vertical = 0;
+        int overlap = 0;
+        int limit = BedrockSchedulingPolicy.overlapLimit(cap, interval);
+        for (BlockPos owner : reachable) {
+            CleanupCycle cycle = this.cycles.get(owner);
+            if (cycle.horizontal) continue;
+            vertical++;
+            if (overlap < limit && this.awaitingClear(cycle)) overlap++;
+        }
+        return new Load(reachable.size(), vertical, overlap);
+    }
+
+    private boolean awaitingClear(CleanupCycle cycle) {
+        for (BlockPos pos : cycle.positions) {
+            if (this.queue.contains(pos) && !this.placer.awaitingCleanupClear(pos)) return false;
+        }
+        return true;
+    }
+
+    // Only defer definite conflicts. A queued piston or support may still be reusable.
+    BlockPos pendingPlanConflict(BedrockCandidatePlan plan, boolean checkPower) {
+        if (this.client.level == null || plan.placement() == null) return null;
+        BlockPos blocker = this.firstPending(plan.structuralPositions(), plan.pos());
+        if (blocker == null) blocker = this.firstPending(plan.powerReservationPositions(), plan.pos());
+        if (blocker != null || !checkPower) return blocker;
+        return this.pendingPowerConflict(plan.layout().getPistonPos(), plan.placement().getTorchPos());
+    }
+
+    private BlockPos firstPending(Iterable<BlockPos> positions, BlockPos target) {
+        for (BlockPos pos : positions) {
+            if (!target.equals(pos) && this.awaitingCleanupAt(pos)) return pos;
+        }
+        return null;
+    }
+
+    private boolean awaitingCleanupAt(BlockPos pos) {
+        return this.placer.isCleanupPendingAt(pos)
+                || this.contains(pos) && !BedrockEnvironment.isChunkLoaded(this.client.level, pos);
+    }
+
+    BlockPos pendingTargetConflict(BedrockTarget candidate, BedrockTargetRegistry targets, boolean checkPower) {
+        if (this.client.level == null) {
+            return null;
+        }
+        for (BlockPos pos : candidate.getStaticMachinePositions()) {
+            if (pos.equals(candidate.getBedrockPos())) {
+                continue;
+            }
+            if (this.awaitingCleanupAt(pos)) {
+                return pos;
+            }
+            var state = this.client.level.getBlockState(pos);
+            if (state.isAir() || (!BedrockTargetBlocks.isCleanupResidue(state) && !targets.isReserved(pos))) {
+                this.remove(pos);
+                continue;
+            }
+            if (candidate.canReusePendingCleanupPosition(pos, state)
+                    || targets.canReuseBlockingPosition(candidate, pos, state)) {
+                continue;
+            }
+            if (this.contains(pos) || BedrockTargetBlocks.isCleanupResidue(state)) {
+                if (!this.contains(pos) && !targets.isReserved(pos)) {
+                    this.add(pos, false);
+                }
+                return pos;
             }
         }
-        return reachable.size();
+        return checkPower ? this.pendingPowerConflict(candidate) : null;
+    }
+
+    /** Retired machines are no longer in the registry's two-way power conflict check. */
+    BlockPos pendingPowerConflict(BedrockTarget candidate) {
+        return this.pendingPowerConflict(candidate.getPistonPos(), candidate.getTorchPos());
+    }
+
+    private BlockPos pendingPowerConflict(BlockPos piston, BlockPos torch) {
+        if (this.queue.isEmpty() || this.client.level == null) return null;
+        for (BlockPos pos : BedrockEnvironment.getTorchInfluencePositions(piston)) {
+            if (this.queue.contains(pos) && this.placer.isCleanupPendingAt(pos)
+                    && BedrockEnvironment.isRedstoneTorchAt(this.client.level, pos)) return pos;
+        }
+        if (torch == null) return null;
+        // The torch influence offsets are symmetric around the piston.
+        for (BlockPos pos : BedrockEnvironment.getTorchInfluencePositions(torch)) {
+            if (this.queue.contains(pos) && this.placer.isCleanupPendingAt(pos)
+                    && this.client.level.getBlockState(pos).is(Blocks.PISTON)) return pos;
+        }
+        return null;
     }
 
     private boolean isReachableResidue(BlockPos pos) {
@@ -187,6 +287,7 @@ final class BedrockCleanupCoordinator {
     void remove(BlockPos pos) {
         this.queue.remove(pos);
         this.blocked.remove(pos);
+        this.previousBlockers.remove(pos);
         this.releasePositionIfUnowned(pos);
     }
 
@@ -262,6 +363,9 @@ final class BedrockCleanupCoordinator {
             this.remove(pos);
             return;
         }
+        if (this.timing.enabled() && !this.queue.contains(pos)) {
+            this.timing.count("bedrock", RuntimeTiming.Reason.BEDROCK_CLEANUP_REQUEUED, 1);
+        }
         this.queue.add(pos.immutable());
     }
 
@@ -304,7 +408,7 @@ final class BedrockCleanupCoordinator {
     }
 
     private int priority(BlockPos pos, BlockState state) {
-        int priority = this.blocked.contains(pos) ? -10 : 0;
+        int priority = this.blocked.contains(pos) || this.previousBlockers.contains(pos) ? -10 : 0;
         if (state.is(Blocks.REDSTONE_TORCH) || state.is(Blocks.REDSTONE_WALL_TORCH)) {
             return priority;
         }

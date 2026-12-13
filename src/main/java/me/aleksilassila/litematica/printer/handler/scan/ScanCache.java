@@ -19,6 +19,7 @@ public final class ScanCache {
     private final ScanSessionStore sessions;
     private final RuntimeTiming timing;
     private final DirtyRegionTracker dirtyRegions;
+    private LocalBlockChanges localChanges;
     private final ScanBudget budget = new ScanBudget();
     private final SectionSnapshotStore snapshots = new SectionSnapshotStore();
     private final LocalSchematicTracker schematicSource = new LocalSchematicTracker();
@@ -65,6 +66,7 @@ public final class ScanCache {
         this.budget.reset();
         this.snapshots.clear();
         this.dirtyRegions.clear();
+        if (this.localChanges != null) this.localChanges.clear();
     }
 
     public record ScanMetrics(
@@ -112,6 +114,7 @@ public final class ScanCache {
             this.sessions.clearMetrics();
             this.schematicSource.clear();
             this.dirtyRegions.clear();
+            if (this.localChanges != null) this.localChanges.clear();
             this.levelIdentity = level;
             this.schematicIdentity = schematic;
             this.runtimeEpoch = epoch;
@@ -140,6 +143,7 @@ public final class ScanCache {
         this.snapshotRevision++;
         this.snapshots.invalidateWorld(pos);
         this.dirtyRegions.markDirty(pos);
+        if (this.localChanges != null) this.localChanges.block(pos);
         this.sessions.invalidate(pos);
     }
 
@@ -150,7 +154,13 @@ public final class ScanCache {
         this.snapshotRevision++;
         this.snapshots.invalidateChunk(chunkX, chunkZ, minY, maxY);
         this.dirtyRegions.markChunkDirty(chunkX, chunkZ, minY, maxY);
+        if (this.localChanges != null) this.localChanges.chunk(chunkX, chunkZ);
         this.sessions.invalidateChunk(chunkX, chunkZ);
+    }
+
+    LocalBlockChanges localChanges() {
+        if (this.localChanges == null) this.localChanges = new LocalBlockChanges();
+        return this.localChanges;
     }
 
     public long dirtyVersion() {

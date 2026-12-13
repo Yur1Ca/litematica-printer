@@ -1,6 +1,7 @@
 //#if MC == 260100
 package me.aleksilassila.litematica.printer.handler.scan;
 
+import me.aleksilassila.litematica.printer.testsupport.UnsafeTestAccess;
 import me.aleksilassila.litematica.printer.config.Configs;
 import me.aleksilassila.litematica.printer.enums.RadiusShapeType;
 import me.aleksilassila.litematica.printer.utils.minecraft.PlayerUtils;
@@ -26,7 +27,6 @@ import java.util.List;
 import static me.aleksilassila.litematica.printer.handler.scan.RawPrinterBoxFixture.rawBox;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
-@SuppressWarnings("removal")
 class ThirdReviewShapeCoverageTest {
     @BeforeAll static void bootstrap() {
         SharedConstants.tryDetectVersion();
@@ -137,30 +137,24 @@ class ThirdReviewShapeCoverageTest {
     }
 
     private static final class NativeReachContext implements AutoCloseable {
-        private final sun.misc.Unsafe unsafe;
         private final Field clientField;
         private final Object previousClient;
 
         NativeReachContext(ScanIntegrationFixture fixture) throws Exception {
-            Field unsafeField = sun.misc.Unsafe.class.getDeclaredField("theUnsafe");
-            unsafeField.setAccessible(true);
-            this.unsafe = (sun.misc.Unsafe) unsafeField.get(null);
             Field attributes = LivingEntity.class.getDeclaredField("attributes");
             attributes.setAccessible(true);
             attributes.set(fixture.player, new AttributeMap(Player.createAttributes().build()));
             fixture.player.getAttribute(Attributes.BLOCK_INTERACTION_RANGE).setBaseValue(5.0D);
-            Minecraft client = (Minecraft) this.unsafe.allocateInstance(Minecraft.class);
+            Minecraft client = UnsafeTestAccess.allocate(Minecraft.class);
             client.player = fixture.player;
             this.clientField = PlayerUtils.class.getDeclaredField("client");
             this.clientField.setAccessible(true);
             this.previousClient = this.clientField.get(null);
-            this.unsafe.putObject(this.unsafe.staticFieldBase(this.clientField),
-                    this.unsafe.staticFieldOffset(this.clientField), client);
+            UnsafeTestAccess.setStaticReference(this.clientField, client);
         }
 
         @Override public void close() {
-            this.unsafe.putObject(this.unsafe.staticFieldBase(this.clientField),
-                    this.unsafe.staticFieldOffset(this.clientField), this.previousClient);
+            UnsafeTestAccess.setStaticReference(this.clientField, this.previousClient);
         }
     }
 }

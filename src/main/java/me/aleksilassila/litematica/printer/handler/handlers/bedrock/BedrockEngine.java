@@ -25,13 +25,14 @@ public final class BedrockEngine implements RuntimeComponent {
     private final Minecraft client;
     private final BedrockTargetRegistry targets = new BedrockTargetRegistry();
     private final BedrockCleanupCoordinator cleanup;
-    private final BedrockRunStats stats = new BedrockRunStats();
+    private final BedrockRunStats stats;
     private final BedrockNetworkSync networkSync;
     private final BedrockPlacer placer;
     private final BedrockCriticalExecutor criticalExecutor;
     private final BedrockAdmissionController admission;
     private final BedrockTargetExecutor targetExecutor;
-    private final BedrockThroughputScheduler<BlockPos> throughputScheduler = new BedrockThroughputScheduler<>();
+    private final BedrockThroughputScheduler<BlockPos> throughputScheduler;
+    private final BedrockPipelineMetrics profile;
     private final LongSupplier tickClock;
     private long lastProcessedTick = Long.MIN_VALUE;
     private boolean awaitingSupplies;
@@ -55,11 +56,14 @@ public final class BedrockEngine implements RuntimeComponent {
     ) {
         this.client = client;
         this.tickClock = tickClock;
+        this.stats = new BedrockRunStats(timing);
+        this.profile = timing.enabled() ? new BedrockPipelineMetrics(timing, this.stats.scan) : null;
+        this.throughputScheduler = new BedrockThroughputScheduler<>(timing);
         this.networkSync = new BedrockNetworkSync(tickClock, timing);
         this.placer = new BedrockPlacer(client);
         this.criticalExecutor = new BedrockCriticalExecutor(this.placer);
         this.cleanup = new BedrockCleanupCoordinator(
-                client, this::mutationsDeferred, this.placer);
+                client, this::mutationsDeferred, this.placer, timing);
         this.admission = new BedrockAdmissionController(
                 client, this.targets, this.cleanup, this.stats, cooldownUtils, tickClock,
                 this.criticalExecutor, this.placer, litematica, this.networkSync);
@@ -80,6 +84,8 @@ public final class BedrockEngine implements RuntimeComponent {
         this.reset();
     }
 
+    public BedrockScanMetrics scanMetrics() { return this.stats.scan; }
+
     public void reset() {
         this.targets.clear();
         this.cleanup.reset();
@@ -93,6 +99,7 @@ public final class BedrockEngine implements RuntimeComponent {
         this.awaitingSupplies = false;
         this.mutationsAllowed = false;
         this.lastProcessedTick = Long.MIN_VALUE;
+        if (this.profile != null) this.profile.reset();
         HudStatsManager.getRuntime().resetMode(HudStatsManager.Mode.BEDROCK);
     }
 
@@ -182,6 +189,7 @@ public final class BedrockEngine implements RuntimeComponent {
             return;
         }
         this.lastProcessedTick = now;
+        if (this.profile != null) this.profile.entered();
         this.throughputScheduler.beginTick(now, this.admission.effectiveThroughput(),
                 this.admission.configuredInterval(), !this.mutationsDeferred() && this.allowAdmission());
         this.stats.beginTick();
@@ -190,12 +198,28 @@ public final class BedrockEngine implements RuntimeComponent {
         this.targetExecutor.observeAndRetire(level);
         if (!this.mutationsDeferred()) this.placer.maintainInventory(Math.max(2, this.admission.effectiveThroughput() * 2));
         this.advanceWork(level);
-        this.observeCycleCompletions(level);
+        var load = this.observeCycleCompletions(level);
         this.admission.beginTick(level);
         // Reserving a candidate does not send a USE. The executor paces the first
         // actual construction use even when an inventory fence releases a backlog.
-        this.admission.setSubmissionBudget(this.admission.effectiveThroughput());
+        int budget = this.reservationBudget();
+        this.admission.setSubmissionBudget(budget);
+        if (this.profile != null) this.stats.scan.beforeScan(
+                this.admission.activeCap() - this.targets.countActive() - load.occupied(),
+                this.throughputScheduler.availableStarts(), budget);
         this.admission.refreshCleanupPressure(level);
+    }
+
+    private int reservationBudget() {
+        int cap = this.admission.effectiveThroughput();
+        if (!this.throughputScheduler.limitReservations()) return cap;
+        int pending = 0;
+        for (var it = this.targets.iterator(); it.hasNext();) {
+            var target = it.next();
+            if (target != null && !this.throughputScheduler.hasStarted(target.getBedrockPos())) pending++;
+        }
+        // While paced, reserve the next pair only. A due tick can still search past blocked candidates.
+        return Math.min(cap, Math.max(0, 2 - pending));
     }
 
     /** New reservations use this tick's remaining action phase instead of waiting for another tick. */
@@ -212,7 +236,7 @@ public final class BedrockEngine implements RuntimeComponent {
         this.admission.refreshCleanupPressure(this.client.level);
     }
 
-    private void observeCycleCompletions(ClientLevel level) {
+    private BedrockCleanupCoordinator.Load observeCycleCompletions(ClientLevel level) {
         this.throughputScheduler.observeCycles(owner -> {
             boolean observable = BedrockEnvironment.isChunkLoaded(level, owner)
                     && BedrockEnvironment.canInteract(owner);
@@ -224,6 +248,9 @@ public final class BedrockEngine implements RuntimeComponent {
                     && this.cleanup.isCycleClear(owner) ? BedrockThroughputScheduler.CycleState.COMPLETE
                     : BedrockThroughputScheduler.CycleState.DISCARDED;
         });
+        var load = this.admission.cleanupLoad();
+        this.throughputScheduler.updateCleanup(load);
+        return load;
     }
 
     private void advanceWork(ClientLevel level) {
@@ -264,6 +291,10 @@ public final class BedrockEngine implements RuntimeComponent {
         return this.allowAdmission() && this.admission.canAccept(pos);
     }
 
+    boolean deferPendingCleanup(BedrockCandidatePlan plan) {
+        return this.admission.deferPendingCleanup(plan);
+    }
+
     public boolean isPositionOnRetryCooldown(BlockPos pos) {
         return this.admission.isPositionOnRetryCooldown(pos);
     }
@@ -300,6 +331,8 @@ public final class BedrockEngine implements RuntimeComponent {
         return this.targets.isReservedByOther(pos, self);
     }
 
+    java.util.Set<BlockPos> reservedPositions() { return this.targets.reservedPositions(); }
+
     boolean isTorchPlacementReservedByOtherTarget(
             BedrockTorchPlacement placement,
             BedrockTarget self
@@ -324,14 +357,21 @@ public final class BedrockEngine implements RuntimeComponent {
         this.admission.primeSubmissionPlan(bedrockPos, layout, placement, slimePos);
     }
 
+    /** Sample once after all module passes, including ticks skipped by the shared scheduler. */
+    public void recordProfileTick() {
+        if (this.profile == null || this.lastProcessedTick == Long.MIN_VALUE) return;
+        this.profile.sample(this.targets, this.cleanup, this.placer, this.throughputScheduler,
+                this.admission, this.awaitingSupplies, this.mutationsAllowed);
+    }
+
     public HudSnapshot getHudSnapshot() {
-        int cleanupCycles = this.cleanup.reachableCycleCount();
-        int verticalCleanup = this.cleanup.verticalCycleCount();
+        var load = this.admission.cleanupLoad();
+        int shared = load.usedOverlap(this.targets.countActive(), this.admission.activeCap());
         return new HudSnapshot(
-                this.targets.size() + cleanupCycles,
-                this.targets.countActive() + cleanupCycles,
-                this.targets.countVerticalActive() + verticalCleanup,
-                this.targets.countSide() + cleanupCycles - verticalCleanup,
+                this.targets.size() + load.total(),
+                this.targets.countActive() + load.total() - shared,
+                this.targets.countVerticalActive() + load.vertical() - shared,
+                this.targets.countSide() + load.total() - load.vertical(),
                 this.cleanup.size(),
                 this.admission.cleanupPressure(),
                 this.admission.blockedCleanupDemand(),

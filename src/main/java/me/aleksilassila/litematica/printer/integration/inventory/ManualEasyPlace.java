@@ -145,10 +145,16 @@ public final class ManualEasyPlace {
         replay = target;
         try {
             if (target.modern) EasyPlaceUtils.handleEasyPlaceWithMessage();
-            else WorldUtils.handleEasyPlace(client);
+            else replayLegacy(client);
         } finally {
             replay = null;
         }
+    }
+
+    // When EASY_PLACE_POST_REWRITE is off, replay through the same legacy hooks as the original click.
+    @SuppressWarnings("deprecation")
+    private static void replayLegacy(Minecraft client) {
+        WorldUtils.handleEasyPlace(client);
     }
 
     /** Litematica's hand selector compares item type only, even for patterned build items. */

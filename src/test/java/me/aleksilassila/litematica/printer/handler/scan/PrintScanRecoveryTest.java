@@ -10,6 +10,7 @@ import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
+import me.aleksilassila.litematica.printer.testsupport.UnsafeTestAccess;
 import me.aleksilassila.litematica.printer.config.Configs;
 import me.aleksilassila.litematica.printer.core.diagnostics.RuntimeTiming;
 import me.aleksilassila.litematica.printer.core.runtime.RuntimeEpoch;
@@ -573,7 +574,6 @@ class PrintScanRecoveryTest {
         @Override public PrintTaskAction createActionHandle(SchematicBlockContext context, Action action) { return null; }
     }
 
-    @SuppressWarnings({"removal", "deprecation"})
     private static final class Fixture implements AutoCloseable {
         final ScanIntegrationFixture world;
         final SortedSchematicTargetQueue queue;
@@ -595,10 +595,7 @@ class PrintScanRecoveryTest {
             this.world = new ScanIntegrationFixture(count);
             this.queue = new SortedSchematicTargetQueue(this.world.engine());
             this.targets = new PrintTargetScheduler(this.queue, () -> {});
-            Field unsafeField = sun.misc.Unsafe.class.getDeclaredField("theUnsafe");
-            unsafeField.setAccessible(true);
-            var unsafe = (sun.misc.Unsafe) unsafeField.get(null);
-            var runtime = (PrinterRuntime) unsafe.allocateInstance(PrinterRuntime.class);
+            var runtime = UnsafeTestAccess.allocate(PrinterRuntime.class);
             set(runtime, PrinterRuntime.class, "interactionUtils", this.interactions);
             RuntimeAccess.install(runtime);
             this.schematicField.setAccessible(true);
@@ -606,7 +603,7 @@ class PrintScanRecoveryTest {
             this.schematicField.set(SchematicWorldHandler.INSTANCE, this.world.schematic);
             this.targets.setSortedMode(sorted);
             Configs.Print.PRINT_SORT_TARGETS.setBooleanValue(false);
-            this.handler = (TestPrintHandler) unsafe.allocateInstance(TestPrintHandler.class);
+            this.handler = UnsafeTestAccess.allocate(TestPrintHandler.class);
             set(handler, FeatureModuleBase.class, "id", "print");
             set(handler, FeatureModuleBase.class, "litematica", new LitematicaAdapter());
             set(handler, FeatureModuleBase.class, "hudStats", this.stats);

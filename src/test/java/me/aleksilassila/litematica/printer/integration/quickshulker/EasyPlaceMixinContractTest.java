@@ -72,7 +72,7 @@ class EasyPlaceMixinContractTest {
         var matching = new ArrayList<MethodInsnNode>();
         for (var instruction : method.instructions) {
             if (instruction instanceof MethodInsnNode call
-                    && selector.equals("L" + call.owner + ";" + call.name)) matching.add(call);
+                    && selector.equals("L" + call.owner + ";" + call.name + call.desc)) matching.add(call);
         }
         assertEquals(1, matching.size(), "Injection selector must match exactly one actual native picker");
         int injectionIndex = method.instructions.indexOf(matching.get(0));

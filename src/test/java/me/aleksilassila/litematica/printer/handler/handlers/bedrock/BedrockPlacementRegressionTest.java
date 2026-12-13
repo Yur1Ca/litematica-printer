@@ -1,5 +1,6 @@
 package me.aleksilassila.litematica.printer.handler.handlers.bedrock;
 
+import me.aleksilassila.litematica.printer.testsupport.UnsafeTestAccess;
 import me.aleksilassila.litematica.printer.config.Configs;
 import me.aleksilassila.litematica.printer.core.runtime.RuntimeEpoch;
 import me.aleksilassila.litematica.printer.core.runtime.RuntimeEventBus;
@@ -363,15 +364,12 @@ class BedrockPlacementRegressionTest {
         }
         @Override public long getGameTime() { return 0L; }
         boolean isChunkCached(int x, int z) { return true; }
-        @SuppressWarnings({"removal", "deprecation"})
         @Override public ClientChunkCache getChunkSource() {
             if (chunks == null) {
                 try {
-                    var unsafe = (sun.misc.Unsafe) get(null, sun.misc.Unsafe.class, "theUnsafe");
-                    chunks = (TestChunkCache) unsafe.allocateInstance(TestChunkCache.class);
+                    chunks = UnsafeTestAccess.allocate(TestChunkCache.class);
                     chunks.world = this;
-                    chunks.present = (net.minecraft.world.level.chunk.LevelChunk) unsafe.allocateInstance(
-                            net.minecraft.world.level.chunk.LevelChunk.class);
+                    chunks.present = UnsafeTestAccess.allocate(net.minecraft.world.level.chunk.LevelChunk.class);
                 } catch (Exception error) { throw new AssertionError(error); }
             }
             return chunks;
@@ -448,9 +446,7 @@ class BedrockPlacementRegressionTest {
                 Direction direction, boolean delayed, boolean switchTool) { throw new AssertionError("Unexpected mining"); }
     }
 
-    @SuppressWarnings({"removal", "deprecation"})
     static class Fixture implements AutoCloseable {
-        final sun.misc.Unsafe unsafe;
         final Object oldClient = get(null, Minecraft.class, "instance");
         final Object oldRuntime = get(null, RuntimeAccess.class, "current");
         final boolean oldRange = Configs.Core.CHECK_PLAYER_INTERACTION_RANGE.getBooleanValue();
@@ -464,7 +460,6 @@ class BedrockPlacementRegressionTest {
         final CaptureTransport transport;
 
         Fixture() throws Exception {
-            unsafe = (sun.misc.Unsafe) get(null, sun.misc.Unsafe.class, "theUnsafe");
             client = allocate(Minecraft.class);
             level = allocate(TestLevel.class);
             set(level, Level.class, "isClientSide", true);
@@ -521,7 +516,7 @@ class BedrockPlacementRegressionTest {
             placer = new BedrockPlacer(client);
         }
 
-        <T> T allocate(Class<T> type) throws Exception { return type.cast(unsafe.allocateInstance(type)); }
+        <T> T allocate(Class<T> type) throws Exception { return UnsafeTestAccess.allocate(type); }
         void synchronizeInventory() {
             me.aleksilassila.litematica.printer.testsupport.BedrockInventoryTestAccess.synchronizeInventory(placer, client);
         }
@@ -567,14 +562,14 @@ class BedrockPlacementRegressionTest {
         void installCachedClient(Field field) throws IllegalAccessException {
             field.setAccessible(true);
             cachedClients.put(field, field.get(null));
-            unsafe.putObject(unsafe.staticFieldBase(field), unsafe.staticFieldOffset(field), client);
+            UnsafeTestAccess.setStaticReference(field, client);
         }
 
         @Override public void close() throws Exception {
             NetworkUtils.clearScopedLookOverride();
             for (var entry : cachedClients.entrySet()) {
                 Field field = entry.getKey();
-                unsafe.putObject(unsafe.staticFieldBase(field), unsafe.staticFieldOffset(field), entry.getValue());
+                UnsafeTestAccess.setStaticReference(field, entry.getValue());
             }
             set(null, Minecraft.class, "instance", oldClient);
             set(null, RuntimeAccess.class, "current", oldRuntime);

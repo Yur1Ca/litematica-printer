@@ -120,6 +120,8 @@ class BedrockCandidateWakeupTest {
             f.world.blocks.put(TARGET.above(2), Blocks.STONE.defaultBlockState());
             f.finishInitialPass();
             long dirty = f.scan.dirtyVersion();
+            Object session = f.session("bedrock:BEDROCK");
+            assertNotNull(session);
             // A deadline is also a fallback for eligibility changes outside block invalidation.
             f.world.blocks.remove(TARGET.above(2));
             assertEquals(Direction.UP, BedrockMachineLayout.find(f.world, TARGET).getPistonOffset());
@@ -128,7 +130,30 @@ class BedrockCandidateWakeupTest {
 
             assertEquals(1, f.engine.getHudSnapshot().totalTargets());
             assertEquals(dirty, f.scan.dirtyVersion());
+            assertSame(session, f.session("bedrock:BEDROCK"), "The deadline should only reoffer the rejected position");
             assertTrue(f.mode.hits.isEmpty());
+        }
+    }
+
+    @Test void unrelatedUpdatesInTheSameSectionDoNotWakeABlockedLayoutButItsHeadDoes() throws Exception {
+        try (var f = new Fixture()) {
+            f.move(0.5D, 64.0D, 0.5D);
+            f.world.blocks.put(TARGET.above(2), Blocks.STONE.defaultBlockState());
+            f.finishInitialPass();
+            Object session = f.session("bedrock:BEDROCK");
+            assertNotNull(session);
+            int before = f.world.headProbes;
+            for (int tick = 11; tick < 15; tick++) {
+                f.scan.invalidate(TARGET.offset(3, 1, 3));
+                f.step(tick);
+            }
+            assertEquals(before, f.world.headProbes, "Other machines must not force a geometry recheck");
+            assertSame(session, f.session("bedrock:BEDROCK"));
+            f.world.blocks.remove(TARGET.above(2));
+            f.scan.invalidate(TARGET.above(2));
+            f.step(15);
+            assertEquals(1, f.engine.getHudSnapshot().totalTargets(), "A change two blocks away bypasses the deadline");
+            assertSame(session, f.session("bedrock:BEDROCK"), "Preserve the completed source and its cursor");
         }
     }
 
@@ -330,6 +355,103 @@ class BedrockCandidateWakeupTest {
 
             assertTrue(f.targets.containsOwner(TARGET), "The first construction rank wins equal ready plans");
             assertFalse(f.targets.containsOwner(later));
+        }
+    }
+
+    @Test void fullRankOfReservedPlansCannotHideNewBedrockAfterMovement() throws Exception {
+        try (var f = new Fixture()) {
+            Configs.Core.WORK_RANGE.setIntegerValue(6);
+            Configs.Bedrock.BEDROCK_BLOCKS_PER_TICK.setIntegerValue(8);
+            Configs.Bedrock.BEDROCK_INTERVAL.setIntegerValue(0);
+            f.world.blocks.clear();
+            f.move(0.5, 64, 0.5);
+            f.handler.playerInteractionBox.set(new PrinterBox(-6, 64, -6, 6, 64, 6));
+            f.beginFence();
+            f.tick(0);
+            f.scan.beginTick(f.world, null, 0);
+            f.engine.beginTick(true);
+            for (int z : new int[]{-2,1}) for (int x : new int[]{-2,1}) {
+                var p = new BlockPos(x,64,z);
+                f.world.blocks.put(p, Blocks.BEDROCK.defaultBlockState());
+                f.world.blocks.put(p.east(), Blocks.BEDROCK.defaultBlockState());
+                f.world.blocks.put(p.below(), Blocks.STONE.defaultBlockState());
+                f.world.blocks.put(p.east().below(), Blocks.STONE.defaultBlockState());
+                var plan = BedrockCandidatePlan.build(f.world, p, f.scan::dirtyVersion);
+                assertNotNull(plan.layout());
+                assertEquals(Direction.UP, plan.layout().getPistonOffset());
+                f.engine.primeSubmissionPlan(p, plan.layout(), new BedrockTorchPlacement(p.east(), Direction.UP), null);
+                assertTrue(f.engine.submit(p), p.toString());
+            }
+            f.engine.finishTick(true);
+            var independent = new BlockPos(0,64,6);
+            assertFalse(BedrockEnvironment.canInteract(independent));
+            f.world.blocks.put(independent, Blocks.BEDROCK.defaultBlockState());
+            f.world.blocks.put(independent.east(), Blocks.STONE.defaultBlockState());
+            f.world.blocks.put(independent.below(), Blocks.STONE.defaultBlockState());
+            int tick = 1;
+            while (f.planner.getPendingCandidateCount() < 8 && tick < 15) f.step(tick++);
+            assertEquals(8, f.planner.getPendingCandidateCount(), "The scan itself cached both occupied targets and torch supports");
+            assertEquals(4, f.targets.size());
+            int sent = f.transport.packets.size();
+            f.move(0.5, 64, 1.5);
+            assertTrue(BedrockEnvironment.canInteract(independent));
+            for (int n=0; n<4 && !f.targets.containsOwner(independent); n++) {
+                f.step(tick++);
+                System.out.println("scanCase tick=" + (tick-1) + " cached=" + f.planner.getPendingCandidateCount()
+                        + " owners=" + f.targets.size() + " scanned=" + f.scan.metricsFor("bedrock").scannedBlocks()
+                        + " new=" + f.targets.containsOwner(independent));
+            }
+            boolean found = f.targets.containsOwner(independent);
+            if (!found) {
+                assertTrue(f.engine.canAccept(independent));
+                var plan = BedrockCandidatePlan.build(f.world, independent, f.scan::dirtyVersion);
+                assertNotNull(plan.layout());
+                assertNull(f.targets.findConflict(f.target(plan)));
+                f.planner.discard(new BlockPos(-2,64,-2));
+                for (int n=0; n<4 && !f.targets.containsOwner(independent); n++) f.step(tick++);
+                assertTrue(f.targets.containsOwner(independent), "Removing one occupied plan alone allows discovery");
+            }
+            assertEquals(sent, f.transport.packets.size());
+            assertTrue(found, "Four vacant slots must not wait on eight cached but reserved positions");
+        }
+    }
+
+    @Test void aFullBacklogDoesNotConsumeTheLastUnseenTarget() throws Exception {
+        try (var f = new Fixture()) {
+            f.move(0.5D, 64.0D, 0.5D);
+            Configs.Core.WORK_RANGE.setIntegerValue(6);
+            var box = new PrinterBox(-2, 64, -2, 2, 64, 2);
+            f.world.blocks.clear();
+            for (int x = -2; x <= 2; x++) for (int z = -2; z <= 2; z++) {
+                f.world.blocks.put(TARGET.offset(x, 0, z), Blocks.BEDROCK.defaultBlockState());
+            }
+            f.scan.beginTick(f.world, null, 0);
+            f.planner.iterable(box, f.world, f.client.player, 1, 1, true);
+            assertTrue(f.planner.hasPendingScanSource());
+            @SuppressWarnings("unchecked")
+            var backlog = (BedrockCandidateBacklog<BedrockCandidatePlan>) get(
+                    f.planner, BedrockCandidatePlanner.class, "candidateBacklog");
+            // Fill the remaining slots as if earlier deliveries were waiting for admission.
+            for (BlockPos p : f.world.blocks.keySet()) {
+                if (backlog.remainingCapacity() == 0) break;
+                if (!backlog.contains(p)) backlog.offer(p, BedrockCandidatePlan.build(f.world, p, f.scan::dirtyVersion));
+            }
+            assertEquals(16, backlog.size());
+            f.scan.beginTick(f.world, null, 1);
+            f.planner.iterable(box, f.world, f.client.player, 1, 64, true);
+            assertEquals(0, f.scan.metricsFor("bedrock").scannedBlocks());
+            assertTrue(f.planner.hasPendingScanSource());
+            var seen = new java.util.HashSet<BlockPos>();
+            for (int tick = 2; tick < 16 && seen.size() < 25; tick++) {
+                for (var plan : backlog.snapshot()) {
+                    seen.add(plan.pos());
+                    f.planner.recordSubmissionResult(plan.pos(), true);
+                    f.world.blocks.remove(plan.pos());
+                }
+                f.scan.beginTick(f.world, null, tick);
+                f.planner.iterable(box, f.world, f.client.player, 1, 64, true);
+            }
+            assertEquals(25, seen.size(), "The original cursor must deliver every remaining position");
         }
     }
 

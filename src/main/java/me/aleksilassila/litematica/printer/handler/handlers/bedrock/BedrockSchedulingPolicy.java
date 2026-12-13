@@ -13,6 +13,10 @@ final class BedrockSchedulingPolicy {
         return Math.max(1, throughput);
     }
 
+    static int overlapLimit(int capacity, int interval) {
+        return interval == 0 ? capacity / 2 : 0;
+    }
+
     static int mediumCleanupPressureThreshold(int throughput) {
         return Math.max(14, Math.max(1, throughput) + 6);
     }

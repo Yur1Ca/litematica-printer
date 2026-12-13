@@ -275,7 +275,8 @@ public class ActionManager {
         try {
             BlockHitResult blockHitResult = new BlockHitResult(hitVec, click.side, click.target, false);
             for (int i = 0; i < click.repeatCount; i++) {
-                if (reserveAllowance <= 0) {
+                // Local prediction may consume the last held item while more remain in the backpack.
+                if (reserveAllowance <= 0 || (i > 0 && !isHoldingExpectedItem(player, click))) {
                     break;
                 }
                 me.aleksilassila.litematica.printer.integration.quickshulker.QuickShulkerDiagnostics.placement(

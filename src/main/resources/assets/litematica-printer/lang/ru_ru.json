@@ -157,6 +157,8 @@
   "litematica-printer.config.printReservePerStack.desc": "Сохраняет заданное количество в каждом стаке. Автоматическая смена предметов может перемещать стаки. Дополнительные материалы из шалкеров извлекаются только в свободные слоты.",
   "litematica-printer.config.printReserveItemCount": "Запас материалов печати",
   "litematica-printer.config.printReserveItemCount.desc": "Минимальное сохраняемое количество каждого фактически используемого материала. Расход приостанавливается на уровне запаса и возобновляется после пополнения.",
+  "litematica-printer.config.printIronTrapdoorDebugStick": "Отладочная палочка для железных люков",
+  "litematica-printer.config.printIronTrapdoorDebugStick.desc": "Автоматически получает и использует отладочную палочку только для направления, половины и открытого состояния железных люков. Требуются творческий режим и права оператора, подтверждённые сервером.",
   "litematica-printer.config.printIceForWater": "Ломать лёд для воды",
   "litematica-printer.config.printIceForWater.desc": "Создаёт источники воды методом «разместить лёд → сломать лёд», позволяя печатать воду.",
   "litematica-printer.config.printMode.bedrock": "Разрушение бедрока",

@@ -183,6 +183,7 @@ public class Configs extends ConfigBuilders implements IConfigHandler {
         public static final ConfigBoolean STRIP_LOGS = toggle("printAutoStripLogs", false);
         public static final ConfigBoolean NOTE_BLOCK_TUNING = toggle("printAutoTuning", true);
         public static final ConfigBoolean SAFELY_OBSERVER = toggle("printSafelyObserver", true);
+        public static final ConfigBoolean PRINT_IRON_TRAPDOOR_DEBUG_STICK = toggle("printIronTrapdoorDebugStick", false);
         public static final ConfigBoolean FILL_COMPOSTER = toggle("printAutoFillComposter", false);
         public static final ConfigStringList FILL_COMPOSTER_WHITELIST = stringList("printAutoFillComposterWhitelist")
                 .setVisible(FILL_COMPOSTER::getBooleanValue).build();

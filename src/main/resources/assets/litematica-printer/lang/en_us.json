@@ -214,6 +214,8 @@
   "litematica-printer.config.printReservePerStack.desc": "Keep the configured amount in each stack. Automatic swaps can move stacks. Extra materials from shulker boxes are only prefetched into free space.",
   "litematica-printer.config.printReserveItemCount": "Printing Material Reserve",
   "litematica-printer.config.printReserveItemCount.desc": "Minimum quantity to keep for each actual printing material. Consumption pauses at the reserve and resumes after the material is replenished.",
+  "litematica-printer.config.printIronTrapdoorDebugStick": "Iron Trapdoor Debug Stick",
+  "litematica-printer.config.printIronTrapdoorDebugStick.desc": "Automatically obtain and use a vanilla debug stick for iron trapdoor facing, half and open state only. Requires Creative mode and server-reported game master rights.",
   "litematica-printer.config.printIceForWater": "Break Ice for Water",
   "litematica-printer.config.printIceForWater.desc": "Generate water source blocks through \"place ice → break ice\" method to achieve water source printing.",
   "litematica-printer.config.printMode.bedrock": "Bedrock Breaking",

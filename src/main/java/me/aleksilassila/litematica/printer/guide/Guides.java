@@ -58,6 +58,7 @@ public class Guides {
         register(StairGuide::new, StairBlock.class);
 
         // 活板门
+        register(IronTrapdoorDebugGuide::new, TrapDoorBlock.class);
         register(TrapDoorGuide::new, TrapDoorBlock.class);
 
         // 门

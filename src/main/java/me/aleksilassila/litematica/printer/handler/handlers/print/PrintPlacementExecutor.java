@@ -16,6 +16,7 @@ import me.aleksilassila.litematica.printer.printer.MissingMaterialTracker;
 import me.aleksilassila.litematica.printer.printer.SchematicBlockContext;
 import me.aleksilassila.litematica.printer.printer.action.Action;
 import me.aleksilassila.litematica.printer.printer.action.ClickAction;
+import me.aleksilassila.litematica.printer.printer.action.IronTrapdoorDebugAction;
 import me.aleksilassila.litematica.printer.utils.CooldownUtils;
 import me.aleksilassila.litematica.printer.utils.InventorySwitchGuard;
 import me.aleksilassila.litematica.printer.utils.minecraft.MessageUtils;
@@ -143,7 +144,8 @@ public final class PrintPlacementExecutor {
         boolean emptyHandAdjustment = diodeAdjustment || wireAdjustment && requiredItems.length == 1 && requiredItems[0] == Items.AIR;
         // The temporary ice has no placement properties. Encoding the final slab/stair here
         // would replace the actual support-face hit with coordinates for a different block.
-        Vec3 hitModifier = placingIce ? null : this.litematica.usePrecisionPlacement(blockPos, context.requiredState);
+        Vec3 hitModifier = placingIce || action instanceof IronTrapdoorDebugAction
+                ? null : this.litematica.usePrecisionPlacement(blockPos, context.requiredState);
         boolean warehouseConfigured = Configs.Special.VOID_WAREHOUSE_DIRECT_PLACE.getBooleanValue();
         boolean warehouseEligible = warehouseConfigured && VoidWarehousePlacementPolicy.supports(action, requiredItems, hitModifier);
         if (warehouseEligible && VoidWarehousePlacementNetwork.isNegotiating()) {

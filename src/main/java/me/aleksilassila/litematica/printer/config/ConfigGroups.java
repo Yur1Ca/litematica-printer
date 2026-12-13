@@ -189,6 +189,7 @@ final class ConfigGroups {
     static ImmutableList<IConfigBase> coverOptions() {
         return ImmutableList.of(
             Configs.Cover.COVER_SELECTION_TYPE,
+            Configs.Cover.COVER_MOB_TYPE,
             Configs.Cover.COVER_BLOCK_MODE,
             Configs.Cover.COVER_BLOCK_LIST
         );

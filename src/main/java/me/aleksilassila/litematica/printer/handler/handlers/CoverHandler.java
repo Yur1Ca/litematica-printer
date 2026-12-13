@@ -7,6 +7,7 @@ import me.aleksilassila.litematica.printer.config.Configs;
 import me.aleksilassila.litematica.printer.core.action.ResourceLease;
 import me.aleksilassila.litematica.printer.core.runtime.RuntimeEvent;
 import me.aleksilassila.litematica.printer.enums.FillBlockModeType;
+import me.aleksilassila.litematica.printer.enums.CoverMobType;
 import me.aleksilassila.litematica.printer.enums.PrintModeType;
 import me.aleksilassila.litematica.printer.handler.FeatureModuleBase;
 import me.aleksilassila.litematica.printer.handler.HudStatsManager;
@@ -43,7 +44,7 @@ import java.util.Set;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Predicate;
 
-/** Places a configured block in the two-block spaces where Wither Skeletons can spawn. */
+/** Places a configured block in geometric spawn spaces for the selected mob profile. */
 public final class CoverHandler extends FeatureModuleBase {
     public static final String NAME = "cover";
 
@@ -63,7 +64,9 @@ public final class CoverHandler extends FeatureModuleBase {
                 if (ConfigUtils.isEnable() && ConfigUtils.isCoverMode()) {
                     // Cover candidates depend on their floor and headroom as well as the target cell.
                     this.scanEngine.reoffer(NAME, pos.above());
-                    this.scanEngine.reoffer(NAME, pos.below());
+                    for (int offset = 1; offset < coverProfile().clearance(); offset++) {
+                        this.scanEngine.reoffer(NAME, pos.below(offset));
+                    }
                 }
                 InFlightTargetSupport.onBlockUpdated(pos, this.inFlightTargets, this.inFlightSince,
                         this.retryTargets, this::isCoverTarget);
@@ -222,16 +225,6 @@ public final class CoverHandler extends FeatureModuleBase {
             skipIteration.set(true);
             return;
         }
-        if (Configs.Placement.FALLING_CHECK.getBooleanValue()
-                && held.getItem() instanceof BlockItem blockItem
-                && blockItem.getBlock() instanceof FallingBlock block
-                && FallingBlock.isFree(this.level.getBlockState(pos.below()))) {
-            this.hudStats.recordDeferred(HudStatsManager.Mode.COVER, HudStatus.FALLING_NO_SUPPORT);
-            MessageUtils.setOverlayMessage(I18n.FALLING_BLOCK_NO_SUPPORT.getName(block.getName().getString()));
-            this.retryTargets.add(pos.immutable());
-            this.setIterationConsumedEffectiveExecution(false);
-            return;
-        }
 
         if (!handheld && !InventoryUtils.switchToItems(this.player, this.coverItems, MaterialRequest.Source.COVER)) {
             if (this.hasAnyCoverMaterial()) {
@@ -249,6 +242,19 @@ public final class CoverHandler extends FeatureModuleBase {
         }
         if (!handheld) {
             this.missingMaterials.resolve(this.coverItems, null);
+        }
+
+        // The selected item may differ from the previously held item after auto-selection.
+        held = this.player.getMainHandItem();
+        if (Configs.Placement.FALLING_CHECK.getBooleanValue()
+                && held.getItem() instanceof BlockItem blockItem
+                && blockItem.getBlock() instanceof FallingBlock block
+                && FallingBlock.isFree(this.level.getBlockState(pos.below()))) {
+            this.hudStats.recordDeferred(HudStatsManager.Mode.COVER, HudStatus.FALLING_NO_SUPPORT);
+            MessageUtils.setOverlayMessage(I18n.FALLING_BLOCK_NO_SUPPORT.getName(block.getName().getString()));
+            this.retryTargets.add(pos.immutable());
+            this.setIterationConsumedEffectiveExecution(false);
+            return;
         }
 
         BlockPos support = pos.below();
@@ -282,6 +288,21 @@ public final class CoverHandler extends FeatureModuleBase {
             this.retryTargets.add(pos.immutable());
             this.setIterationConsumedEffectiveExecution(false);
             skipIteration.set(true);
+            return;
+        }
+        var queuedLevel = this.level;
+        var queuedProfile = coverProfile();
+        BlockPos queuedPos = pos.immutable();
+        if (!this.actionBroker.setQueueValidity(() -> this.level == queuedLevel
+                && ConfigUtils.isEnable() && ConfigUtils.isCoverMode()
+                && coverProfile() == queuedProfile
+                && this.isCoverTarget(queuedPos)
+                && this.canReachIterationPosition(queuedPos)
+                && this.player.getEyePosition().distanceToSqr(hitPos) <= interactionRange * interactionRange
+                && this.createSelectionRangePredicate().test(queuedPos))) {
+            this.actionBroker.cancelQueue();
+            this.retryTargets.add(pos.immutable());
+            this.setIterationConsumedEffectiveExecution(false);
             return;
         }
         this.actionBroker.setLook(new PlayerLook(Direction.UP));
@@ -330,10 +351,15 @@ public final class CoverHandler extends FeatureModuleBase {
     private int getScanConfigHash() {
         int result = Configs.Cover.COVER_SELECTION_TYPE.getOptionListValue().hashCode();
         result = 31 * result + Configs.Cover.COVER_BLOCK_MODE.getOptionListValue().hashCode();
+        result = 31 * result + coverProfile().hashCode();
         result = 31 * result + Configs.Cover.COVER_BLOCK_LIST.getStrings().hashCode();
         result = 31 * result + Boolean.hashCode(Configs.Core.CHECK_PLAYER_INTERACTION_RANGE.getBooleanValue());
         result = 31 * result + ConfigUtils.getWorkRange();
         return result;
+    }
+
+    private static CoverMobType coverProfile() {
+        return (CoverMobType) Configs.Cover.COVER_MOB_TYPE.getOptionListValue();
     }
 
     private boolean isCoverTarget(BlockPos pos) {
@@ -343,6 +369,6 @@ public final class CoverHandler extends FeatureModuleBase {
     private boolean isCoverTarget(BlockState state, BlockPos pos) {
         return this.level != null
                 && BlockUtils.isReplaceable(state)
-                && SpawnCheckUtils.canWitherSkeletonSpawn(this.level, pos);
+                && SpawnCheckUtils.hasCoverableSpace(this.level, pos, coverProfile());
     }
 }

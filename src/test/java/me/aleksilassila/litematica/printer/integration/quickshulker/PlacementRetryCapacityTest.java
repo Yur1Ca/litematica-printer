@@ -8,6 +8,7 @@ import java.net.URLClassLoader;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.BooleanSupplier;
 import java.util.function.LongSupplier;
 import me.aleksilassila.litematica.printer.config.Configs;
 import me.aleksilassila.litematica.printer.core.diagnostics.RuntimeTiming;
@@ -16,6 +17,8 @@ import me.aleksilassila.litematica.printer.core.runtime.RuntimeEvent;
 import me.aleksilassila.litematica.printer.core.runtime.RuntimeEventBus;
 import me.aleksilassila.litematica.printer.enums.FillBlockModeType;
 import me.aleksilassila.litematica.printer.enums.FillModeFacingType;
+import me.aleksilassila.litematica.printer.enums.PrintModeType;
+import me.aleksilassila.litematica.printer.enums.WorkingModeType;
 import me.aleksilassila.litematica.printer.feature.SharedPlacementSettings;
 import me.aleksilassila.litematica.printer.handler.FeatureModuleBase;
 import me.aleksilassila.litematica.printer.handler.HudStatsManager;
@@ -571,6 +574,10 @@ class PlacementRetryCapacityTest {
         final Object oldInventoryClient = get(null, InventoryUtils.class, "client");
         final Object oldFillMode = Configs.Fill.FILL_BLOCK_MODE.getOptionListValue();
         final Object oldCoverMode = Configs.Cover.COVER_BLOCK_MODE.getOptionListValue();
+        final boolean oldEnabled = Configs.Core.WORK_SWITCH.getBooleanValue();
+        final fi.dy.masa.malilib.config.IConfigOptionListEntry oldMode = Configs.Core.WORK_MODE.getOptionListValue();
+        final fi.dy.masa.malilib.config.IConfigOptionListEntry oldFeature = Configs.Core.WORK_MODE_TYPE.getOptionListValue();
+        BooleanSupplier queueValidity;
         final Object oldFacing = Configs.Fill.FILL_BLOCK_FACING.getOptionListValue();
         final PrinterBox box = new PrinterBox(0, 0, 0, 31, 0, 47);
         final ScanEngine scan;
@@ -594,6 +601,11 @@ class PlacementRetryCapacityTest {
             set(null, InventoryUtils.class, "client", world.mining.client);
             Configs.Fill.FILL_BLOCK_MODE.setOptionListValue(FillBlockModeType.BLOCKLIST);
             Configs.Cover.COVER_BLOCK_MODE.setOptionListValue(FillBlockModeType.BLOCKLIST);
+            if (mode.equals("cover")) {
+                Configs.Core.WORK_MODE.setOptionListValue(WorkingModeType.SINGLE);
+                Configs.Core.WORK_MODE_TYPE.setOptionListValue(PrintModeType.COVER);
+                Configs.Core.WORK_SWITCH.setBooleanValue(true);
+            }
             Configs.Fill.FILL_BLOCK_FACING.setOptionListValue(FillModeFacingType.NORTH);
             for (int x = 0; x < 16; x++) for (int z = 0; z < 16; z++) {
                 world.state(new BlockPos(x, 0, z), (mode.equals("fluid") ? Blocks.WATER : Blocks.AIR).defaultBlockState());
@@ -640,10 +652,21 @@ class PlacementRetryCapacityTest {
             ActionPort actions = (ActionPort) Proxy.newProxyInstance(getClass().getClassLoader(), new Class<?>[]{ActionPort.class},
                     (proxy, method, args) -> {
                         if (method.getName().equals("queueClick")) {
+                            queueValidity = null;
                             hit = hit((BlockPos) args[0], (Direction) args[1]);
                             return true;
                         }
-                        if (method.getName().equals("sendQueue")) { sent++; return ActionPort.SendResult.SENT; }
+                        if (method.getName().equals("setQueueValidity")) {
+                            queueValidity = (BooleanSupplier) args[0];
+                            return true;
+                        }
+                        if (method.getName().equals("sendQueue")) {
+                            if (queueValidity != null && !queueValidity.getAsBoolean()) {
+                                return ActionPort.SendResult.NO_QUEUED_ACTION;
+                            }
+                            sent++;
+                            return ActionPort.SendResult.SENT;
+                        }
                         return method.getReturnType() == boolean.class ? false : null;
                     });
             set(handler, FeatureModuleBase.class, "actionBroker", actions);
@@ -700,6 +723,11 @@ class PlacementRetryCapacityTest {
                     + ", exhausted=" + get(session, session.getClass(), "exhaustedUntilTick");
         }
         @Override public void close() throws Exception {
+            if (handler instanceof CoverHandler) {
+                Configs.Core.WORK_SWITCH.setBooleanValue(oldEnabled);
+                Configs.Core.WORK_MODE_TYPE.setOptionListValue(oldFeature);
+                Configs.Core.WORK_MODE.setOptionListValue(oldMode);
+            }
             Configs.Fill.FILL_BLOCK_MODE.setOptionListValue((fi.dy.masa.malilib.config.IConfigOptionListEntry) oldFillMode);
             Configs.Cover.COVER_BLOCK_MODE.setOptionListValue((fi.dy.masa.malilib.config.IConfigOptionListEntry) oldCoverMode);
             Configs.Fill.FILL_BLOCK_FACING.setOptionListValue((fi.dy.masa.malilib.config.IConfigOptionListEntry) oldFacing);

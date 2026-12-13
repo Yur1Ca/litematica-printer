@@ -254,6 +254,8 @@ public class Configs extends ConfigBuilders implements IConfigHandler {
                 optionList("coverSelectionType").defaultValue(SelectionType.LITEMATICA_SELECTION).build();
         public static final ConfigOptionList COVER_BLOCK_MODE =
                 optionList("coverBlockMode").defaultValue(FillBlockModeType.BLOCKLIST).build();
+        public static final ConfigOptionList COVER_MOB_TYPE =
+                optionList("coverMobType").defaultValue(CoverMobType.WITHER_SKELETON).build();
         public static final ConfigStringList COVER_BLOCK_LIST = stringList("coverBlockList")
                 .defaultValue("#minecraft:carpets", "#minecraft:slabs", "#minecraft:rails")
                 .setVisible(Cover::isBlocklist).build();

@@ -1,6 +1,7 @@
 package me.aleksilassila.litematica.printer.guide.guides;
 
 import net.minecraft.world.level.block.state.properties.DoorHingeSide;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
 import static net.minecraft.world.level.block.state.properties.DoorHingeSide.LEFT;
@@ -8,6 +9,12 @@ import static net.minecraft.world.level.block.state.properties.DoorHingeSide.RIG
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 class DoorGuideTest {
+    @BeforeAll
+    static void bootstrap() {
+        net.minecraft.SharedConstants.tryDetectVersion();
+        net.minecraft.server.Bootstrap.bootStrap();
+    }
+
     @Test
     void balancedNeighborsUseRequestedHitSide() {
         for (DoorHingeSide hinge : DoorHingeSide.values()) {

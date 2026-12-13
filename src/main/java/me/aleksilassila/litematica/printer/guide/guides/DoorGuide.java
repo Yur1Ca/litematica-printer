@@ -6,6 +6,7 @@ import me.aleksilassila.litematica.printer.guide.Result;
 import me.aleksilassila.litematica.printer.printer.SchematicBlockContext;
 import me.aleksilassila.litematica.printer.printer.action.Action;
 import me.aleksilassila.litematica.printer.printer.action.ClickAction;
+import me.aleksilassila.litematica.printer.utils.mods.LitematicaUtils;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.world.level.block.Blocks;
@@ -73,7 +74,8 @@ public class DoorGuide extends Guide {
         boolean isRightDoor = rightState.getBlock() instanceof DoorBlock
                 && getProperty(rightState, BlockStateProperties.DOUBLE_BLOCK_HALF).orElse(null) == DoubleBlockHalf.LOWER;
 
-        if (resolveHinge(occupancy, isLeftDoor, isRightDoor, doorHinge) != doorHinge) {
+        if (resolveHinge(occupancy, isLeftDoor, isRightDoor, doorHinge) != doorHinge
+                && !LitematicaUtils.canSetDoorHinge()) {
             // Do not fall through to DefaultGuide, which ignores the hinge.
             return Result.SKIP;
         }

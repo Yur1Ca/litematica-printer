@@ -6,11 +6,16 @@ import me.aleksilassila.litematica.printer.guide.guides.BedGuide;
 import me.aleksilassila.litematica.printer.guide.guides.TallGrassGuide;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.item.context.BlockPlaceContext;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.level.block.state.properties.BedPart;
 import net.minecraft.world.level.block.state.properties.DoubleBlockHalf;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.Vec3;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
@@ -22,7 +27,7 @@ class MultiBlockFootprintRegressionTest {
     @BeforeAll static void bootstrap() { BedrockPlacementRegressionTest.bootstrap(); }
 
     @ParameterizedTest @EnumSource(value = Direction.class, names = {"NORTH", "SOUTH", "EAST", "WEST"})
-    void bedWaitsForMatchingPlannedHeadAndEmptyCell(Direction facing) throws Exception {
+    void bedWaitsForMatchingPlannedHeadAndReplaceableCell(Direction facing) throws Exception {
         try (var f = new WaterSupportRegressionTest.WaterFixture()) {
             // Colored bed constants changed in 26.3; use the registered vanilla bed type.
             var bed = net.minecraft.core.registries.BuiltInRegistries.BLOCK.stream()
@@ -43,10 +48,15 @@ class MultiBlockFootprintRegressionTest {
             f.setSchematicTarget(headPos, head);
             f.setCurrentState(headPos, Blocks.STONE.defaultBlockState());
             assertFalse(new BedGuide(f.context(POS)).buildAction(BlockMatchResult.MISSING).hasAction());
-            f.setCurrentState(headPos, Blocks.WATER.defaultBlockState());
-            assertFalse(new BedGuide(f.context(POS)).buildAction(BlockMatchResult.MISSING).hasAction());
-            f.setCurrentState(headPos, Blocks.AIR.defaultBlockState());
-            assertTrue(new BedGuide(f.context(POS)).buildAction(BlockMatchResult.MISSING).hasAction());
+            f.client.player.setYRot(facing.toYRot());
+            var hit = new BlockHitResult(Vec3.atBottomCenterOf(POS), Direction.UP, POS.below(), false);
+            var place = new BlockPlaceContext(f.client.player, InteractionHand.MAIN_HAND, new ItemStack(bed.asItem()), hit);
+            var water = Blocks.WATER.defaultBlockState();
+            for (var state : java.util.List.of(Blocks.AIR.defaultBlockState(), water, water.setValue(BlockStateProperties.LEVEL, 1))) {
+                f.setCurrentState(headPos, state);
+                assertEquals(foot, bed.getStateForPlacement(place));
+                assertTrue(new BedGuide(f.context(POS)).buildAction(BlockMatchResult.MISSING).hasAction(), state::toString);
+            }
         }
     }
 

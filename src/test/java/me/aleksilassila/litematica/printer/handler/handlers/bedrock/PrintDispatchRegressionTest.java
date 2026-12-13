@@ -1,5 +1,7 @@
 package me.aleksilassila.litematica.printer.handler.handlers.bedrock;
 
+import fi.dy.masa.litematica.data.DataManager;
+import fi.dy.masa.litematica.util.EasyPlaceProtocol;
 import me.aleksilassila.litematica.printer.testsupport.UnsafeTestAccess;
 import me.aleksilassila.litematica.printer.Reference;
 import me.aleksilassila.litematica.printer.config.Configs;
@@ -246,6 +248,41 @@ class PrintDispatchRegressionTest {
     }
 
     //#if MC == 260100 || MC == 260300
+    @Test
+    void conflictingDoorHingeRequiresAnActiveV3Decoder() throws Exception {
+        try (var f = new DispatchFixture()) {
+            BedrockPlacementRegressionTest.set(f.client, net.minecraft.client.Minecraft.class, "gameDirectory", new java.io.File("."));
+            var schematic = f.allocate(WaterSupportRegressionTest.Schematic.class);
+            schematic.states = new HashMap<>();
+            prepareDoor(f, schematic, TARGET, Direction.NORTH, DoorHingeSide.LEFT);
+            f.level.blocks.put(TARGET.east(), Blocks.STONE.defaultBlockState());
+            var door = new DoorGuide(new SchematicBlockContext(f.client, f.level, schematic, TARGET));
+            var protocol = fi.dy.masa.litematica.config.Configs.Generic.EASY_PLACE_PROTOCOL;
+            var previous = protocol.getOptionListValue();
+            boolean enabled = Configs.Print.EASY_PLACE_PROTOCOL.getBooleanValue();
+            boolean servux = DataManager.hasServuxServer();
+            try {
+                protocol.setOptionListValue(EasyPlaceProtocol.V3);
+                Configs.Print.EASY_PLACE_PROTOCOL.setBooleanValue(true);
+                DataManager.setHasServuxServer(false);
+                assertFalse(door.buildAction(BlockMatchResult.MISSING).hasAction());
+                DataManager.setHasServuxServer(true);
+                assertTrue(door.buildAction(BlockMatchResult.MISSING).hasAction());
+                protocol.setOptionListValue(EasyPlaceProtocol.AUTO);
+                assertTrue(door.buildAction(BlockMatchResult.MISSING).hasAction());
+                protocol.setOptionListValue(EasyPlaceProtocol.V2);
+                assertFalse(door.buildAction(BlockMatchResult.MISSING).hasAction());
+                protocol.setOptionListValue(EasyPlaceProtocol.V3);
+                Configs.Print.EASY_PLACE_PROTOCOL.setBooleanValue(false);
+                assertFalse(door.buildAction(BlockMatchResult.MISSING).hasAction());
+            } finally {
+                DataManager.setHasServuxServer(servux);
+                protocol.setOptionListValue(previous);
+                Configs.Print.EASY_PLACE_PROTOCOL.setBooleanValue(enabled);
+            }
+        }
+    }
+
     @ParameterizedTest
     @EnumSource(value = Direction.class, names = {"NORTH", "EAST", "SOUTH", "WEST"})
     void doorHingeSurvivesActualClickDispatchForBothSides(Direction facing) throws Exception {

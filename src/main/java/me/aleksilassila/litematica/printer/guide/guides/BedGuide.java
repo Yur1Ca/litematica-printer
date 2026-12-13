@@ -33,7 +33,7 @@ public class BedGuide extends Guide {
         if (plannedHead.getBlock() != requiredBlock
                 || plannedHead.getValue(BedBlock.PART) != BedPart.HEAD
                 || plannedHead.getValue(BedBlock.FACING) != facing
-                || !liveHead.canBeReplaced() || !liveHead.getFluidState().isEmpty()) {
+                || !liveHead.canBeReplaced()) {
             return Result.SKIP;
         }
         return Result.success(new Action().setLookDirection(facing));

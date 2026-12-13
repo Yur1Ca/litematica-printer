@@ -6,6 +6,7 @@ gradle-app.setting
 !gradle-wrapper.jar
 !gradle-wrapper.properties
 .gradletasknamecache
+.forgejo
 
 # 编译输出/打包/二进制文件
 *.class

@@ -71,6 +71,10 @@ public final class BedrockController {
         return engine().deferPendingCleanup(plan);
     }
 
+    static BedrockAdmissionController.PowerCheck checkPower(BedrockCandidatePlan plan, BedrockTorchPlacement placement) {
+        return engine().checkPower(plan, placement);
+    }
+
     public static boolean isPositionOnRetryCooldown(BlockPos pos) {
         return engine().isPositionOnRetryCooldown(pos);
     }

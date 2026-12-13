@@ -200,7 +200,7 @@ public class BedrockTarget implements BedrockTargetStatusResolver.Host, BedrockT
     }
 
     public boolean isTorchPoweredBy(BlockPos torchPos) {
-        return torchPos != null && BedrockEnvironment.getTorchInfluencePositions(this.pistonPos).contains(torchPos);
+        return BedrockPlacementQuery.inTorchRange(this.pistonPos, torchPos);
     }
 
     public boolean canReusePowerReservation(BlockPos pos, net.minecraft.world.level.block.state.BlockState state) {

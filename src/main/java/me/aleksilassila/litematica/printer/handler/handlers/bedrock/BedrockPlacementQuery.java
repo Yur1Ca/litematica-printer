@@ -39,6 +39,12 @@ final class BedrockPlacementQuery {
         return state.is(Blocks.REDSTONE_TORCH) || state.is(Blocks.REDSTONE_WALL_TORCH);
     }
 
+    /** Membership test for the same 12 positions without building a list for each pair. */
+    static boolean inTorchRange(BlockPos piston, BlockPos torch) {
+        return torch != null && Math.abs(torch.getY() - piston.getY()) <= 1
+                && Math.abs(torch.getX() - piston.getX()) + Math.abs(torch.getZ() - piston.getZ()) == 1;
+    }
+
     static List<BlockPos> getTorchInfluencePositions(BlockPos pistonPos) {
         List<BlockPos> result = new ArrayList<>();
         for (int yOffset : new int[]{0, 1, -1}) {

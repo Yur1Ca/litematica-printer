@@ -129,7 +129,7 @@ public final class BedrockCandidatePlanner {
         liveCandidates.sort(java.util.Comparator.comparing(BedrockCandidatePlan::pos,
                 this.scanEngine.targetComparator("bedrock")));
 
-        List<BlockPos> filtered = BedrockCandidateConflictIndex.select(liveCandidates, selectionLimit, this.metrics);
+        List<BlockPos> filtered = BedrockCandidateConflictIndex.select(level, liveCandidates, selectionLimit, this.metrics);
         ScanCandidateIterable guard = discoveryGuard;
         this.metrics.pass(backlog, candidates.size(), liveCandidates.size(), filtered.size(), this.sourceHasMore);
         return new BedrockCandidateBatch(filtered,

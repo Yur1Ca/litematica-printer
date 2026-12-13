@@ -9,6 +9,7 @@ import net.minecraft.world.level.block.Blocks;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.LongSupplier;
+import java.util.function.Predicate;
 
 /** Cached machine plan for one bedrock candidate and its local world revision. */
 record BedrockCandidatePlan(
@@ -27,7 +28,7 @@ record BedrockCandidatePlan(
 
     static BedrockCandidatePlan build(ClientLevel level, BlockPos pos, LongSupplier revision) {
         BedrockMachineLayout layout = BedrockMachineLayout.find(level, pos);
-        PlacementSelection placementSelection = layout == null ? null : findPlacementSelection(level, layout, pos);
+        PlacementSelection placementSelection = layout == null ? null : findPlacementSelection(level, layout, pos, p -> true);
         BedrockTorchPlacement placement = placementSelection == null ? null : placementSelection.placement();
         BlockPos slimePos = placementSelection == null ? null : placementSelection.slimePos();
         int priority = candidatePriority(level, pos, layout, placement);
@@ -124,11 +125,21 @@ record BedrockCandidatePlan(
         return positions;
     }
 
-    private static PlacementSelection findPlacementSelection(ClientLevel level, BedrockMachineLayout layout, BlockPos bedrockPos) {
+    /** A one-pass handoff. Keep the cached default independent of transient reservations. */
+    BedrockCandidatePlan alternate(ClientLevel level, Predicate<BedrockTorchPlacement> allowed) {
+        var choice = findPlacementSelection(level, layout, pos, allowed);
+        if (choice == null) return null;
+        return new BedrockCandidatePlan(pos, layout, choice.placement(), choice.slimePos(), structuralPositions,
+                buildPowerReservationPositions(choice.placement()), priority, neighborTargetCount, footprint, planRevision);
+    }
+
+    private static PlacementSelection findPlacementSelection(ClientLevel level, BedrockMachineLayout layout,
+                                                              BlockPos bedrockPos, Predicate<BedrockTorchPlacement> allowed) {
         BedrockTorchPlacement placement = BedrockEnvironment.findTorchPlacement(
                 level,
                 layout.getPistonPos(),
                 layout.getPistonOffset().getOpposite(),
+                allowed,
                 bedrockPos,
                 layout.getPistonPos(),
                 layout.getHeadPos()
@@ -142,6 +153,7 @@ record BedrockCandidatePlan(
                 level,
                 layout.getPistonPos(),
                 layout.getPistonOffset().getOpposite(),
+                allowed,
                 bedrockPos,
                 layout.getPistonPos(),
                 layout.getHeadPos()

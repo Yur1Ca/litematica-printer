@@ -6,10 +6,20 @@ import org.junit.jupiter.api.Test;
 
 import java.util.List;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class BedrockCandidateConflictIndexTest {
+    @Test void powerMembershipMatchesTheFullInfluenceFootprint() {
+        var piston = new BlockPos(-7, 127, 12);
+        var footprint = BedrockEnvironment.getTorchInfluencePositions(piston);
+        for (BlockPos pos : BlockPos.betweenClosed(piston.offset(-2, -2, -2), piston.offset(2, 2, 2))) {
+            assertEquals(footprint.contains(pos), BedrockPlacementQuery.inTorchRange(piston, pos));
+        }
+        assertFalse(BedrockPlacementQuery.inTorchRange(piston, null));
+    }
+
     @Test
     void rejectsStructuralAndPowerOverlapWithoutNestedPositionWalk() {
         BedrockCandidateConflictIndex index = new BedrockCandidateConflictIndex();

@@ -133,7 +133,7 @@ public final class BedrockEnvironment {
                 continue;
             }
             BedrockTorchPlacement placement = new BedrockTorchPlacement(centerPos.relative(direction), Direction.UP);
-            if (!allowed.test(placement) || !isPlacementUsable(level, placement, allowSlimeSupport, blockedPositions)) {
+            if (!isPlacementUsable(level, placement, allowSlimeSupport, blockedPositions) || !allowed.test(placement)) {
                 continue;
             }
             if (isCleanupFriendlyPlacement(level, placement)) return placement;
@@ -150,7 +150,7 @@ public final class BedrockEnvironment {
                     continue;
                 }
                 BedrockTorchPlacement placement = new BedrockTorchPlacement(torchPos.relative(attachedFace.getOpposite()), attachedFace);
-                if (!allowed.test(placement) || !isPlacementUsable(level, placement, allowSlimeSupport, blockedPositions)) {
+                if (!isPlacementUsable(level, placement, allowSlimeSupport, blockedPositions) || !allowed.test(placement)) {
                     continue;
                 }
                 if (isCleanupFriendlyPlacement(level, placement)) return placement;
@@ -163,7 +163,7 @@ public final class BedrockEnvironment {
                 continue;
             }
             BedrockTorchPlacement placement = new BedrockTorchPlacement(centerPos.relative(direction).below(), Direction.UP);
-            if (!allowed.test(placement) || !isPlacementUsable(level, placement, allowSlimeSupport, blockedPositions)) {
+            if (!isPlacementUsable(level, placement, allowSlimeSupport, blockedPositions) || !allowed.test(placement)) {
                 continue;
             }
             if (isCleanupFriendlyPlacement(level, placement)) return placement;

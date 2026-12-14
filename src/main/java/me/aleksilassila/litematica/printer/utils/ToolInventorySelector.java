@@ -32,7 +32,8 @@ public final class ToolInventorySelector {
         }
 
         ItemStack currentStack = player.getMainHandItem();
-        float bestProgress = destroyProgress(player, level, pos, blockState, currentStack);
+        var comparison = PlayerUtils.compareTools(player, blockState, hardness(level, pos, blockState));
+        float bestProgress = comparison.progress(currentStack);
         boolean preferSilkTouch = ToolSelectionUtils.prefersSilkTouchForDrops(blockState);
         boolean bestHasSilkTouch = preferSilkTouch && ToolSelectionUtils.hasSilkTouch(currentStack);
         int bestSlot = -1;
@@ -41,10 +42,10 @@ public final class ToolInventorySelector {
         NonNullList<ItemStack> stacks = InventoryUtils.getMainStacks(player.getInventory());
         for (int slot = 0; slot < stacks.size(); slot++) {
             ItemStack stack = stacks.get(slot);
-            if (stack.isEmpty()) {
+            if (stack == currentStack || stack.isEmpty()) {
                 continue;
             }
-            float progress = destroyProgress(player, level, pos, blockState, stack);
+            float progress = comparison.progress(stack);
             boolean stackHasSilkTouch = preferSilkTouch && ToolSelectionUtils.hasSilkTouch(stack);
             if (ToolSelectionUtils.isBetterTool(stackHasSilkTouch, progress, bestHasSilkTouch, bestProgress)) {
                 bestProgress = progress;
@@ -80,7 +81,8 @@ public final class ToolInventorySelector {
         ItemStack current = player.getMainHandItem();
         boolean preferSilk = ToolSelectionUtils.prefersSilkTouchForDrops(state);
         boolean currentUsable = !replacement && usableSlot.test(selected);
-        float bestProgress = currentUsable ? destroyProgress(player, level, pos, state, current) : -1F;
+        var comparison = PlayerUtils.compareTools(player, state, hardness(level, pos, state));
+        float bestProgress = currentUsable ? comparison.progress(current) : -1F;
         boolean bestSilk = currentUsable && preferSilk && ToolSelectionUtils.hasSilkTouch(current);
         int bestSlot = -1;
         var stacks = InventoryUtils.getMainStacks(player.getInventory());
@@ -90,7 +92,7 @@ public final class ToolInventorySelector {
                     || replacement && stack.get(DataComponents.TOOL) == null && !(stack.getItem() instanceof ShearsItem)
                     || replacement && state.requiresCorrectToolForDrops() && !stack.isCorrectToolForDrops(state)
                     || !usableSlot.test(slot)) continue;
-            float progress = destroyProgress(player, level, pos, state, stack);
+            float progress = comparison.progress(stack);
             if (!(progress > 0F)) continue;
             boolean silk = preferSilk && ToolSelectionUtils.hasSilkTouch(stack);
             if (ToolSelectionUtils.isBetterTool(silk, progress, bestSilk, bestProgress)) {
@@ -102,16 +104,9 @@ public final class ToolInventorySelector {
         return bestSlot;
     }
 
-    private static float destroyProgress(
-            LocalPlayer player,
-            ClientLevel level,
-            BlockPos pos,
-            BlockState state,
-            ItemStack stack
-    ) {
-        float hardness = level == null || pos == null
+    private static float hardness(ClientLevel level, BlockPos pos, BlockState state) {
+        return level == null || pos == null
                 ? state.getBlock().defaultDestroyTime()
                 : state.getDestroySpeed(level, pos);
-        return PlayerUtils.getDestroyProgress(player, state, stack, hardness);
     }
 }

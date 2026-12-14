@@ -21,7 +21,6 @@ import net.minecraft.world.phys.Vec3;
 import java.util.Objects;
 import java.util.Optional;
 
-@SuppressWarnings("EnhancedSwitchMigration")
 public class PlayerUtils {
     private static final Minecraft client = Minecraft.getInstance();
 
@@ -88,19 +87,25 @@ public class PlayerUtils {
     public static float getDestroyProgress(LocalPlayer player, BlockState state, ItemStack itemStack) {
         float hardness = state.getBlock().defaultDestroyTime();
         // The default-hardness path also serves instant-break checks in the bedrock workflow.
-        return hardness == -1.0F ? 0.0F : progressForHardness(player, state, itemStack, hardness);
+        return hardness == -1.0F ? 0.0F : miningSpeed(player).progressForHardness(state, itemStack, hardness);
     }
 
     /** Position-aware callers supply the live state's hardness, including custom blocks. */
     public static float getDestroyProgress(LocalPlayer player, BlockState state, ItemStack stack, float hardness) {
-        if (hardness < 0.0F) return 0.0F;
-        if (hardness == 0.0F) return 1.0F;
-        return progressForHardness(player, state, stack, hardness);
+        return compareTools(player, state, hardness).progress(stack);
     }
 
-    private static float progressForHardness(LocalPlayer player, BlockState state, ItemStack stack, float hardness) {
-        int divisor = (!state.requiresCorrectToolForDrops() || stack.isCorrectToolForDrops(state)) ? 30 : 100;
-        return getBlockBreakingSpeed(player, state, stack) / hardness / (float) divisor;
+    @FunctionalInterface
+    public interface ToolComparison {
+        float progress(ItemStack stack);
+    }
+
+    /** One synchronous comparison only. Re-sample after a hand change or a new dispatch. */
+    public static ToolComparison compareTools(LocalPlayer player, BlockState state, float hardness) {
+        if (hardness < 0.0F) return stack -> 0.0F;
+        if (hardness == 0.0F) return stack -> 1.0F;
+        var speed = miningSpeed(player);
+        return stack -> speed.progressForHardness(state, stack, hardness);
     }
 
     public static float getDestroyProgress(LocalPlayer player, BlockState state, boolean mainHand) {
@@ -119,6 +124,10 @@ public class PlayerUtils {
      * @return 应用附魔、状态效果及环境修正后的挖掘速度
      */
     public static float getBlockBreakingSpeed(LocalPlayer player, BlockState blockState, ItemStack itemStack) {
+        return miningSpeed(player).apply(toolSpeed(blockState, itemStack));
+    }
+
+    private static float toolSpeed(BlockState blockState, ItemStack itemStack) {
         float f = itemStack.getDestroySpeed(blockState);
         if (f > 1.0F) {
             for (Holder<Enchantment> enchantment : itemStack.getEnchantments().keySet()) {
@@ -133,37 +142,40 @@ public class PlayerUtils {
                 }
             }
         }
-        if (MobEffectUtil.hasDigSpeed(player)) {
-            f *= 1.0F + (float) (MobEffectUtil.getDigSpeedAmplification(player) + 1) * 0.2F;
-        }
+        return f;
+    }
+
+    private static MiningSpeed miningSpeed(LocalPlayer player) {
+        float haste = MobEffectUtil.hasDigSpeed(player)
+                ? 1.0F + (MobEffectUtil.getDigSpeedAmplification(player) + 1) * 0.2F : 1.0F;
+        float fatigue = 1.0F;
         if (player.hasEffect(MobEffects.MINING_FATIGUE)) {
-            float g;
-            switch (Objects.requireNonNull(player.getEffect(MobEffects.MINING_FATIGUE)).getAmplifier()) {
-                case 0:
-                    g = 0.3F;
-                    break;
-                case 1:
-                    g = 0.09F;
-                    break;
-                case 2:
-                    g = 0.0027F;
-                    break;
-                default:
-                    g = 8.1E-4F;
-                    break;
-            }
-            f *= g;
+            fatigue = switch (Objects.requireNonNull(player.getEffect(MobEffects.MINING_FATIGUE)).getAmplifier()) {
+                case 0 -> 0.3F;
+                case 1 -> 0.09F;
+                case 2 -> 0.0027F;
+                default -> 8.1E-4F;
+            };
         }
-        f *= (float) player.getAttributeValue(Attributes.BLOCK_BREAK_SPEED);
+        float speed = (float) player.getAttributeValue(Attributes.BLOCK_BREAK_SPEED);
+        float submerged = 1.0F;
         if (player.isEyeInFluid(FluidTags.WATER)) {
             AttributeInstance submergedMiningSpeed = player.getAttribute(Attributes.SUBMERGED_MINING_SPEED);
-            if (submergedMiningSpeed != null) {
-                f *= (float) submergedMiningSpeed.getValue();
-            }
+            if (submergedMiningSpeed != null) submerged = (float) submergedMiningSpeed.getValue();
         }
-        if (!player.onGround()) {
-            f /= 5.0F;
+        return new MiningSpeed(haste, fatigue, speed, submerged, player.onGround());
+    }
+
+    private record MiningSpeed(float haste, float fatigue, float speed, float submerged, boolean onGround) {
+        private float apply(float base) {
+            // Keep the original float operation order at instant-break thresholds.
+            float result = base * haste * fatigue * speed * submerged;
+            return onGround ? result : result / 5.0F;
         }
-        return f;
+
+        private float progressForHardness(BlockState state, ItemStack stack, float hardness) {
+            int divisor = (!state.requiresCorrectToolForDrops() || stack.isCorrectToolForDrops(state)) ? 30 : 100;
+            return apply(toolSpeed(state, stack)) / hardness / (float) divisor;
+        }
     }
 }

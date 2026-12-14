@@ -92,7 +92,7 @@ public final class ToolSwitchService {
         }
         int afterSlot = InventoryUtils.getSelectedSlot(player.getInventory());
         if (beforeSlot != afterSlot || !ItemStack.matches(before, player.getMainHandItem())) {
-            return this.recordToolSwitch(player, toolSlot, mineTarget && beforeSlot != afterSlot && toolSlot == afterSlot);
+            return this.recordToolSwitch(player, toolSlot, mineTarget && beforeSlot != afterSlot && toolSlot == afterSlot, false);
         }
         return ToolPreparationResult.READY;
     }
@@ -122,20 +122,25 @@ public final class ToolSwitchService {
         if (!this.canUseSlot(player, InventoryUtils.getSelectedSlot(player.getInventory()), pos, state)) {
             return this.awaitCalibrationOrBlock();
         }
-        return this.recordToolSwitch(player, candidate, mineTarget && !replacement);
+        // Here the printer selected and verified the slot itself, even when Tweakeroo is enabled.
+        return this.recordToolSwitch(player, candidate, mineTarget && !replacement, true);
     }
 
-    private ToolPreparationResult recordToolSwitch(LocalPlayer player, int source, boolean mineSelection) {
-        if (mineSelection && this.canStartAfterHotbarSelection(player, source)) {
-            this.switchGuard.markHotbarToolSelection(source, player.getMainHandItem());
-            return ToolPreparationResult.HOTBAR_SELECTED;
+    private ToolPreparationResult recordToolSwitch(LocalPlayer player, int source, boolean mineSelection, boolean verifiedByPrinter) {
+        if (mineSelection && this.isSelectedHotbarSlot(player, source)) {
+            boolean fastStart = !this.tweakeroo.isEffectiveToolSwitchEnabled() && !this.tweakeroo.isDurabilityGuardActive();
+            if (fastStart || verifiedByPrinter) {
+                this.switchGuard.markHotbarToolSelection(source, player.getMainHandItem());
+                // Accept wear on the next tick without moving START ahead of the equipment boundary.
+                return fastStart ? ToolPreparationResult.HOTBAR_SELECTED : ToolPreparationResult.SWITCHED_WAITING_SYNC;
+            }
         }
         this.switchGuard.markSwitchIfNeeded(player.getMainHandItem());
         return ToolPreparationResult.SWITCHED_WAITING_SYNC;
     }
 
-    private boolean canStartAfterHotbarSelection(LocalPlayer player, int source) {
-        return Inventory.isHotbarSlot(source) && !this.tweakeroo.isEffectiveToolSwitchEnabled() && !this.tweakeroo.isDurabilityGuardActive()
+    private boolean isSelectedHotbarSlot(LocalPlayer player, int source) {
+        return Inventory.isHotbarSlot(source)
                 && client.player == player && client.getConnection() != null
                 && player.inventoryMenu != null && player.containerMenu == player.inventoryMenu
                 && player.inventoryMenu.getCarried().isEmpty() && InventoryUtils.getSelectedSlot(player.getInventory()) == source;

@@ -23,7 +23,6 @@ final class MineBreakExecutor {
 
     private final Minecraft client;
     private final TweakerooAdapter tweakeroo;
-    private final Map<BlockState, Float> currentProgressCache = new IdentityHashMap<>();
     private final Map<BlockState, ToolChoice> bestToolCache = new IdentityHashMap<>();
     private boolean resolveBestTool;
     private ItemStack analyzedHand;
@@ -44,7 +43,6 @@ final class MineBreakExecutor {
     }
 
     public void reset() {
-        this.currentProgressCache.clear();
         this.bestToolCache.clear();
         this.analyzedHand = null;
         this.analyzedComponents = null;
@@ -73,8 +71,7 @@ final class MineBreakExecutor {
             );
         }
         this.refreshToolContext(player, currentStack);
-        float currentProgress = this.getCurrentProgress(player, level, state, currentStack, pos);
-        ToolChoice toolChoice = this.getBestToolChoice(player, level, state, currentStack, currentProgress, pos);
+        ToolChoice toolChoice = this.getBestToolChoice(player, level, state, currentStack, pos);
         float bestProgress = toolChoice.progress();
         if (bestProgress <= 0.0F && !player.getAbilities().instabuild) {
             return null;
@@ -83,7 +80,7 @@ final class MineBreakExecutor {
                 pos.immutable(),
                 queuedPos,
                 state,
-                currentProgress,
+                toolChoice.currentProgress(),
                 bestProgress,
                 Direction.DOWN,
                 toolChoice.item(),
@@ -115,7 +112,6 @@ final class MineBreakExecutor {
         var components = hand.getComponentsPatch();
         if (hand == this.analyzedHand && slot == this.analyzedSlot && revision == this.inventoryRevision
                 && hand.getCount() == this.analyzedCount && components.equals(this.analyzedComponents)) return;
-        this.currentProgressCache.clear();
         this.bestToolCache.clear();
         this.analyzedHand = hand;
         this.analyzedSlot = slot;
@@ -129,30 +125,30 @@ final class MineBreakExecutor {
             ClientLevel level,
             BlockState state,
             ItemStack currentStack,
-            float currentProgress,
             BlockPos pos
     ) {
         ToolChoice cached = this.bestToolCache.get(state);
         if (cached != null) {
             return cached;
         }
+        boolean usable = this.tweakeroo.isCurrentToolUsable(currentStack);
+        var comparison = PlayerUtils.compareTools(player, state, state.getDestroySpeed(level, pos));
+        float currentProgress = usable ? comparison.progress(currentStack) : 0.0F;
         float bestProgress = currentProgress;
         Item bestItem = currentStack.getItem();
         boolean preferSilkTouch = ToolSelectionUtils.prefersSilkTouchForDrops(state);
-        boolean currentPreservesDrops = preferSilkTouch
-                && this.tweakeroo.isCurrentToolUsable(currentStack)
-                && ToolSelectionUtils.hasSilkTouch(currentStack);
+        boolean currentPreservesDrops = preferSilkTouch && usable && ToolSelectionUtils.hasSilkTouch(currentStack);
         boolean bestPreservesDrops = currentPreservesDrops;
         if (!this.shouldResolveBestTool()) {
-            ToolChoice choice = new ToolChoice(bestItem, bestProgress, currentPreservesDrops, bestPreservesDrops);
+            ToolChoice choice = new ToolChoice(bestItem, currentProgress, bestProgress, currentPreservesDrops, bestPreservesDrops);
             this.bestToolCache.put(state, choice);
             return choice;
         }
         for (ItemStack stack : InventoryUtils.getMainStacks(player.getInventory())) {
-            if (stack.isEmpty() || !this.tweakeroo.isCurrentToolUsable(stack)) {
+            if (stack == currentStack || stack.isEmpty() || !this.tweakeroo.isCurrentToolUsable(stack)) {
                 continue;
             }
-            float progress = this.getDestroyProgress(player, level, state, stack, pos);
+            float progress = comparison.progress(stack);
             boolean stackPreservesDrops = preferSilkTouch && ToolSelectionUtils.hasSilkTouch(stack);
             if (ToolSelectionUtils.isBetterTool(stackPreservesDrops, progress, bestPreservesDrops, bestProgress)) {
                 bestProgress = progress;
@@ -160,42 +156,13 @@ final class MineBreakExecutor {
                 bestPreservesDrops = stackPreservesDrops;
             }
         }
-        ToolChoice choice = new ToolChoice(bestItem, bestProgress, currentPreservesDrops, bestPreservesDrops);
+        ToolChoice choice = new ToolChoice(bestItem, currentProgress, bestProgress, currentPreservesDrops, bestPreservesDrops);
         this.bestToolCache.put(state, choice);
         return choice;
     }
 
     private boolean shouldResolveBestTool() {
         return this.resolveBestTool;
-    }
-
-    private float getDestroyProgress(
-            LocalPlayer player,
-            ClientLevel level,
-            BlockState state,
-            ItemStack stack,
-            BlockPos pos
-    ) {
-        if (!this.tweakeroo.isCurrentToolUsable(stack)) {
-            return 0.0F;
-        }
-        return PlayerUtils.getDestroyProgress(player, state, stack, state.getDestroySpeed(level, pos));
-    }
-
-    private float getCurrentProgress(
-            LocalPlayer player,
-            ClientLevel level,
-            BlockState state,
-            ItemStack stack,
-            BlockPos pos
-    ) {
-        Float cached = this.currentProgressCache.get(state);
-        if (cached != null) {
-            return cached;
-        }
-        float progress = this.getDestroyProgress(player, level, state, stack, pos);
-        this.currentProgressCache.put(state, progress);
-        return progress;
     }
 
     public static final class Target {
@@ -251,6 +218,6 @@ final class MineBreakExecutor {
         }
     }
 
-    private record ToolChoice(Item item, float progress, boolean currentPreservesDrops, boolean preservesDrops) {
+    private record ToolChoice(Item item, float currentProgress, float progress, boolean currentPreservesDrops, boolean preservesDrops) {
     }
 }

@@ -95,19 +95,53 @@ import static org.junit.jupiter.api.Assertions.*;
 class SurvivalMineToolSwitchTest {
     private static final BlockPos TARGET = BlockPos.ZERO;
 
+    @Test void oneSearchSharesPlayerSpeedButRechecksEveryCandidateBudget() throws Exception {
+        try (var f = new MineSelectionRefreshTest.Fixture(false);
+             var optional = new OptionalToolBindings(false);
+             var tool = new ToolFixture(f, false, CountingPlayer.class)) {
+            var player = (CountingPlayer) tool.player;
+            prepareProtectedMining(f, tool, 100, true, false);
+            f.candidates.setSlot(0, new ItemStack(Items.STICK));
+            f.candidates.setSlot(1, new ItemStack(Items.IRON_PICKAXE));
+            f.candidates.setSlot(2, new ItemStack(Items.DIAMOND_PICKAXE));
+            f.candidates.selectSlot(0);
+            f.bounds(TARGET, TARGET);
+            f.candidates.enqueue(TARGET);
+            player.speedReads = 0;
+            var planned = f.candidates.views(f.candidates.refresh());
+            assertEquals(Items.DIAMOND_PICKAXE, planned.getFirst().tool());
+            assertEquals(1, player.speedReads);
+
+            // A real safety decision can reject the planner's fastest tool.
+            var checked = new ArrayList<Integer>();
+            int best = me.aleksilassila.litematica.printer.utils.ToolInventorySelector.findBestUsableToolSlot(
+                    player, Blocks.STONE.defaultBlockState(), f.candidates.level, TARGET,
+                    slot -> { checked.add(slot); return slot != 2; }, false);
+            assertEquals(1, best);
+            assertEquals(List.of(0, 1, 2), checked);
+            assertEquals(2, player.speedReads, "Selection must take a fresh speed sample");
+        }
+    }
+
     @BeforeAll static void bootstrap() { InventoryRegressionTest.bootstrap(); }
 
     @ParameterizedTest(name = "reserve={0}, source={1}, receipt={2}")
     @CsvSource({"0,1,wear", "20,1,wear", "20,1,repair", "20,1,other-slot", "20,1,wrong-tool",
             "20,1,empty", "20,1,enchantment", "20,1,name", "20,10,wear", "20,1,protected-replacement",
-            "0,1,external", "20,1,reserve-floor"})
+            "0,1,external", "20,1,reserve-floor", "20,1,native-with-tweaks", "20,10,native-with-tweaks"})
     void onlyOrdinaryHotbarMiningAcceptsWearOnTheSelectedTool(int reserveValue, int source, String receipt) throws Exception {
         try (var reserve = new ReserveSetting(reserveValue);
              var f = new MineSelectionRefreshTest.Fixture(false);
-             var optional = new OptionalToolBindings(receipt.equals("external"));
+             var optional = new OptionalToolBindings(receipt.equals("external") || receipt.equals("native-with-tweaks"));
              var tool = new ToolFixture(f)) {
             boolean replacement = receipt.equals("protected-replacement");
             var pickaxe = prepareProtectedMining(f, tool, 100, true, false);
+            if (receipt.equals("native-with-tweaks")) {
+                Configs.Core.WORK_RANGE.setIntegerValue(6);
+                Configs.Break.BREAK_BLOCKS_PER_TICK.setIntegerValue(4);
+                set(null, TweakerooUtils.class, "tweakSwapAlmostBrokenToolsEnum", new ConfigBoolean("nearBroken", true));
+                assertTrue(new TweakerooAdapter().isDurabilityGuardActive());
+            }
             var outgoing = new ItemStack(replacement ? Items.DIAMOND_PICKAXE : Items.DIAMOND_SHOVEL);
             if (replacement) outgoing.setDamageValue(outgoing.getMaxDamage() - 1);
             f.candidates.setSlot(0, outgoing);
@@ -122,7 +156,8 @@ class SurvivalMineToolSwitchTest {
 
             var updated = pickaxe.copy();
             switch (receipt) {
-                case "wear", "protected-replacement", "external" -> updated.setDamageValue(pickaxe.getDamageValue() + 1);
+                case "wear", "protected-replacement", "external", "native-with-tweaks" ->
+                        updated.setDamageValue(pickaxe.getDamageValue() + 1);
                 case "reserve-floor" -> updated.setDamageValue(updated.getMaxDamage() - reserveValue);
                 case "repair" -> updated.setDamageValue(pickaxe.getDamageValue() - 1);
                 case "other-slot" -> {
@@ -139,7 +174,8 @@ class SurvivalMineToolSwitchTest {
             var menu = tool.player.inventoryMenu;
             menu.setItem(36 + selected, menu.getStateId() + 1, updated);
             advanceMiningTick(f, tool, 1);
-            boolean wearOnSelectedTool = source < 9 && (receipt.equals("wear") || receipt.equals("reserve-floor"));
+            boolean wearOnSelectedTool = source < 9 && (receipt.equals("wear") || receipt.equals("reserve-floor")
+                    || receipt.equals("native-with-tweaks"));
             assertEquals(!wearOnSelectedTool, tool.guard.isWaiting(),
                     "Only normal wear on the selected tool may release the next scheduler tick");
             if (receipt.equals("reserve-floor")) {
@@ -1688,6 +1724,14 @@ class SurvivalMineToolSwitchTest {
         }
         @Override public boolean hasCorrectToolForDrops(BlockState state) { return getMainHandItem().isCorrectToolForDrops(state); }
         @Override public GameType gameMode() { return GameType.SURVIVAL; }
+    }
+
+    static class CountingPlayer extends InventoryPlayer {
+        int speedReads;
+        @Override public double getAttributeValue(Holder<Attribute> attribute) {
+            if (attribute.equals(Attributes.BLOCK_BREAK_SPEED)) speedReads++;
+            return super.getAttributeValue(attribute);
+        }
     }
 
     static class AttributePlayer extends InventoryPlayer {

@@ -48,9 +48,15 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-24.04
+    outputs:
+      rc_tag: ${{ steps.package.outputs.rc_tag }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v6
+
+      - name: Test release handling
+        if: github.event_name == 'pull_request' || github.event_name == 'release'
+        run: python3 -m unittest discover -s .github/scripts
 
       - name: Setup Java
         uses: actions/setup-java@v5
@@ -86,6 +92,7 @@ jobs:
         run: chmod +x ./gradlew
 
       - name: Build fabricWrapper subproject
+        id: package
         shell: bash
         env:
           CI_VALIDATION: ${{ github.event_name == 'push' && 'main' || inputs.validation || 'full' }}
@@ -94,6 +101,11 @@ jobs:
           tag="${RELEASE_TAG#Hana-}"
           if [[ "$tag" =~ ^[A-Za-z0-9][A-Za-z0-9._+-]*$ ]]; then
             export ORG_GRADLE_PROJECT_releaseTag="$tag"
+          fi
+          if [[ "$RELEASE_TAG" =~ ^RC[1-9][0-9]*$ ]]; then
+            echo "rc_tag=$RELEASE_TAG" >> "$GITHUB_OUTPUT"
+          elif [[ -n "$RELEASE_TAG" ]]; then
+            echo "::notice::Only numbered RC tags like RC12 receive release attachments."
           fi
           ./gradlew :fabricWrapper:build -x jacocoTestCoverageVerification \
             --init-script .github/scripts/ci-build.init.gradle "-PciValidation=$CI_VALIDATION" \
@@ -128,3 +140,36 @@ jobs:
           path: fabricWrapper/build/libs/jars/
           if-no-files-found: error
           retention-days: 1
+
+  attach:
+    needs: build
+    if: github.event_name == 'release' && github.repository == 'Yur1Ca/litematica-printer' && needs.build.outputs.rc_tag != ''
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    concurrency:
+      group: manual-rc-release
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      # The wrapper is stored unarchived under its actual file name.
+      - uses: actions/download-artifact@v8
+        with:
+          name: Litematica-Printer-Hana-${{ needs.build.outputs.rc_tag }}.jar
+          path: fabricWrapper/build/libs
+          skip-decompress: true
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: version-jars
+          path: fabricWrapper/build/libs/jars
+
+      - name: Add missing JARs to the published GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+          RELEASE_ID: ${{ github.event.release.id }}
+        run: python3 .github/scripts/release.py attach

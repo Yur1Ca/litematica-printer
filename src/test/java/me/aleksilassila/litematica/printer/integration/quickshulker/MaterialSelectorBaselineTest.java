@@ -4,6 +4,9 @@ package me.aleksilassila.litematica.printer.integration.quickshulker;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Predicate;
+import me.aleksilassila.litematica.printer.config.Configs;
+import me.aleksilassila.litematica.printer.handler.InventoryAvailabilityTracker;
+import me.aleksilassila.litematica.printer.printer.MissingMaterialTracker;
 import me.aleksilassila.litematica.printer.integration.inventory.MaterialRequest;
 import me.aleksilassila.litematica.printer.runtime.PrinterRuntime;
 import me.aleksilassila.litematica.printer.utils.InventorySwitchGuard;
@@ -25,6 +28,63 @@ import static org.junit.jupiter.api.Assertions.*;
 /** Characterizes the public material entry points before narrowing their execution dependencies. */
 class MaterialSelectorBaselineTest {
     @BeforeAll static void bootstrap() { InventoryRegressionTest.bootstrap(); }
+
+    @Test void missingHudReusesLooseInventoryButExcludesBoxContentsAndRechecksComponents() throws Exception {
+        boolean work = Configs.Core.WORK_SWITCH.getBooleanValue();
+        boolean hud = Configs.Core.MISSING_MATERIAL_HUD.getBooleanValue();
+        boolean render = Configs.Core.RENDER_ONLY_HOLDING_ITEMS.getBooleanValue();
+        try (var f = new MaterialSelectionFixture();
+             var schematic = new MineSelectionRefreshTest.HeadlessSchematicBinding()) {
+            Configs.Core.WORK_SWITCH.setBooleanValue(true);
+            Configs.Core.MISSING_MATERIAL_HUD.setBooleanValue(true);
+            Configs.Core.RENDER_ONLY_HOLDING_ITEMS.setBooleanValue(true);
+            var inventory = new InventoryAvailabilityTracker();
+            var missing = new MissingMaterialTracker();
+            f.inventory.setItem(14, filledBox());
+            f.inventory.setItem(40, new ItemStack(Items.STONE));
+            f.inventory.setItem(39, new ItemStack(Items.IRON_HELMET));
+            for (Item item : List.of(Items.STONE, Items.IRON_HELMET, Items.DIAMOND, Items.DIRT)) {
+                missing.recordMissing(new Item[]{item}, null, null, 0);
+            }
+            inventory.tick(f.player);
+            assertTrue(inventory.isAvailable(Items.DIAMOND));
+            f.inventory.backpackReads = 0;
+            missing.tick(f.player, 1, inventory::hasInventoryItem);
+            assertEquals(0, f.inventory.backpackReads);
+            assertEquals(List.of(Items.DIAMOND, Items.DIRT),
+                    missing.snapshot().stream().map(e -> e.iconStack().getItem()).toList());
+            long revision = inventory.availabilityRevision();
+            inventory.tick(f.player);
+            assertEquals(revision, inventory.availabilityRevision());
+
+            missing.recordMissing(new Item[]{Items.SHULKER_BOX},
+                    stack -> stack.is(Items.SHULKER_BOX) && !stack.has(DataComponents.CONTAINER), null, 1);
+            missing.tick(f.player, 2, inventory::hasInventoryItem);
+            assertEquals(3, missing.snapshot().size());
+            f.inventory.getItem(14).remove(DataComponents.CONTAINER);
+            inventory.tick(f.player);
+            assertFalse(inventory.isAvailable(Items.DIAMOND));
+            missing.tick(f.player, 3, inventory::hasInventoryItem);
+            assertEquals(2, missing.snapshot().size());
+            f.inventory.setItem(16, new ItemStack(Items.DIRT));
+            long gain = inventory.gainRevision();
+            inventory.tick(f.player);
+            assertTrue(inventory.gainedSince(new Item[]{Items.DIRT}, gain));
+            assertFalse(inventory.gainedSince(new Item[]{Items.STONE}, gain));
+            missing.tick(f.player, 4, inventory::hasInventoryItem);
+            assertEquals(1, missing.snapshot().size());
+            assertTrue(missing.snapshot().getFirst().iconStack().is(Items.DIAMOND));
+            f.inventory.setItem(16, ItemStack.EMPTY);
+            inventory.tick(f.player);
+            assertFalse(inventory.hasInventoryItem(Items.DIRT));
+            inventory.reset();
+            assertFalse(inventory.hasInventoryItem(Items.IRON_HELMET));
+        } finally {
+            Configs.Core.WORK_SWITCH.setBooleanValue(work);
+            Configs.Core.MISSING_MATERIAL_HUD.setBooleanValue(hud);
+            Configs.Core.RENDER_ONLY_HOLDING_ITEMS.setBooleanValue(render);
+        }
+    }
 
     @Test void heldLaterCandidateWinsWithoutSelectingTheEarlierCandidate() throws Exception {
         try (var f = new MaterialSelectionFixture()) {

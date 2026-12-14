@@ -195,7 +195,8 @@ public final class PrintPlacementExecutor {
         }
         boolean warehousePlace = warehouseRoute == VoidWarehousePlacementPolicy.Route.DIRECT;
         var player = context.client.player;
-        boolean checkSupportReach = !warehousePlace && taskAction == null && action.getClass() == Action.class
+        boolean ordinaryPlacement = !warehousePlace && taskAction == null && action.getClass() == Action.class;
+        boolean checkSupportReach = ordinaryPlacement
                 && Configs.Core.CHECK_PLAYER_INTERACTION_RANGE.getBooleanValue() && action.clicksSupportBlock();
         Direction side = checkSupportReach && !player.isWithinBlockInteractionRange(blockPos.relative(preferredSide), 1.0)
                 ? action.getValidSide(context.level, blockPos, player) : preferredSide;
@@ -204,10 +205,10 @@ public final class PrintPlacementExecutor {
             this.hudStats.recordDeferred(HudStatsManager.Mode.PRINT, HudStatus.NO_VALID_FACE);
             return PrintPlacementResult.deferred(false);
         }
-        if (!warehousePlace && taskAction == null && action.getClass() == Action.class && context.currentState.isAir()
-                && requiredItems.length == 1 && requiredItems[0] == PrintPlanner.batchMaterial(context.requiredState, true)
-                && !context.level.isUnobstructed(context.requiredState, blockPos,
-                        CollisionContext.placementContext(context.client.player))) {
+        boolean singleItemPlacement = ordinaryPlacement && context.currentState.isAir() && requiredItems.length == 1;
+        boolean batchPlacement = singleItemPlacement && requiredItems[0] == PrintPlanner.batchMaterial(context.requiredState, true);
+        if (batchPlacement && !context.level.isUnobstructed(context.requiredState, blockPos,
+                CollisionContext.placementContext(context.client.player))) {
             // Entity movement need not send a block update. Keep the ordinary target's bounded local retry.
             this.hudStats.recordDeferred(HudStatsManager.Mode.PRINT, HudStatus.PLACEMENT_NOT_SENT);
             return PrintPlacementResult.worldBlocked();
@@ -233,7 +234,11 @@ public final class PrintPlacementExecutor {
                 this, context, action, taskAction, onDeferredCancel, blockPos, player,
                 requiredItems, requiredStackPredicate, warehousePlace, diodeAdjustment, wireAdjustment,
                 side, collisionFree, hitModifier, rejectedIceNonce);
-        return PrintPlacementMaterials.prepare(plan, boxedFallback, emptyHandAdjustment);
+        // Diodes keep their construction order but can use the same ordered SWAP and USE as a basic block.
+        boolean useSwappedHand = batchPlacement || singleItemPlacement
+                && (context.requiredState.is(Blocks.REPEATER) || context.requiredState.is(Blocks.COMPARATOR))
+                && requiredItems[0] == context.requiredState.getBlock().asItem();
+        return PrintPlacementMaterials.prepare(plan, boxedFallback, emptyHandAdjustment, useSwappedHand);
     }
 
     public void beginIteration() {

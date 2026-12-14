@@ -16,6 +16,7 @@ public final class OperationHighlights implements RuntimeComponent {
     private final int capacity;
     private final LongSupplier clock;
     private final Map<BlockPos, Entry> history = new LinkedHashMap<>();
+    private List<Entry> historySnapshot = List.of();
     private List<Preview> previews = List.of();
 
     public OperationHighlights() {
@@ -32,6 +33,7 @@ public final class OperationHighlights implements RuntimeComponent {
         BlockPos immutable = pos.immutable();
         this.history.remove(immutable);
         this.history.put(immutable, new Entry(immutable, type, this.clock.getAsLong()));
+        this.historySnapshot = null;
         while (this.history.size() > this.capacity) this.history.remove(this.history.keySet().iterator().next());
     }
 
@@ -46,8 +48,14 @@ public final class OperationHighlights implements RuntimeComponent {
 
     public synchronized List<Entry> snapshot(long durationMillis) {
         long now = this.clock.getAsLong();
+        // Records are in timestamp order. Fade and camera distance still change every frame.
+        if (this.historySnapshot != null && (this.historySnapshot.isEmpty()
+                || durationMillis > 0 && now - this.historySnapshot.getFirst().time() < durationMillis)) {
+            return this.historySnapshot;
+        }
         this.history.values().removeIf(entry -> durationMillis <= 0 || now - entry.time() >= durationMillis);
-        return List.copyOf(this.history.values());
+        this.historySnapshot = List.copyOf(this.history.values());
+        return this.historySnapshot;
     }
 
     public synchronized void setPreviews(List<Preview> next) {
@@ -59,6 +67,7 @@ public final class OperationHighlights implements RuntimeComponent {
 
     public synchronized void clearHistory() {
         this.history.clear();
+        this.historySnapshot = List.of();
     }
 
     public synchronized void clear() {

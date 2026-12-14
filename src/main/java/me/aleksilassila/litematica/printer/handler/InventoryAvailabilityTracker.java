@@ -16,19 +16,21 @@ import me.aleksilassila.litematica.printer.core.runtime.RuntimeComponent;
 import me.aleksilassila.litematica.printer.core.runtime.RuntimeEvent;
 import me.aleksilassila.litematica.printer.runtime.RuntimeAccess;
 
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.Map;
 import java.util.Set;
-import java.util.function.Consumer;
 
 /** Tracks material gains once per client tick without treating normal consumption as a rescan event. */
 public final class InventoryAvailabilityTracker implements RuntimeComponent {
-    private final Map<Item, Integer> previousCounts = new IdentityHashMap<>();
-    private final Map<Item, Integer> currentCounts = new IdentityHashMap<>();
+    private Map<Item, Integer> previousCounts = new IdentityHashMap<>();
+    private Map<Item, Integer> currentCounts = new IdentityHashMap<>();
+    private final ArrayList<Item> equipment = new ArrayList<>(4);
     private final ItemContainerContents[] carriedBoxes = new ItemContainerContents[41];
+    private final RenderedBox[] renderedBoxes = new RenderedBox[41];
     private final Map<Item, Integer> boxChanges = new IdentityHashMap<>();
     private final Map<Item, Long> lastGainByItem = new IdentityHashMap<>();
     private final Set<Item> previousAvailableItems = new HashSet<>();
@@ -49,6 +51,7 @@ public final class InventoryAvailabilityTracker implements RuntimeComponent {
             return;
         }
         this.currentCounts.clear();
+        this.equipment.clear();
         this.boxChanges.clear();
         boolean quickShulker = Configs.Placement.QUICK_SHULKER.getBooleanValue();
         boolean trackAvailability = Configs.Core.RENDER_ONLY_HOLDING_ITEMS.getBooleanValue();
@@ -71,14 +74,12 @@ public final class InventoryAvailabilityTracker implements RuntimeComponent {
                     this.countBoxChange(contents, 1);
                     this.carriedBoxes[slot] = contents;
                 }
+            } else if (!stack.isEmpty()) {
+                this.equipment.add(stack.getItem());
             }
-            if (!stack.isEmpty()) {
-                if (trackAvailability) {
-                    this.availableItems.add(stack.getItem());
-                    if (isShulkerBox(stack.getItem())) {
-                        collectShulkerContents(stack, this.availableItems::add);
-                    }
-                }
+            if (trackAvailability) {
+                if (!stack.isEmpty()) this.availableItems.add(stack.getItem());
+                this.collectRenderedBox(slot, stack);
             }
         }
         this.emptyMaterialSlots = emptySlots;
@@ -91,8 +92,10 @@ public final class InventoryAvailabilityTracker implements RuntimeComponent {
         } else {
             this.initialized = true;
         }
-        this.previousCounts.clear();
-        this.previousCounts.putAll(this.currentCounts);
+        // Keep the completed counts for the HUD and next tick's gains without copying every entry.
+        var reusable = this.previousCounts;
+        this.previousCounts = this.currentCounts;
+        this.currentCounts = reusable;
 
         if (trackAvailability) {
             boolean changed = !this.availabilityTracking
@@ -106,6 +109,7 @@ public final class InventoryAvailabilityTracker implements RuntimeComponent {
         } else {
             if (this.availabilityTracking || !this.availableItems.isEmpty()) {
                 this.availabilityRevision++;
+                Arrays.fill(this.renderedBoxes, null);
             }
             this.availabilityTracking = false;
             this.availableItems.clear();
@@ -147,13 +151,27 @@ public final class InventoryAvailabilityTracker implements RuntimeComponent {
         return BuiltInRegistries.ITEM.getKey(item).toString().contains("shulker_box");
     }
 
-    private static void collectShulkerContents(ItemStack stack, Consumer<Item> accept) {
+    private record RenderedBox(ItemContainerContents contents, Set<Item> items) {}
+
+    private void collectRenderedBox(int slot, ItemStack stack) {
+        var contents = stack.isEmpty() ? null : stack.get(DataComponents.CONTAINER);
+        if (contents == null || !isShulkerBox(stack.getItem())) {
+            if (slot < this.renderedBoxes.length) this.renderedBoxes[slot] = null;
+            return;
+        }
+        // The outer stack can change in place. Only reuse the same immutable contents.
+        RenderedBox cached = slot < this.renderedBoxes.length ? this.renderedBoxes[slot] : null;
+        if (cached != null && cached.contents() == contents) {
+            this.availableItems.addAll(cached.items());
+            return;
+        }
         try {
+            Set<Item> items = new HashSet<>();
             for (ItemStack stored : InventoryUtils.getStoredItems(stack, -1)) {
-                if (!stored.isEmpty()) {
-                    accept.accept(stored.getItem());
-                }
+                if (!stored.isEmpty()) items.add(stored.getItem());
             }
+            if (slot < this.renderedBoxes.length) this.renderedBoxes[slot] = new RenderedBox(contents, items);
+            this.availableItems.addAll(items);
         } catch (Exception ignored) {
             // Contents unreadable for this stack - keep the outer shulker item available.
         }
@@ -198,6 +216,11 @@ public final class InventoryAvailabilityTracker implements RuntimeComponent {
         return this.availabilityRevision;
     }
 
+    /** All physical inventory slots, excluding boxed items and incoming requests. Valid for this tick's HUD. */
+    public boolean hasInventoryItem(Item item) {
+        return this.previousCounts.containsKey(item) || this.equipment.contains(item);
+    }
+
     public boolean isAvailable(Item item) {
         return item != null && this.availableItemsSnapshot.contains(item);
     }
@@ -206,7 +229,9 @@ public final class InventoryAvailabilityTracker implements RuntimeComponent {
         this.lastGainByItem.clear();
         this.previousCounts.clear();
         this.currentCounts.clear();
+        this.equipment.clear();
         Arrays.fill(this.carriedBoxes, null);
+        Arrays.fill(this.renderedBoxes, null);
         this.boxChanges.clear();
         this.previousAvailableItems.clear();
         this.availableItems.clear();

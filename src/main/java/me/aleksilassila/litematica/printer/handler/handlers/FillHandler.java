@@ -253,9 +253,9 @@ public class FillHandler extends FeatureModuleBase {
                 this.player,
                 this.getScanGuardLimit(),
                 scanIntent,
-                pos -> this.isFillTarget(pos)
-                        && !this.retryTargets.contains(pos)
-                        && !this.inFlightTargets.contains(pos),
+                pos -> !this.retryTargets.contains(pos)
+                        && !this.inFlightTargets.contains(pos)
+                        && this.isFillTarget(pos),
                 pos -> this.isFillCandidatePreFilter(pos, reachPredicate, selectionPredicate)
         );
     }

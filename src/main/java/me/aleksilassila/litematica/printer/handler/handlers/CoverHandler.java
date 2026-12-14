@@ -180,9 +180,9 @@ public final class CoverHandler extends FeatureModuleBase {
                 this.player,
                 this.getScanGuardLimit(),
                 ScanIntent.CUSTOM,
-                pos -> this.isCoverTarget(pos)
-                        && !this.retryTargets.contains(pos)
-                        && !this.inFlightTargets.contains(pos),
+                pos -> !this.retryTargets.contains(pos)
+                        && !this.inFlightTargets.contains(pos)
+                        && this.isCoverTarget(pos),
                 pos -> reach.test(pos) && selection.test(pos)
         );
         return StableCandidateMerge.merge(retained, source, this.scanEngine.targetComparator(NAME),

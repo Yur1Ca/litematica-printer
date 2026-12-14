@@ -2,13 +2,11 @@ package me.aleksilassila.litematica.printer.handler.handlers.print;
 
 import me.aleksilassila.litematica.printer.config.Configs;
 import me.aleksilassila.litematica.printer.core.action.ResourceLease;
-import me.aleksilassila.litematica.printer.feature.print.PrintPlanner;
 import me.aleksilassila.litematica.printer.handler.HudStatsManager;
 import me.aleksilassila.litematica.printer.handler.HudStatus;
 import me.aleksilassila.litematica.printer.integration.inventory.MaterialRequest;
 import me.aleksilassila.litematica.printer.integration.inventory.MaterialReservation;
 import me.aleksilassila.litematica.printer.printer.SchematicBlockContext;
-import me.aleksilassila.litematica.printer.printer.action.Action;
 import me.aleksilassila.litematica.printer.utils.InventoryUtils;
 import me.aleksilassila.litematica.printer.utils.MaterialSelector;
 import me.aleksilassila.litematica.printer.utils.VoidWarehouseTriggerItem;
@@ -16,7 +14,6 @@ import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.level.block.Blocks;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.function.Consumer;
@@ -28,7 +25,8 @@ final class PrintPlacementMaterials {
 
     private static final Consumer<Item[]> SKIP_MATERIAL_REQUEST = items -> {};
 
-    static PrintPlacementResult prepare(PrintPlacementPlan plan, @Nullable Item boxedFallback, boolean emptyHandAdjustment) {
+    static PrintPlacementResult prepare(PrintPlacementPlan plan, @Nullable Item boxedFallback,
+                                        boolean emptyHandAdjustment, boolean useSwappedHand) {
         var executor = plan.executor();
         var context = plan.context();
         var action = plan.action();
@@ -64,11 +62,6 @@ final class PrintPlacementMaterials {
         if (warehousePlace) {
             itemReady = true;
         } else if (requiredStackPredicate == null) {
-            // Diodes keep their construction order but can use the same ordered SWAP and USE as a basic block.
-            boolean useSwappedHand = taskAction == null && action.getClass() == Action.class && context.currentState.isAir()
-                    && requiredItems.length == 1 && (requiredItems[0] == PrintPlanner.batchMaterial(context.requiredState, true)
-                    || (context.requiredState.is(Blocks.REPEATER) || context.requiredState.is(Blocks.COMPARATOR))
-                            && requiredItems[0] == context.requiredState.getBlock().asItem());
             itemReady = MaterialSelector.switchToItems(context.client.player, requiredItems, reserveItems ? reserveCount : -1,
                     MaterialRequest.Source.PRINT, deferWithdrawal ? SKIP_MATERIAL_REQUEST : executor.onMissingItems, useSwappedHand);
         } else {
@@ -100,7 +93,7 @@ final class PrintPlacementMaterials {
             }
             if (deferWithdrawal) return PrintPlacementResult.withdrawalDeferred();
             boolean retrievalPending = executor.actionBroker.isResourceHeld(ResourceLease.INVENTORY);
-            ItemStack reserveBlockedStack = reserveItems
+            ItemStack reserveBlockedStack = reserveItems && !retrievalPending
                     ? InventoryUtils.findReserveBlockedStack(
                             context.client.player,
                             requiredItems,

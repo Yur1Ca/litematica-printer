@@ -209,6 +209,24 @@ class BedrockHandlerLifecycleTest {
         }
     }
 
+    @Test void aDisabledFeatureSkipsRangeRebuildsUntilReactivated() throws Exception {
+        try (var f = new Fixture()) {
+            Configs.Core.WORK_MODE_TYPE.setOptionListValue(PrintModeType.PRINTER);
+            f.tick(8);
+            f.handler.tick(TickContext.capture());
+            var previous = f.handler.playerInteractionBox.get();
+            f.tick(9);
+            f.handler.tick(TickContext.capture());
+            assertSame(previous, f.handler.playerInteractionBox.get());
+            assertEquals(0, f.handler.discovered);
+            Configs.Core.WORK_MODE_TYPE.setOptionListValue(PrintModeType.BEDROCK);
+            f.tick(10);
+            f.handler.tick(TickContext.capture());
+            assertNotSame(previous, f.handler.playerInteractionBox.get());
+            assertEquals(1, f.handler.discovered);
+        }
+    }
+
     private static final class Probe extends BedrockHandler {
         Runnable discover;
         int discovered;

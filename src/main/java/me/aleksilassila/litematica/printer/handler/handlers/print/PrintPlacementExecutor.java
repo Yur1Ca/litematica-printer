@@ -195,7 +195,8 @@ public final class PrintPlacementExecutor {
         }
         boolean warehousePlace = warehouseRoute == VoidWarehousePlacementPolicy.Route.DIRECT;
         var player = context.client.player;
-        boolean ordinaryPlacement = !warehousePlace && taskAction == null && action.getClass() == Action.class;
+        // Direct warehouse placement also checks the clicked support, even for a reachable target.
+        boolean ordinaryPlacement = taskAction == null && action.getClass() == Action.class;
         boolean checkSupportReach = ordinaryPlacement
                 && Configs.Core.CHECK_PLAYER_INTERACTION_RANGE.getBooleanValue() && action.clicksSupportBlock();
         Direction side = checkSupportReach && !player.isWithinBlockInteractionRange(blockPos.relative(preferredSide), 1.0)
@@ -205,7 +206,7 @@ public final class PrintPlacementExecutor {
             this.hudStats.recordDeferred(HudStatsManager.Mode.PRINT, HudStatus.NO_VALID_FACE);
             return PrintPlacementResult.deferred(false);
         }
-        boolean singleItemPlacement = ordinaryPlacement && context.currentState.isAir() && requiredItems.length == 1;
+        boolean singleItemPlacement = !warehousePlace && ordinaryPlacement && context.currentState.isAir() && requiredItems.length == 1;
         boolean batchPlacement = singleItemPlacement && requiredItems[0] == PrintPlanner.batchMaterial(context.requiredState, true);
         if (batchPlacement && !context.level.isUnobstructed(context.requiredState, blockPos,
                 CollisionContext.placementContext(context.client.player))) {

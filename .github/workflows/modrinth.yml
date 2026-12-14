@@ -1,0 +1,72 @@
+name: Sync GitHub Release to Modrinth
+
+on:
+  workflow_dispatch:
+    inputs:
+      target_release_tag:
+        description: Published GitHub RC tag to sync, e.g. RC12
+        type: string
+        required: true
+  workflow_call:
+    inputs:
+      target_release_tag:
+        type: string
+        required: true
+    secrets:
+      MODRINTH_TOKEN:
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: modrinth-${{ inputs.target_release_tag }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.repository == 'Yur1Ca/litematica-printer' && (github.event_name == 'release' || github.ref == 'refs/heads/master')
+    runs-on: ubuntu-24.04
+    env:
+      MODRINTH_FILE_DIR: release-artifacts
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+
+      - name: Download and verify the published GitHub wrapper
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.target_release_tag }}
+          RELEASE_ID: ${{ github.event.release.id }}
+        run: |
+          set -euo pipefail
+          [[ "$RELEASE_TAG" =~ ^RC[1-9][0-9]*$ ]] || { echo "Expected a numbered RC tag like RC13." >&2; exit 1; }
+          filename="Litematica-Printer-Hana-$RELEASE_TAG.jar"
+          metadata="$RUNNER_TEMP/release.json"
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/$RELEASE_TAG" > "$metadata"
+          digest="$(jq -er --arg file "$filename" --arg id "$RELEASE_ID" '
+            select(.draft == false and .prerelease == false)
+            | select($id == "" or (.id | tostring) == $id)
+            | .assets[] | select(.name == $file and .state == "uploaded") | .digest
+          ' "$metadata")" || { echo "No matching published release and wrapper found." >&2; exit 1; }
+          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+          gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --pattern "$filename" --dir "$MODRINTH_FILE_DIR"
+          jar="$MODRINTH_FILE_DIR/$filename"
+          echo "${digest#sha256:}  $jar" | sha256sum --check
+          unzip -p "$jar" fabric.mod.json | jq -e --arg v "Hana-$RELEASE_TAG" '
+            .id == "litematica-printer-wrapper" and .version == $v
+          ' >/dev/null
+
+      - name: Publish the same wrapper and release notes to Modrinth
+        shell: bash
+        env:
+          MODRINTH_TOKEN: ${{ secrets.MODRINTH_TOKEN }}
+          MODRINTH_VERSION_TYPE: release
+        run: |
+          set -euo pipefail
+          export MODRINTH_CHANGELOG
+          MODRINTH_CHANGELOG="$(jq -r '.body // empty' "$RUNNER_TEMP/release.json" | tr -d '\r')"
+          bash .github/scripts/publish-modrinth.sh

@@ -173,3 +173,12 @@ jobs:
           RELEASE_TAG: ${{ github.event.release.tag_name }}
           RELEASE_ID: ${{ github.event.release.id }}
         run: python3 .github/scripts/release.py attach
+
+  modrinth:
+    needs: attach
+    if: github.event_name == 'release' && !github.event.release.prerelease
+    uses: ./.github/workflows/modrinth.yml
+    with:
+      target_release_tag: ${{ github.event.release.tag_name }}
+    secrets:
+      MODRINTH_TOKEN: ${{ secrets.MODRINTH_TOKEN }}

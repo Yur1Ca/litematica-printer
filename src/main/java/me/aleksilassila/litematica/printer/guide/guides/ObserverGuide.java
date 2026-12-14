@@ -83,6 +83,7 @@ public class ObserverGuide extends Guide {
                 if (direction == facing) continue;
                 SchematicBlockContext offset = output.offset(direction);
                 if (offset.requiredState.getBlock() instanceof PistonBaseBlock && !offset.currentState.isAir()) {
+                    if (direction == facing.getOpposite() && canStartStraightChain(input, output, offset)) continue;
                     return waitFor("output_piston", offset);
                 }
             }
@@ -103,6 +104,19 @@ public class ObserverGuide extends Guide {
                     blocker.requiredState, blocker.currentState);
         }
         return Result.SKIP;
+    }
+
+    private boolean canStartStraightChain(SchematicBlockContext input, SchematicBlockContext output,
+                                          SchematicBlockContext piston) {
+        // The same-facing follower must wait for us. Placing it later on our output
+        // cannot update the clear sensing face on the opposite side.
+        return output.requiredState.equals(requiredState) && !requiredState.getValue(ObserverBlock.POWERED)
+                && piston.currentState.equals(piston.requiredState)
+                && isKnownAir(input) && isKnownAir(context) && isKnownAir(output);
+    }
+
+    private static boolean isKnownAir(SchematicBlockContext context) {
+        return context.currentState.is(Blocks.AIR) || context.currentState.is(Blocks.CAVE_AIR);
     }
 
     private static BlockMatchResult compareInput(SchematicBlockContext input, Property<?>... ignored) {

@@ -312,10 +312,10 @@ public final class BedrockCandidatePlanner {
             this.metrics.event(BEDROCK_REBUILD_REACH);
             return this.buildModeledCandidate(level, cached.pos(), allowSide);
         }
-        var dirty = this.scanEngine.dirtySnapshotAfter(cached.planRevision(), cached.footprint());
-        if (dirty.boxes().isEmpty()) {
+        long revision = this.scanEngine.reusableVersion(cached.planRevision(), cached.footprint());
+        if (revision >= 0) {
             this.metrics.event(BEDROCK_PLAN_REUSED);
-            return cached.refreshSchedulingPriority(level, dirty.version());
+            return cached.withRevision(revision);
         }
         this.metrics.event(BEDROCK_REBUILD_DIRTY);
         return this.buildModeledCandidate(level, cached.pos(), allowSide);

@@ -47,16 +47,16 @@ final class BedrockCandidateConflictIndex {
             }
             // A pending deletion still owns the target's wakeup even if another
             // machine takes the last slot before the alternate pass.
-            var check = BedrockController.checkPower(candidate, candidate.placement());
+            var check = BedrockController.checkPrimaryPower(candidate);
             if (check == PowerCheck.CLEANUP) {
-                if (BedrockController.deferPendingCleanup(candidate)) metrics.event(BEDROCK_DEFER_CLEANUP);
+                metrics.event(BEDROCK_DEFER_CLEANUP);
                 continue;
             }
             if (conflicts.structuralConflict(candidate)) {
                 metrics.event(BEDROCK_LOCAL_CONFLICT);
                 continue;
             }
-            if (check == PowerCheck.CLEAR && conflicts.tryReserve(candidate)) {
+            if (check == PowerCheck.CLEAR && conflicts.tryReservePower(candidate)) {
                 result.add(candidate.pos());
                 continue;
             }
@@ -73,8 +73,10 @@ final class BedrockCandidateConflictIndex {
             metrics.event(BEDROCK_ALTERNATE_PROBES);
             var alternate = plan.alternate(level, placement ->
                     !sameTorchPlacement(placement, plan.placement())
+                    && !conflicts.structural.contains(placement.getSupportPos())
+                    && !conflicts.structural.contains(placement.getTorchPos())
                     && !conflicts.powerConflict(plan.layout(), placement)
-                    && BedrockController.checkPower(plan, placement) == PowerCheck.CLEAR);
+                    && BedrockController.canUseAlternatePower(plan, placement));
             if (alternate == null) continue;
             conflicts.reserve(alternate);
             BedrockController.primeSubmissionPlan(plan.pos(), plan.layout(), alternate.placement(), alternate.slimePos());
@@ -92,7 +94,11 @@ final class BedrockCandidateConflictIndex {
     }
 
     boolean tryReserve(BedrockCandidatePlan candidate) {
-        if (structuralConflict(candidate) || intersects(candidate.powerReservationPositions(), this.structural)
+        return !structuralConflict(candidate) && tryReservePower(candidate);
+    }
+
+    private boolean tryReservePower(BedrockCandidatePlan candidate) {
+        if (intersects(candidate.powerReservationPositions(), this.structural)
                 || powerConflict(candidate.layout(), candidate.placement())) return false;
         reserve(candidate);
         return true;
@@ -104,8 +110,6 @@ final class BedrockCandidateConflictIndex {
     }
 
     private boolean powerConflict(BedrockMachineLayout layout, BedrockTorchPlacement placement) {
-        if (placement != null && (this.structural.contains(placement.getSupportPos())
-                || this.structural.contains(placement.getTorchPos()))) return true;
         for (BedrockCandidatePlan existing : this.selected) {
             if (layout == null || existing.layout() == null) {
                 continue;

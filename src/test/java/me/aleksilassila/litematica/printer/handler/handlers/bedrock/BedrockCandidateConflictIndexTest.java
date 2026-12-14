@@ -61,8 +61,6 @@ class BedrockCandidateConflictIndexTest {
                 null,
                 structural,
                 power,
-                0,
-                0,
                 new PrinterBox(pos).expand(4),
                 0L
         );

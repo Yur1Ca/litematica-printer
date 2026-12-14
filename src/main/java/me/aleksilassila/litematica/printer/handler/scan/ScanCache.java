@@ -175,6 +175,10 @@ public final class ScanCache {
         return this.dirtyRegions.snapshotAfter(lastSeenVersion, bounds);
     }
 
+    long reusableVersion(long lastSeenVersion, PrinterBox bounds) {
+        return this.dirtyRegions.reusableVersion(lastSeenVersion, bounds);
+    }
+
     public void resetOwner(String ownerKey) {
         if (ownerKey == null || ownerKey.isBlank()) {
             return;

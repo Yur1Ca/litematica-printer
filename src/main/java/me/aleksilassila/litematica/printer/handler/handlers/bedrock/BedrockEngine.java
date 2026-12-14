@@ -291,12 +291,9 @@ public final class BedrockEngine implements RuntimeComponent {
         return this.allowAdmission() && this.admission.canAccept(pos);
     }
 
-    boolean deferPendingCleanup(BedrockCandidatePlan plan) {
-        return this.admission.deferPendingCleanup(plan);
-    }
-
-    BedrockAdmissionController.PowerCheck checkPower(BedrockCandidatePlan plan, BedrockTorchPlacement placement) {
-        return this.admission.checkPower(plan, placement);
+    BedrockAdmissionController.PowerCheck checkPower(
+            BedrockCandidatePlan plan, BedrockTorchPlacement placement, boolean deferCleanup) {
+        return this.admission.checkPower(plan, placement, deferCleanup);
     }
 
     public boolean isPositionOnRetryCooldown(BlockPos pos) {

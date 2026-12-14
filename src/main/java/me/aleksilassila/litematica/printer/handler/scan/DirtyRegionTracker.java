@@ -89,6 +89,27 @@ public final class DirtyRegionTracker {
         return new DirtySnapshot(snapshotVersion, boxes);
     }
 
+    /** Returns the revision through which a bounded plan is reusable, or -1 when it must be rebuilt. */
+    public synchronized long reusableVersion(long lastSeenVersion, PrinterBox bounds) {
+        if (this.version <= lastSeenVersion) return this.version;
+        if (lastSeenVersion < this.historyFloorVersion) return -1L;
+        int x0 = sectionCoord(bounds.minX), x1 = sectionCoord(bounds.maxX);
+        int y0 = sectionCoord(bounds.minY), y1 = sectionCoord(bounds.maxY);
+        int z0 = sectionCoord(bounds.minZ), z1 = sectionCoord(bounds.maxZ);
+        // A machine spans at most two sections per axis. Bound the work for other callers too.
+        if (x1 - x0 > 1 || y1 - y0 > 1 || z1 - z0 > 1) {
+            return snapshotAfter(lastSeenVersion, bounds).boxes().isEmpty() ? this.version : -1L;
+        }
+        for (int x = x0; x <= x1; x++) {
+            for (int y = y0; y <= y1; y++) {
+                for (int z = z0; z <= z1; z++) {
+                    if (this.dirtyRegions.get(regionKey(x, y, z)) > lastSeenVersion) return -1L;
+                }
+            }
+        }
+        return this.version;
+    }
+
     public synchronized long currentVersion() {
         return this.version;
     }

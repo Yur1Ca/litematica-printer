@@ -72,6 +72,11 @@ class BedrockPipelineOverlapTest {
                 for (BlockPos pos : List.of(FIRST, ready)) {
                     var plan = BedrockCandidatePlan.build(f.client.level, pos, scan::dirtyVersion);
                     assertNotNull(plan.layout());
+                    if (pos.equals(FIRST)) {
+                        var pendingPower = new BedrockTorchPlacement(torch.below(), Direction.UP);
+                        assertFalse(BedrockController.canUseAlternatePower(plan, pendingPower));
+                        assertFalse(f.engine.isPositionOnRetryCooldown(FIRST), "An alternate probe cannot defer the target");
+                    }
                     assertTrue(backlog.offer(pos, plan));
                 }
                 assertTrue(scan.targetComparator("bedrock").compare(FIRST, ready) < 0);

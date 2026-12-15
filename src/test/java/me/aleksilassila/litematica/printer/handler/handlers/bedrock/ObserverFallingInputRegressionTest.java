@@ -65,5 +65,35 @@ class ObserverFallingInputRegressionTest {
             assertTrue(new PistonGuide(f.context(POS)).buildAction(BlockMatchResult.MISSING).hasAction());
         } finally { Configs.Print.SAFELY_OBSERVER.setBooleanValue(safe); }
     }
+    @Test void existingTerrainSupportsSandOnlyWhenItWillRemain() throws Exception {
+        boolean safe = Configs.Print.SAFELY_OBSERVER.getBooleanValue();
+        boolean extra = Configs.Print.BREAK_EXTRA_BLOCK.getBooleanValue();
+        try (var f = new WaterSupportRegressionTest.WaterFixture()) {
+            Configs.Print.SAFELY_OBSERVER.setBooleanValue(true);
+            Configs.Print.BREAK_EXTRA_BLOCK.setBooleanValue(false);
+            f.level.blocks.clear();
+            var observer = Blocks.OBSERVER.defaultBlockState().setValue(BlockStateProperties.FACING, Direction.EAST);
+            var sand = Blocks.SAND.defaultBlockState();
+            var input = POS.east();
+            var floor = input.below();
+            f.setSchematicTarget(POS, observer);
+            f.setSchematicTarget(input, sand);
+            f.setCurrentState(input, sand);
+            f.setCurrentState(floor, Blocks.STONE.defaultBlockState());
+            assertTrue(new ObserverGuide(f.context(POS)).buildAction(BlockMatchResult.MISSING).hasAction());
+            Configs.Print.BREAK_EXTRA_BLOCK.setBooleanValue(true);
+            assertFalse(new ObserverGuide(f.context(POS)).buildAction(BlockMatchResult.MISSING).hasAction());
+            Configs.Print.BREAK_EXTRA_BLOCK.setBooleanValue(false);
+            f.setCurrentState(floor, Blocks.WATER.defaultBlockState());
+            assertFalse(new ObserverGuide(f.context(POS)).buildAction(BlockMatchResult.MISSING).hasAction());
+            f.setCurrentState(floor, sand);
+            assertFalse(new ObserverGuide(f.context(POS)).buildAction(BlockMatchResult.MISSING).hasAction());
+            f.setCurrentState(floor.below(), Blocks.STONE.defaultBlockState());
+            assertTrue(new ObserverGuide(f.context(POS)).buildAction(BlockMatchResult.MISSING).hasAction());
+        } finally {
+            Configs.Print.SAFELY_OBSERVER.setBooleanValue(safe);
+            Configs.Print.BREAK_EXTRA_BLOCK.setBooleanValue(extra);
+        }
+    }
 }
 //#endif

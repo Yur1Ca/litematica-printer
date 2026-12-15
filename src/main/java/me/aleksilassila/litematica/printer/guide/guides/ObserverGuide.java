@@ -138,13 +138,22 @@ public class ObserverGuide extends Guide {
     /** Matching air below sand is not support; check the terminal input even when output already matches. */
     private static @Nullable SchematicBlockContext fallingSupportBlocker(SchematicBlockContext start) {
         SchematicBlockContext current = start;
-        while (current.requiredState.getBlock() instanceof FallingBlock) {
+        while (current.requiredState.getBlock() instanceof FallingBlock
+                || current.currentState.getBlock() instanceof FallingBlock) {
             if (current.blockPos.getY() <= current.level.getMinY()) return current;
             BlockPos pos = current.blockPos.below();
             if (!current.level.hasChunk(pos.getX() >> 4, pos.getZ() >> 4)) return current;
             SchematicBlockContext below = current.offset(Direction.DOWN);
-            if (BlockMatchResult.compare(below) != BlockMatchResult.CORRECT
-                    || FallingBlock.isFree(below.currentState)) return below;
+            var runtime = me.aleksilassila.litematica.printer.runtime.RuntimeAccess.currentOrNull();
+            if (FallingBlock.isFree(below.currentState) || !below.currentState.getFluidState().isEmpty()
+                    || runtime != null && runtime.interactionUtils().isBreakPending(pos)) return below;
+            // Natural terrain can be a real support even when omitted from the schematic.
+            // Extra-block removal would make that support unstable.
+            if (below.requiredState.isAir()) {
+                if (Configs.Print.BREAK_EXTRA_BLOCK.getBooleanValue()) return below;
+            } else if (BlockMatchResult.compare(below) != BlockMatchResult.CORRECT) {
+                return below;
+            }
             current = below;
         }
         return null;

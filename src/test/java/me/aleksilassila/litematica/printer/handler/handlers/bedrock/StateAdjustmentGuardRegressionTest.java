@@ -71,5 +71,36 @@ class StateAdjustmentGuardRegressionTest {
             assertTrue(new SlabGuide(f.context(POS)).buildAction(BlockMatchResult.WRONG_STATE).passToNext());
         }
     }
+    @Test void portalIgnitionRequiresSchematicAxisAndEmptyInterior() throws Exception {
+        try (var f = new WaterSupportRegressionTest.WaterFixture()) {
+            var goal = Blocks.NETHER_PORTAL.defaultBlockState()
+                    .setValue(BlockStateProperties.HORIZONTAL_AXIS, Direction.Axis.X);
+            f.setSchematicTarget(POS, goal);
+            buildPortalFrame(f, Direction.SOUTH);
+            assertFalse(new me.aleksilassila.litematica.printer.guide.guides.NetherPortalGuide(f.context(POS))
+                    .buildAction(BlockMatchResult.MISSING).hasAction());
+            f.setSchematicTarget(POS, goal.setValue(BlockStateProperties.HORIZONTAL_AXIS, Direction.Axis.Z));
+            assertTrue(new me.aleksilassila.litematica.printer.guide.guides.NetherPortalGuide(f.context(POS))
+                    .buildAction(BlockMatchResult.MISSING).hasAction());
+            f.setCurrentState(POS.south(), goal.setValue(BlockStateProperties.HORIZONTAL_AXIS, Direction.Axis.Z));
+            assertFalse(new me.aleksilassila.litematica.printer.guide.guides.NetherPortalGuide(f.context(POS))
+                    .buildAction(BlockMatchResult.MISSING).hasAction());
+            buildPortalFrame(f, Direction.EAST);
+            f.setSchematicTarget(POS, goal);
+            assertTrue(new me.aleksilassila.litematica.printer.guide.guides.NetherPortalGuide(f.context(POS))
+                    .buildAction(BlockMatchResult.MISSING).hasAction());
+        }
+    }
+
+    private static void buildPortalFrame(WaterSupportRegressionTest.WaterFixture f, Direction horizontal) {
+        f.level.blocks.clear();
+        for (int x = -1; x <= 2; x++) {
+            for (int y = -1; y <= 3; y++) {
+                if (x == -1 || x == 2 || y == -1 || y == 3) {
+                    f.setCurrentState(POS.relative(horizontal, x).offset(0, y, 0), Blocks.OBSIDIAN.defaultBlockState());
+                }
+            }
+        }
+    }
 }
 //#endif

@@ -377,6 +377,8 @@ public class PrintHandler extends IterationHandler {
         result = 31 * result + Boolean.hashCode(Configs.Print.SKIP_WATERLOGGED_BLOCK.getBooleanValue());
         result = 31 * result + Boolean.hashCode(Configs.Print.REPLACE_CORAL.getBooleanValue());
         result = 31 * result + Boolean.hashCode(Configs.Print.PRINT_ICE_FOR_WATER.getBooleanValue());
+        result = 31 * result + Boolean.hashCode(me.aleksilassila.litematica.printer.config.BucketPrintOptions.WATER.getBooleanValue());
+        result = 31 * result + Boolean.hashCode(me.aleksilassila.litematica.printer.config.BucketPrintOptions.LAVA.getBooleanValue());
         result = 31 * result + Boolean.hashCode(Configs.Print.STRIP_LOGS.getBooleanValue());
         result = 31 * result + Boolean.hashCode(Configs.Print.NOTE_BLOCK_TUNING.getBooleanValue());
         result = 31 * result + Boolean.hashCode(Configs.Print.SAFELY_OBSERVER.getBooleanValue());

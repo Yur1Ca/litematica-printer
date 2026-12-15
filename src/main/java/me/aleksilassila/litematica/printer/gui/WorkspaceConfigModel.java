@@ -83,6 +83,8 @@ public final class WorkspaceConfigModel {
 
     private static void printingCommon(Sections groups) {
         groups.add("print_range", Configs.Print.PRINT_SELECTION_TYPE);
+        groups.add("printing", me.aleksilassila.litematica.printer.config.BucketPrintOptions.WATER,
+                me.aleksilassila.litematica.printer.config.BucketPrintOptions.LAVA);
         groups.add("printing", Configs.Print.PRINT_SKIP, Configs.Print.PRINT_SKIP_LIST,
                 Configs.Print.SAFELY_OBSERVER, Configs.Print.PRINT_ICE_FOR_WATER,
                 Configs.Print.BREAK_WRONG_BLOCK, Configs.Print.BREAK_EXTRA_BLOCK,

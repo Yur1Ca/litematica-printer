@@ -3,6 +3,9 @@ package me.aleksilassila.litematica.printer.utils.minecraft;
 import fi.dy.masa.litematica.world.ChunkSchematicState;
 import me.aleksilassila.litematica.printer.printer.SchematicBlockContext;
 import net.minecraft.core.BlockPos;
+import net.minecraft.world.level.block.LiquidBlock;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+import me.aleksilassila.litematica.printer.enums.BlockMatchResult;
 import net.minecraft.core.Direction;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.material.Fluid;
@@ -156,9 +159,21 @@ public final class FluidContainment {
         var existingFluid = current.getFluidState();
         var plannedFluid = expected.getFluidState();
         boolean samePlanned = !plannedFluid.isEmpty() && r.fluid.isSame(plannedFluid.getType());
-        boolean acceptable = (existingFluid.isEmpty() || r.fluid.isSame(existingFluid.getType()))
-                && (samePlanned || expected.isAir()
-                    || plannedFluid.isEmpty() && expected.equals(current) && !pending.test(pos));
+        boolean compatible = existingFluid.isEmpty() || r.fluid.isSame(existingFluid.getType());
+        // Pure fluid cells may be filled later. A waterlogged solid must already
+        // exist (dry is sufficient), and its placement must be confirmed.
+        boolean ordinaryFluid = samePlanned && expected.getBlock() instanceof LiquidBlock;
+        BlockState structuralGoal = expected;
+        if (samePlanned && expected.hasProperty(BlockStateProperties.WATERLOGGED)
+                && current.hasProperty(BlockStateProperties.WATERLOGGED)) {
+            structuralGoal = expected.setValue(BlockStateProperties.WATERLOGGED,
+                    current.getValue(BlockStateProperties.WATERLOGGED));
+        }
+        boolean builtBoundary = !current.isAir() && !(current.getBlock() instanceof LiquidBlock)
+                && expected.getBlock() == current.getBlock() && !pending.test(pos)
+                && BlockMatchResult.matchesPlacementConfirmation(structuralGoal, current);
+        boolean acceptable = compatible && (ordinaryFluid || expected.isAir()
+                || (samePlanned || plannedFluid.isEmpty()) && builtBoundary);
         if (acceptable) r.blocked.remove(pos);
         else r.blocked.add(pos.immutable());
         return true;

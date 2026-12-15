@@ -6,6 +6,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.server.Bootstrap;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.LiquidBlock;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.level.block.state.BlockState;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -104,6 +105,39 @@ class FluidContainmentTest {
         actual.put(SOURCE.below(), stone);
         cache.invalidate(SOURCE.below());
         assertTrue(ready(cache, 0, SOURCE, water));
+    }
+
+    @Test
+    void waterloggedSolidMustBePresentAndConfirmedButMayStillBeDry() {
+        var water = Blocks.WATER.defaultBlockState();
+        var dry = Blocks.OAK_STAIRS.defaultBlockState();
+        var wet = dry.setValue(BlockStateProperties.WATERLOGGED, true);
+        var stair = SOURCE.east();
+        planned.put(stair, wet);
+        assertFalse(ready(water, p -> true, p -> false));
+        actual.put(stair, dry);
+        assertFalse(ready(water, p -> true, stair::equals));
+        assertTrue(ready(water, p -> true, p -> false));
+        actual.put(stair, dry.setValue(BlockStateProperties.HORIZONTAL_FACING,
+                dry.getValue(BlockStateProperties.HORIZONTAL_FACING).getOpposite()));
+        assertFalse(ready(water, p -> true, p -> false));
+        actual.put(stair, wet);
+        assertTrue(ready(water, p -> true, p -> false));
+    }
+
+    @Test
+    void dynamicLampBoundaryDoesNotBlockButMissingOrPendingLampDoes() {
+        var water = Blocks.WATER.defaultBlockState();
+        var lamp = Blocks.REDSTONE_LAMP.defaultBlockState().setValue(BlockStateProperties.LIT, false);
+        var floor = SOURCE.below();
+        planned.put(floor, lamp);
+        actual.put(floor, lamp.setValue(BlockStateProperties.LIT, true));
+        assertTrue(ready(water, p -> true, p -> false));
+        assertFalse(ready(water, p -> true, floor::equals));
+        actual.put(floor, Blocks.AIR.defaultBlockState());
+        assertFalse(ready(water, p -> true, p -> false));
+        actual.put(floor, Blocks.LAVA.defaultBlockState());
+        assertFalse(ready(water, p -> true, p -> false));
     }
 
     @Test

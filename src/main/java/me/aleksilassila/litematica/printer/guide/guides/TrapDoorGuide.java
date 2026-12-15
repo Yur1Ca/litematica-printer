@@ -41,13 +41,15 @@ public class TrapDoorGuide extends Guide {
 
     @Override
     protected Result onBuildActionWrongState(BlockMatchResult state) {
+        // This geometry-only guide must never hand a wrong-state trapdoor to the
+        // destructive default fallback. Redstone, water, and iron are protected.
+        if (requiredState.is(Blocks.IRON_TRAPDOOR)
+                || currentState.getValue(BlockStateProperties.POWERED)
+                || requiredState.getValue(BlockStateProperties.POWERED)
+                || !currentState.getFluidState().isEmpty()
+                || !requiredState.getFluidState().isEmpty()) return Result.SKIP;
         if (requiredState.getValue(TrapDoorBlock.FACING) != currentState.getValue(TrapDoorBlock.FACING)
                 || requiredState.getValue(TrapDoorBlock.HALF) != currentState.getValue(TrapDoorBlock.HALF)) {
-            return Result.PASS; // Existing opt-in wrong-state repair, not an OPEN click.
-        }
-        if (currentState.getValue(BlockStateProperties.POWERED)) return Result.SKIP;
-        // 铁活板门无法手动交互
-        if (requiredState.is(Blocks.IRON_TRAPDOOR)) {
             return Result.SKIP;
         }
         // 开关状态不一致 → 右键点击切换

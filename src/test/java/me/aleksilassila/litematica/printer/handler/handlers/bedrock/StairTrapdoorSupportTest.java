@@ -77,11 +77,29 @@ class StairTrapdoorSupportTest {
             f.setCurrentState(POS, goal.setValue(BlockStateProperties.HORIZONTAL_FACING,
                     goal.getValue(BlockStateProperties.HORIZONTAL_FACING).getOpposite())
                     .setValue(BlockStateProperties.OPEN, false));
-            assertTrue(new TrapDoorGuide(f.context(POS)).buildAction(BlockMatchResult.WRONG_STATE).passToNext());
+            assertTrue(new TrapDoorGuide(f.context(POS)).buildAction(BlockMatchResult.WRONG_STATE).skipOtherGuide());
             f.setCurrentState(POS, goal.setValue(BlockStateProperties.POWERED, true)
                     .setValue(BlockStateProperties.OPEN, false));
             assertFalse(new TrapDoorGuide(f.context(POS)).buildAction(BlockMatchResult.WRONG_STATE).hasAction());
         }
+    }
+    @Test void protectedIronTrapdoorNeverEntersFullGuideBreakQueue() throws Exception {
+        boolean old = Configs.Print.BREAK_WRONG_STATE_BLOCK.getBooleanValue();
+        try (var f = new WaterSupportRegressionTest.WaterFixture()) {
+            Configs.Print.BREAK_WRONG_STATE_BLOCK.setBooleanValue(true);
+            Configs.Print.PRINT_ICE_FOR_WATER.setBooleanValue(false);
+            var goal = Blocks.IRON_TRAPDOOR.defaultBlockState()
+                    .setValue(BlockStateProperties.HORIZONTAL_FACING, Direction.NORTH)
+                    .setValue(BlockStateProperties.POWERED, true)
+                    .setValue(BlockStateProperties.OPEN, true)
+                    .setValue(BlockStateProperties.WATERLOGGED, true);
+            f.setSchematicTarget(POS, goal);
+            f.setCurrentState(POS, goal.setValue(BlockStateProperties.HORIZONTAL_FACING, Direction.SOUTH));
+            assertTrue(new me.aleksilassila.litematica.printer.guide.Guides()
+                    .buildAction(f.context(POS), pos -> true).isEmpty());
+            assertFalse(me.aleksilassila.litematica.printer.runtime.RuntimeAccess.get()
+                    .interactionUtils().isBreakPending(POS));
+        } finally { Configs.Print.BREAK_WRONG_STATE_BLOCK.setBooleanValue(old); }
     }
 }
 //#endif

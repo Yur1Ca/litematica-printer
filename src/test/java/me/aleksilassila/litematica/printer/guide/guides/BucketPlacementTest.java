@@ -42,12 +42,16 @@ class BucketPlacementTest {
         var water = Blocks.WATER.defaultBlockState();
         var lava = Blocks.LAVA.defaultBlockState();
         var wet = Blocks.OAK_SLAB.defaultBlockState().setValue(BlockStateProperties.WATERLOGGED, true);
-        assertFalse(BucketPlacement.enabledFor(water, true, false));
-        assertFalse(BucketPlacement.enabledFor(wet, true, false));
-        assertFalse(BucketPlacement.enabledFor(wet, false, true));
-        assertTrue(BucketPlacement.enabledFor(water, false, false));
-        assertTrue(BucketPlacement.enabledFor(wet, false, false));
-        assertTrue(BucketPlacement.enabledFor(lava, true, true));
+        assertFalse(BucketPlacement.enabledFor(water, true, false, true, true));
+        assertFalse(BucketPlacement.enabledFor(wet, true, false, true, true));
+        assertFalse(BucketPlacement.enabledFor(wet, false, true, true, true));
+        assertTrue(BucketPlacement.enabledFor(water, false, false, true, true));
+        assertTrue(BucketPlacement.enabledFor(wet, false, false, true, true));
+        assertTrue(BucketPlacement.enabledFor(lava, true, true, true, true));
+        assertFalse(BucketPlacement.enabledFor(water, false, false, false, false));
+        assertFalse(BucketPlacement.enabledFor(lava, false, false, true, false));
+        assertFalse(BucketPlacement.enabledFor(water, false, false, false, true));
+        assertTrue(BucketPlacement.enabledFor(lava, false, false, false, true));
     }
 
     @Test

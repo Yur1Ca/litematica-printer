@@ -1,6 +1,8 @@
 package me.aleksilassila.litematica.printer.utils.minecraft;
 
 import me.aleksilassila.litematica.printer.printer.PlayerLook;
+import me.aleksilassila.litematica.printer.config.Configs;
+import me.aleksilassila.litematica.printer.config.BucketPrintOptions;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.BlockPos;
@@ -30,9 +32,17 @@ public final class BucketPlacement {
     }
 
     /** Legacy ice mode owns water and waterlogging; lava remains independent. */
-    public static boolean enabledFor(BlockState goal, boolean iceMode, boolean skipWaterlogged) {
+    public static boolean enabledFor(BlockState goal) {
+        return enabledFor(goal, Configs.Print.PRINT_ICE_FOR_WATER.getBooleanValue(),
+                Configs.Print.SKIP_WATERLOGGED_BLOCK.getBooleanValue(),
+                BucketPrintOptions.WATER.getBooleanValue(), BucketPrintOptions.LAVA.getBooleanValue());
+    }
+
+    public static boolean enabledFor(BlockState goal, boolean iceMode, boolean skipWaterlogged,
+                                     boolean waterEnabled, boolean lavaEnabled) {
         Item bucket = bucketFor(goal);
-        return bucket != null && !(iceMode && bucket == Items.WATER_BUCKET)
+        if (bucket == Items.LAVA_BUCKET) return lavaEnabled;
+        return bucket == Items.WATER_BUCKET && waterEnabled && !iceMode
                 && !(skipWaterlogged && isWaterlogged(goal));
     }
 

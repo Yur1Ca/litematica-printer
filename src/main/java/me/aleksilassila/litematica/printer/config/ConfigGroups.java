@@ -155,6 +155,8 @@ final class ConfigGroups {
             Configs.Print.REPLACEABLE_LIST,
             Configs.Print.SKIP_WATERLOGGED_BLOCK,
             Configs.Print.PRINT_ICE_FOR_WATER,
+            BucketPrintOptions.WATER,
+            BucketPrintOptions.LAVA,
             Configs.Print.SAFELY_OBSERVER,
             Configs.Print.STRIP_LOGS,
             Configs.Print.NOTE_BLOCK_TUNING,

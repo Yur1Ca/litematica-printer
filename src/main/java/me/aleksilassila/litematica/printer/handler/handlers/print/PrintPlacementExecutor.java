@@ -96,9 +96,7 @@ public final class PrintPlacementExecutor {
     }
 
     boolean bucketReady(SchematicBlockContext context) {
-        return BucketPlacement.enabledFor(context.requiredState,
-                Configs.Print.PRINT_ICE_FOR_WATER.getBooleanValue(),
-                Configs.Print.SKIP_WATERLOGGED_BLOCK.getBooleanValue())
+        return BucketPlacement.enabledFor(context.requiredState)
                 && this.fluidContainment.isReady(context, this.hudStats::isPrintPlacementPending);
     }
 

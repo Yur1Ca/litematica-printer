@@ -57,9 +57,7 @@ public class WaterGuide extends Guide {
 
     private boolean canUseBucket() {
         return BucketPlacement.needsBucket(requiredState, currentState)
-                && BucketPlacement.enabledFor(requiredState,
-                    Configs.Print.PRINT_ICE_FOR_WATER.getBooleanValue(),
-                    Configs.Print.SKIP_WATERLOGGED_BLOCK.getBooleanValue());
+                && BucketPlacement.enabledFor(requiredState);
     }
 
     private Result buildBucketAction() {

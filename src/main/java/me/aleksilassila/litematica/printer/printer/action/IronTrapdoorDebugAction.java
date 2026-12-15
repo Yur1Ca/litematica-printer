@@ -7,6 +7,7 @@ import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.component.DataComponents;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.component.DebugStickState;
@@ -67,14 +68,14 @@ public final class IronTrapdoorDebugAction extends ClickAction {
                 && property != BlockStateProperties.OPEN) throw new IllegalArgumentException("Unsupported property");
         ItemStack stack = new ItemStack(Items.DEBUG_STICK);
         stack.set(DataComponents.DEBUG_STICK_STATE,
-                DebugStickState.EMPTY.withProperty(Blocks.IRON_TRAPDOOR.builtInRegistryHolder(), property));
+                DebugStickState.EMPTY.withProperty(BuiltInRegistries.BLOCK.wrapAsHolder(Blocks.IRON_TRAPDOOR), property));
         return stack;
     }
 
     public static boolean selects(ItemStack stack, Property<?> property) {
         if (!stack.is(Items.DEBUG_STICK)) return false;
         DebugStickState selected = stack.get(DataComponents.DEBUG_STICK_STATE);
-        return selected != null && property == selected.properties().get(Blocks.IRON_TRAPDOOR.builtInRegistryHolder());
+        return selected != null && property == selected.properties().get(BuiltInRegistries.BLOCK.wrapAsHolder(Blocks.IRON_TRAPDOOR));
     }
 
     public BlockState expectedStep() {

@@ -13,8 +13,8 @@ import me.aleksilassila.litematica.printer.printer.SchematicBlockContext;
 import me.aleksilassila.litematica.printer.printer.action.Action;
 import me.aleksilassila.litematica.printer.printer.action.ActionPort;
 import me.aleksilassila.litematica.printer.printer.action.ClickAction;
-import me.aleksilassila.litematica.printer.printer.action.IronTrapdoorDebugAction;
 import me.aleksilassila.litematica.printer.utils.ConfigUtils;
+import me.aleksilassila.litematica.printer.printer.action.IronTrapdoorDebugAction;
 import me.aleksilassila.litematica.printer.utils.minecraft.DirectionUtils;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.BlockPos;
@@ -79,16 +79,6 @@ record PrintPlacementPlan(
             executor.actionBroker.cancelQueue();
             return PrintPlacementResult.cancelled(false);
         }
-        if (action instanceof IronTrapdoorDebugAction debug
-                && !executor.actionBroker.setQueueValidity(() ->
-                        context.client.player == player
-                        && executor.litematica.schematicWorld() == context.schematic
-                        && ConfigUtils.canInteracted(blockPos)
-                        && !executor.hudStats.isPrintPlacementPending(blockPos)
-                        && debug.canSend(context))) {
-            executor.actionBroker.cancelQueue();
-            return PrintPlacementResult.cancelled(false);
-        }
         executor.actionBroker.setExpectedStackPredicate(requiredStackPredicate);
         if (warehousePlace && !(hitModifier == null
                 ? executor.actionBroker.setWarehousePlacement(blockPos, Block.getId(context.currentState))
@@ -105,6 +95,16 @@ record PrintPlacementPlan(
                 return PrintPlacementResult.cancelled(false);
             }
         }
+        if (action instanceof IronTrapdoorDebugAction debug
+                && !executor.actionBroker.setQueueValidity(() ->
+                        context.client.player == player
+                        && executor.litematica.schematicWorld() == context.schematic
+                        && ConfigUtils.canInteracted(blockPos)
+                        && !executor.hudStats.isPrintPlacementPending(blockPos)
+                        && debug.canSend(context))) {
+            executor.actionBroker.cancelQueue();
+            return PrintPlacementResult.cancelled(false);
+        }
         int[] diodeSequence = !warehousePlace && (diodeAdjustment || taskAction == null && !(action instanceof ClickAction)
                 && (context.requiredState.is(Blocks.REPEATER) || context.requiredState.is(Blocks.COMPARATOR)))
                 ? new int[1] : null;
@@ -113,7 +113,7 @@ record PrintPlacementPlan(
         } else if (diodeSequence != null) {
             executor.actionBroker.onQueuedUseItemOnSent(sequence -> diodeSequence[0] = sequence);
         }
-        if (hitModifier != null && !passiveItemAdjustment) {
+        if (hitModifier != null && !passiveItemAdjustment && !(action instanceof IronTrapdoorDebugAction)) {
             executor.actionBroker.useProtocolHitModifier(hitModifier);
         }
         if (action.requiresExactLook()) {

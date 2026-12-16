@@ -19,6 +19,8 @@ import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 
 import java.util.List;
 
@@ -33,7 +35,9 @@ class StairTrapdoorPlacementTest {
         @Override public FluidState getFluidState(BlockPos pos) { return getBlockState(pos).getFluidState(); }
     }
 
-    @Test void vanillaResolvesTheRequestedHalfAndFacingWithAndWithoutSupport() throws Exception {
+    @ParameterizedTest
+    @EnumSource(value = Direction.class, names = {"NORTH", "SOUTH", "EAST", "WEST"})
+    void vanillaResolvesTheRequestedHalfAndFacingWithAndWithoutSupport(Direction facing) throws Exception {
         boolean air = Configs.Print.PLACE_IN_AIR.getBooleanValue();
         try (var f = new WaterSupportRegressionTest.WaterFixture()) {
             var level = f.allocate(PlacementLevel.class);
@@ -41,7 +45,7 @@ class StairTrapdoorPlacementTest {
             var guides = new Guides();
             for (var block : List.of(Blocks.OAK_STAIRS, Blocks.OAK_TRAPDOOR)) {
                 for (Half half : Half.values()) {
-                    var goal = block.defaultBlockState().setValue(HALF, half).setValue(HORIZONTAL_FACING, Direction.NORTH);
+                    var goal = block.defaultBlockState().setValue(HALF, half).setValue(HORIZONTAL_FACING, facing);
                     f.setSchematicTarget(POS, goal);
                     Direction vertical = half == Half.TOP ? Direction.UP : Direction.DOWN;
                     for (Direction side : Direction.values()) {
@@ -51,7 +55,7 @@ class StairTrapdoorPlacementTest {
                         if (!inAir) f.setCurrentState(POS.relative(side), Blocks.STONE.defaultBlockState());
                         var action = guides.buildAction(f.context(POS)).orElseThrow();
                         var support = action.getValidSide(level, POS);
-                        if (side.getAxis().isHorizontal() && block == Blocks.OAK_TRAPDOOR && side != Direction.SOUTH) {
+                        if (side.getAxis().isHorizontal() && block == Blocks.OAK_TRAPDOOR && side != facing.getOpposite()) {
                             assertNull(support);
                             continue;
                         }
@@ -110,6 +114,23 @@ class StairTrapdoorPlacementTest {
         } finally {
             Configs.Print.PLACE_IN_AIR.setBooleanValue(air);
             Configs.Print.PRINT_FORCED_SNEAK.setBooleanValue(sneak);
+        }
+    }
+
+    @Test void protectedIronTrapdoorNeverEntersFullGuideBreakQueue() throws Exception {
+        boolean old = Configs.Print.BREAK_WRONG_STATE_BLOCK.getBooleanValue();
+        try (var f = new WaterSupportRegressionTest.WaterFixture()) {
+            Configs.Print.BREAK_WRONG_STATE_BLOCK.setBooleanValue(true);
+            Configs.Print.PRINT_ICE_FOR_WATER.setBooleanValue(false);
+            var goal = Blocks.IRON_TRAPDOOR.defaultBlockState()
+                    .setValue(HORIZONTAL_FACING, Direction.NORTH)
+                    .setValue(POWERED, true).setValue(OPEN, true).setValue(WATERLOGGED, true);
+            f.setSchematicTarget(POS, goal);
+            f.setCurrentState(POS, goal.setValue(HORIZONTAL_FACING, Direction.SOUTH));
+            assertTrue(new Guides().buildAction(f.context(POS), pos -> true).isEmpty());
+            assertFalse(f.runtime.interactionUtils().isBreakPending(POS));
+        } finally {
+            Configs.Print.BREAK_WRONG_STATE_BLOCK.setBooleanValue(old);
         }
     }
 

@@ -18,7 +18,8 @@ public class LeverGuide extends Guide {
 
     @Override
     protected Result onBuildActionWrongState(BlockMatchResult state) {
-        if (!getProperty(requiredState, LeverBlock.POWERED).equals(getProperty(currentState, LeverBlock.POWERED))) {
+        // 右键只能切换电源，安装面或朝向不符时可能接通另一条线路。
+        if (currentState.cycle(LeverBlock.POWERED).equals(requiredState)) {
             return Result.success(new ClickAction());
         }
         return Result.SKIP;

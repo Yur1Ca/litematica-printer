@@ -27,8 +27,18 @@ public class SlabGuide extends Guide {
     @Override
     protected Result onBuildActionMissingBlock(BlockMatchResult state) {
         // 双层缺失时先铺下半砖，已有半砖的合并由 onBuildActionWrongState 处理。
-        return Result.success(new Action().setSides(
-                PrinterUtils.getSlabSides(level, blockPos, slabType, slabType == SlabType.DOUBLE)));
+        var sides = PrinterUtils.getSlabSides(level, blockPos, slabType, slabType == SlabType.DOUBLE);
+        Action action = new Action();
+        if (action.clicksSupportBlock()) {
+            // 点击同材半砖的缺口会合并支撑格，原版不会把物品放进目标格。
+            SlabType firstHalf = slabType == SlabType.TOP ? SlabType.TOP : SlabType.BOTTOM;
+            Direction side = firstHalf == SlabType.TOP ? Direction.UP : Direction.DOWN;
+            var support = level.getBlockState(blockPos.relative(side));
+            if (support.is(requiredBlock) && support.getValue(SlabBlock.TYPE) == firstHalf) {
+                sides.remove(side);
+            }
+        }
+        return Result.success(action.setSides(sides));
     }
 
     @Override
@@ -40,6 +50,7 @@ public class SlabGuide extends Guide {
         if (slabType == SlabType.DOUBLE) {
             if (currentState.hasProperty(SlabBlock.TYPE)) {
                 SlabType current = getProperty(currentState, SlabBlock.TYPE).orElse(SlabType.BOTTOM);
+                if (current == SlabType.DOUBLE) return Result.SKIP;
                 // 点击面应该是当前台阶的「缺失面」：BOTTOM 台阶缺上方 → 点 UP，TOP 台阶缺下方 → 点 DOWN
                 Direction clickFace = current == SlabType.BOTTOM ? Direction.UP : Direction.DOWN;
                 return Result.success(new ClickAction()

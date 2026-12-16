@@ -21,10 +21,16 @@ import net.minecraft.core.Direction;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.level.block.AbstractFurnaceBlock;
+import net.minecraft.world.level.block.BarrelBlock;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.DispenserBlock;
 import net.minecraft.world.level.block.FallingBlock;
 import net.minecraft.world.level.block.SignBlock;
+import net.minecraft.world.level.block.StairBlock;
+import net.minecraft.world.level.block.TrapDoorBlock;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
 
@@ -52,7 +58,7 @@ record PrintPlacementPlan(
         int rejectedIceNonce
 ) {
     PrintPlacementResult send(boolean passiveItemAdjustment) {
-        boolean useShift = getUseShift(context, action, side);
+        boolean useShift = getUseShift(context, action, side, requiredItems);
         if (!action.queueAction(executor.actionBroker, blockPos, side, useShift, context.client.player, requiredItems)) {
             executor.hudStats.recordDeferred(HudStatsManager.Mode.PRINT, HudStatus.ACTION_QUEUE_BUSY);
             return PrintPlacementResult.cancelled(true);
@@ -258,9 +264,17 @@ record PrintPlacementPlan(
                 && collisionFree.getAsBoolean();
     }
 
-    private static boolean getUseShift(SchematicBlockContext context, Action action, Direction side) {
+    private static boolean getUseShift(SchematicBlockContext context, Action action, Direction side, Item[] items) {
         if (action.getShift() != null) {
             return action.getShift();
+        }
+        // 借用备选支撑时避免误触已有设备。造水用的临时冰沿用原逻辑。
+        Block block = context.requiredState.getBlock();
+        if (action.getClass() == Action.class && action.clicksSupportBlock() && items.length == 1 && items[0] == block.asItem()) {
+            if ((block instanceof StairBlock || block instanceof TrapDoorBlock) && side.getAxis().isHorizontal()) return true;
+            if (block instanceof AbstractFurnaceBlock && side != context.requiredState.getValue(BlockStateProperties.HORIZONTAL_FACING)
+                    || (block instanceof BarrelBlock || block instanceof DispenserBlock)
+                    && side != context.requiredState.getValue(BlockStateProperties.FACING)) return true;
         }
         return (Implementation.isInteractive(context.level.getBlockState(context.blockPos.relative(side)).getBlock())
                 && !(action instanceof ClickAction))

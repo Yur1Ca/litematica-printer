@@ -1,5 +1,6 @@
 package me.aleksilassila.litematica.printer.guide.guides;
 
+import me.aleksilassila.litematica.printer.config.Configs;
 import me.aleksilassila.litematica.printer.enums.BlockMatchResult;
 import me.aleksilassila.litematica.printer.guide.Guide;
 import me.aleksilassila.litematica.printer.guide.Result;
@@ -32,16 +33,8 @@ public class ChestGuide extends Guide {
         Direction facingOpposite = facing.getOpposite();
         ChestType chestType = getProperty(requiredState, BlockStateProperties.CHEST_TYPE).orElse(ChestType.SINGLE);
 
-        Map<Direction, Vec3> noChestSides = new HashMap<>();
-        for (Direction side : Direction.values()) {
-            if (side.getAxis().isHorizontal()
-                    && level.getBlockState(blockPos.relative(side)).getBlock() instanceof ChestBlock) {
-                continue;
-            }
-            noChestSides.put(side, Vec3.ZERO);
-        }
-
         if (chestType == ChestType.SINGLE) {
+            var noChestSides = unpairedSides(blockPos);
             // 有水平方向的箱子邻居 → 潜行放置（防止自动合并）
             boolean hasChestNeighbor = Direction.Plane.HORIZONTAL.stream()
                     .anyMatch(s -> !noChestSides.containsKey(s));
@@ -59,29 +52,46 @@ public class ChestGuide extends Guide {
         BlockState actualPartner = level.getBlockState(partnerPos);
         DoubleChestStep step = chooseDoubleChestStep(requiredState, expectedPartner, actualPartner,
                 blockPos, partnerPos);
-        if (step == DoubleChestStep.WAIT) return Result.SKIP;
         if (step == DoubleChestStep.JOIN_PARTNER) {
             // Click the matching partner, which may already have its half set by the placement protocol.
             return Result.success(new Action().setSides(partnerDir).setRequiresSupport()
                     .setLookDirection(facingOpposite).setShift());
         }
-        // A missing partner must not make this half merge with an unrelated adjacent chest.
-        return Result.success(new Action().setSides(noChestSides)
-                .setLookDirection(facingOpposite).setShift());
+        if (step == DoubleChestStep.WAIT) {
+            // 两格都空，且原先优先的一侧没有可用支撑时，才改由另一侧起放。
+            if (Configs.Print.PLACE_IN_AIR.getBooleanValue() || !currentState.isAir() || !actualPartner.isAir()
+                    || !isMatchingPartner(requiredState, expectedPartner)
+                    || new Action().setSides(unpairedSides(partnerPos)).getValidSide(level, partnerPos) != null) {
+                return Result.SKIP;
+            }
+        }
+        Action first = new Action().setSides(unpairedSides(blockPos)).setLookDirection(facingOpposite).setShift();
+        if (step == DoubleChestStep.WAIT && first.getValidSide(level, blockPos) == null) return Result.SKIP;
+        return Result.success(first);
+    }
+
+    private Map<Direction, Vec3> unpairedSides(BlockPos pos) {
+        Map<Direction, Vec3> sides = new HashMap<>();
+        for (Direction side : Direction.values()) {
+            if (side.getAxis().isHorizontal()
+                    && level.getBlockState(pos.relative(side)).getBlock() instanceof ChestBlock) continue;
+            sides.put(side, Vec3.ZERO);
+        }
+        return sides;
+    }
+
+    private static boolean isMatchingPartner(BlockState required, BlockState partner) {
+        return partner.getBlock() instanceof ChestBlock && partner.getBlock() == required.getBlock()
+                && partner.getValue(ChestBlock.FACING) == required.getValue(ChestBlock.FACING)
+                && partner.getValue(ChestBlock.TYPE) == (required.getValue(ChestBlock.TYPE) == ChestType.LEFT
+                        ? ChestType.RIGHT : ChestType.LEFT);
     }
 
     static DoubleChestStep chooseDoubleChestStep(BlockState required, BlockState expectedPartner,
                                                  BlockState actualPartner,
                                                  BlockPos targetPos,
                                                  BlockPos partnerPos) {
-        if (!(expectedPartner.getBlock() instanceof ChestBlock)
-                || expectedPartner.getBlock() != required.getBlock()
-                || expectedPartner.getValue(ChestBlock.FACING) != required.getValue(ChestBlock.FACING)
-                || expectedPartner.getValue(BlockStateProperties.CHEST_TYPE)
-                != (required.getValue(BlockStateProperties.CHEST_TYPE) == ChestType.LEFT
-                        ? ChestType.RIGHT : ChestType.LEFT)) {
-            return DoubleChestStep.WAIT;
-        }
+        if (!isMatchingPartner(required, expectedPartner)) return DoubleChestStep.WAIT;
         if (actualPartner.getBlock() != required.getBlock()) {
             return targetPos.getX() < partnerPos.getX() || targetPos.getZ() < partnerPos.getZ()
                     ? DoubleChestStep.FIRST_HALF : DoubleChestStep.WAIT;

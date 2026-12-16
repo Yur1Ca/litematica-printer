@@ -9,8 +9,8 @@ import me.aleksilassila.litematica.printer.printer.action.ClickAction;
 import net.minecraft.core.Direction;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.TrapDoorBlock;
-import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.level.block.state.properties.Half;
+import net.minecraft.world.phys.Vec3;
 
 /**
  * 活板门
@@ -27,21 +27,24 @@ public class TrapDoorGuide extends Guide {
         Half half = getProperty(requiredState, TrapDoorBlock.HALF).orElse(Half.BOTTOM);
         if (facing == null) return Result.SKIP;
 
-        Direction side = half == Half.TOP ? Direction.UP : Direction.DOWN;
-        return Result.success(new Action()
-                .setSides(side)
-                .setLookDirection(facing.getOpposite()));
+        Direction vertical = half == Half.TOP ? Direction.UP : Direction.DOWN;
+        Action action = new Action().setSides(vertical).setLookDirection(facing.getOpposite());
+        if (action.clicksSupportBlock()) {
+            // 优先使用原来的上下支撑。侧放时由点击面决定朝向。
+            action.getSides().put(facing.getOpposite(), new Vec3(0, half == Half.TOP ? 0.75 : -0.75, 0));
+        }
+        return Result.success(action);
     }
 
     @Override
     protected Result onBuildActionWrongState(BlockMatchResult state) {
-        // 铁活板门无法手动交互
-        if (requiredState.is(Blocks.IRON_TRAPDOOR)) {
+        // A hand toggle changes OPEN only and preserves any water in the trapdoor.
+        if (requiredState.is(Blocks.IRON_TRAPDOOR)
+                || requiredState.getValue(TrapDoorBlock.FACING) != currentState.getValue(TrapDoorBlock.FACING)
+                || requiredState.getValue(TrapDoorBlock.HALF) != currentState.getValue(TrapDoorBlock.HALF)) {
             return Result.SKIP;
         }
-        // 开关状态不一致 → 右键点击切换
-        if (!getProperty(requiredState, TrapDoorBlock.OPEN)
-                .equals(getProperty(currentState, BlockStateProperties.OPEN))) {
+        if (!requiredState.getValue(TrapDoorBlock.OPEN).equals(currentState.getValue(TrapDoorBlock.OPEN))) {
             return Result.success(new ClickAction());
         }
         return Result.SKIP;

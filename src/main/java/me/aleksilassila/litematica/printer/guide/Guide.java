@@ -12,7 +12,9 @@ import net.minecraft.tags.FluidTags;
 import net.minecraft.world.level.block.*;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+import net.minecraft.world.level.block.state.properties.BooleanProperty;
 import net.minecraft.world.level.block.state.properties.DoubleBlockHalf;
+import org.jetbrains.annotations.Nullable;
 
 public abstract class Guide extends BlockStateUtils {
     protected final SchematicBlockContext context;
@@ -37,6 +39,12 @@ public abstract class Guide extends BlockStateUtils {
         this.requiredState = context.requiredState;
     }
 
+    // 仅用于判断设备安装是否正确。侦测器正面的输入仍需完整比较。
+    protected static @Nullable BooleanProperty deviceSignal(Block block) {
+        return block instanceof HopperBlock ? HopperBlock.ENABLED
+                : block instanceof ButtonBlock ? ButtonBlock.POWERED : null;
+    }
+
     /**
      * 构建 Action 的入口方法。
      */
@@ -47,8 +55,10 @@ public abstract class Guide extends BlockStateUtils {
         }
 
         if (state == BlockMatchResult.MISSING) {
-            // 水相关方块由 WaterGuide 特判处理，不能在这里提前拦掉
-            if (!BlockStateUtils.isWaterBlock(requiredState) && !requiredState.canSurvive(level, blockPos)) {
+            // 大垂滴叶先放叶片，再向上叠放才会把下面的叶片变成茎。
+            BlockState initial = requiredState.is(Blocks.BIG_DRIPLEAF_STEM)
+                    ? Blocks.BIG_DRIPLEAF.defaultBlockState() : requiredState;
+            if (!BlockStateUtils.isWaterBlock(initial) && !initial.canSurvive(level, blockPos)) {
                 return Result.PASS;
             }
             // 双格方块的上半部分由下半部分生成，缺失时不独立放置

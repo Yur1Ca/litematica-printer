@@ -27,17 +27,16 @@ public class FenceGateGuide extends Guide {
 
     @Override
     protected Result onBuildActionWrongState(BlockMatchResult state) {
-        Direction facing = getProperty(requiredState, FenceGateBlock.FACING).orElseThrow();
-
-        Direction currentFacing = getProperty(currentState, BlockStateProperties.HORIZONTAL_FACING).orElse(null);
-        boolean openMismatch = getProperty(requiredState, BlockStateProperties.OPEN)
-                .map(open -> !open.equals(getProperty(currentState, BlockStateProperties.OPEN).orElse(null)))
-                .orElse(false);
-
-        if (facing.getOpposite() == currentFacing || openMismatch) {
+        Direction facing = requiredState.getValue(FenceGateBlock.FACING);
+        Direction currentFacing = currentState.getValue(FenceGateBlock.FACING);
+        // 原版只在开门时根据视角反转朝向，无法改变门轴。
+        if (facing.getAxis() != currentFacing.getAxis()) return Result.SKIP;
+        boolean open = currentState.getValue(BlockStateProperties.OPEN);
+        if (facing != currentFacing || open != requiredState.getValue(BlockStateProperties.OPEN)) {
             return Result.success(new ClickAction()
                     .setSides(facing.getOpposite())
-                    .setLookDirection(facing));
+                    .setLookDirection(facing)
+                    .setNeedWaitModifyLook(!open));
         }
         return Result.SKIP;
     }

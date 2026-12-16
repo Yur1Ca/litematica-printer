@@ -10,9 +10,6 @@ import net.minecraft.world.level.block.StairBlock;
 import net.minecraft.world.level.block.state.properties.Half;
 import net.minecraft.world.phys.Vec3;
 
-import java.util.HashMap;
-import java.util.Map;
-
 /**
  * 楼梯
  */
@@ -35,15 +32,15 @@ public class StairGuide extends Guide {
         Half half = getProperty(requiredState, StairBlock.HALF).orElse(null);
         if (facing == null || half == null) return Result.PASS;
 
-        Map<Direction, Vec3> sides = new HashMap<>();
-        if (half == Half.BOTTOM) {
-            sides.put(Direction.DOWN, Vec3.ZERO);
-            sides.put(facing, Vec3.ZERO);
-        } else {
-            sides.put(Direction.UP, new Vec3(0, 0.75, 0));
-            sides.put(facing.getOpposite(), new Vec3(0, 0.75, 0));
-        }
+        Action action = new Action().setLookDirection(facing);
+        Direction vertical = half == Half.TOP ? Direction.UP : Direction.DOWN;
+        if (!action.clicksSupportBlock()) return Result.success(action.setSides(vertical));
 
-        return Result.success(new Action().setSides(sides).setLookDirection(facing));
+        // 保留原来的两个支撑面及优先级，其余侧面只作备选。楼梯朝向由视角决定。
+        if (half == Half.TOP) action.setSides(vertical, facing.getOpposite());
+        else action.setSides(facing, vertical);
+        Vec3 lateral = new Vec3(0, half == Half.TOP ? 0.75 : -0.75, 0);
+        for (Direction side : Direction.Plane.HORIZONTAL) action.getSides().put(side, lateral);
+        return Result.success(action);
     }
 }

@@ -72,6 +72,15 @@ class StateAdjustmentGuardRegressionTest {
         }
     }
     @Test void portalIgnitionRequiresSchematicAxisAndEmptyInterior() throws Exception {
+        //#if MC >= 260300
+        //$ var obsidian = net.minecraft.core.registries.BuiltInRegistries.BLOCK.wrapAsHolder(Blocks.OBSIDIAN);
+        //$ var oldTags = obsidian.tags().toList();
+        //$ var portalTags = new java.util.ArrayList<>(oldTags);
+        //$ if (!portalTags.contains(net.minecraft.tags.BlockTags.NETHER_PORTAL_FRAME)) {
+        //$     portalTags.add(net.minecraft.tags.BlockTags.NETHER_PORTAL_FRAME);
+        //$ }
+        //$ WaterSupportRegressionTest.WaterFixture.bindTags(obsidian, portalTags);
+        //#endif
         try (var f = new WaterSupportRegressionTest.WaterFixture()) {
             var goal = Blocks.NETHER_PORTAL.defaultBlockState()
                     .setValue(BlockStateProperties.HORIZONTAL_AXIS, Direction.Axis.X);
@@ -89,7 +98,16 @@ class StateAdjustmentGuardRegressionTest {
             f.setSchematicTarget(POS, goal);
             assertTrue(new me.aleksilassila.litematica.printer.guide.guides.NetherPortalGuide(f.context(POS))
                     .buildAction(BlockMatchResult.MISSING).hasAction());
+            // Obstructions must not be ignited even on the correct axis.
+            f.setCurrentState(POS.east().above(), Blocks.STONE.defaultBlockState());
+            assertFalse(new me.aleksilassila.litematica.printer.guide.guides.NetherPortalGuide(f.context(POS))
+                    .buildAction(BlockMatchResult.MISSING).hasAction());
         }
+        //#if MC >= 260300
+        //$ finally {
+        //$     WaterSupportRegressionTest.WaterFixture.bindTags(obsidian, oldTags);
+        //$ }
+        //#endif
     }
 
     private static void buildPortalFrame(WaterSupportRegressionTest.WaterFixture f, Direction horizontal) {

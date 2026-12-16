@@ -872,8 +872,10 @@ class MineSelectionRefreshTest {
             })) {
                 var adapter = new me.aleksilassila.litematica.printer.integration.tweakeroo.TweakerooAdapter();
                 assertTrue(adapter.isDurabilityGuardActive());
+                int reads = bindings.guardReads;
                 assertFalse(adapter.isCurrentToolUsable(wornPick));
                 assertTrue(adapter.isCurrentToolUsable(shovel));
+                assertEquals(2, bindings.guardReads - reads, "Read the live swap toggle once per tool check");
                 f.candidates.beginTick();
                 f.callToolSession("beginTick");
 
@@ -1125,6 +1127,7 @@ class MineSelectionRefreshTest {
     /** Real adapter/durability checks with only optional-mod reflection endpoints simulated. */
     private static final class DurabilityGuardBindings implements AutoCloseable {
         private static java.util.function.Consumer<BlockPos> switchAction;
+        int guardReads;
         final List<BlockPos> switches = new java.util.ArrayList<>();
         final Object loader = net.fabricmc.loader.api.FabricLoader.getInstance();
         final Object previousModMap;
@@ -1146,7 +1149,13 @@ class MineSelectionRefreshTest {
             }
             var enabled = new fi.dy.masa.malilib.config.options.ConfigBoolean("testDurability", true);
             set(null, utils, "tweakToolSwitchEnum", enabled);
-            set(null, utils, "tweakSwapAlmostBrokenToolsEnum", enabled);
+            set(null, utils, "tweakSwapAlmostBrokenToolsEnum",
+                    new fi.dy.masa.malilib.config.options.ConfigBoolean("testSwap", true) {
+                        @Override public boolean getBooleanValue() {
+                            guardReads++;
+                            return super.getBooleanValue();
+                        }
+                    });
             set(null, utils, "getBooleanValueMethod", enabled.getClass().getMethod("getBooleanValue"));
             var effective = DurabilityGuardBindings.class.getDeclaredMethod("switchEffective", BlockPos.class);
             effective.setAccessible(true);

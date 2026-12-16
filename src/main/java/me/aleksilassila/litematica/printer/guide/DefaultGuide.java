@@ -5,6 +5,7 @@ import me.aleksilassila.litematica.printer.config.Configs;
 import me.aleksilassila.litematica.printer.enums.BlockMatchResult;
 import me.aleksilassila.litematica.printer.printer.SchematicBlockContext;
 import me.aleksilassila.litematica.printer.printer.action.Action;
+import me.aleksilassila.litematica.printer.utils.ConfigUtils;
 import me.aleksilassila.litematica.printer.utils.InteractionUtils;
 import net.minecraft.core.Direction;
 import net.minecraft.world.item.Items;
@@ -12,6 +13,8 @@ import net.minecraft.world.level.block.*;
 import net.minecraft.world.level.block.state.properties.AttachFace;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.level.block.state.properties.Half;
+import net.minecraft.world.level.block.state.properties.Property;
+import net.minecraft.world.phys.Vec3;
 
 /**
  * 通用兜底指南。
@@ -98,6 +101,11 @@ public class DefaultGuide extends Guide {
                     }
                     action.setSides(entityFacing).setLookDirection(entityFacing.getOpposite());
                 }
+                // 这些方块只按视角定向。保留原先的首选面，缺少支撑或超距时再借其他面。
+                if ((requiredBlock instanceof AbstractFurnaceBlock || requiredBlock instanceof BarrelBlock
+                        || requiredBlock instanceof DispenserBlock) && action.clicksSupportBlock()) {
+                    for (Direction side : Direction.values()) action.getSides().putIfAbsent(side, Vec3.ZERO);
+                }
             }
             // 普通观察器、楼梯、栅栏门：看正向
             if (requiredBlock instanceof ObserverBlock
@@ -141,10 +149,21 @@ public class DefaultGuide extends Guide {
         if (!Configs.Print.BREAK_WRONG_STATE_BLOCK.getBooleanValue() || shouldIgnoreWrongStateBreak()) {
             return Result.PASS;
         }
+        var signal = deviceSignal(requiredBlock);
+        if (signal != null && statesEqualIgnoreProperties(requiredState, currentState, signal)) return Result.SKIP;
         if (InteractionUtils.canBreakBlock(blockPos) && InteractionUtils.breakRestriction(currentState)) {
-            InteractionUtils.getRuntime().add(context);
+            if (signal == null) InteractionUtils.getRuntime().add(context);
+            else InteractionUtils.getRuntime().add(blockPos, () -> stillNeedsDeviceRepair(signal), () -> { });
         }
         return Result.PASS;
+    }
+
+    private boolean stillNeedsDeviceRepair(Property<?> signal) {
+        if (!Configs.Print.BREAK_WRONG_STATE_BLOCK.getBooleanValue() || !ConfigUtils.isEnable() || !ConfigUtils.isPrintMode()
+                || client.level != level || !level.hasChunk(blockPos.getX() >> 4, blockPos.getZ() >> 4)
+                || !schematic.getBlockState(blockPos).equals(requiredState)) return false;
+        var actual = level.getBlockState(blockPos);
+        return actual.is(requiredBlock) && !statesEqualIgnoreProperties(requiredState, actual, signal);
     }
 
     private boolean shouldIgnoreWrongStateBreak() {

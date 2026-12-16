@@ -7,6 +7,7 @@ import me.aleksilassila.litematica.printer.printer.SchematicBlockContext;
 import me.aleksilassila.litematica.printer.printer.action.Action;
 import me.aleksilassila.litematica.printer.config.Configs;
 import me.aleksilassila.litematica.printer.utils.ConfigUtils;
+import me.aleksilassila.litematica.printer.utils.mods.LitematicaUtils;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.world.level.block.EndRodBlock;
@@ -33,6 +34,12 @@ public class RodGuide extends Guide {
             if (forwardState.is(requiredBlock)
                     && getProperty(forwardState, EndRodBlock.FACING).orElseThrow() == facing.getOpposite()) {
                 return Result.success(new Action().setSides(facing));
+            }
+            // 原版会在同向末地烛上续接时翻转新方块，只有方向协议能覆盖这次翻转。
+            BlockState behind = level.getBlockState(blockPos.relative(facing.getOpposite()));
+            if (behind.is(requiredBlock) && behind.getValue(EndRodBlock.FACING) == facing
+                    && LitematicaUtils.usePrecisionPlacement(blockPos, requiredState) == null) {
+                return Result.SKIP;
             }
             // 投影中前面有同向末地烛 → 等待
             BlockState forwardSchematic = schematic.getBlockState(forwardPos);

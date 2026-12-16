@@ -6,6 +6,7 @@ import me.aleksilassila.litematica.printer.guide.Result;
 import me.aleksilassila.litematica.printer.printer.SchematicBlockContext;
 import me.aleksilassila.litematica.printer.printer.action.Action;
 import me.aleksilassila.litematica.printer.printer.action.ClickAction;
+import me.aleksilassila.litematica.printer.utils.mods.LitematicaUtils;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.world.level.block.Blocks;
@@ -16,9 +17,6 @@ import net.minecraft.world.level.block.state.properties.DoorHingeSide;
 import net.minecraft.world.level.block.state.properties.DoubleBlockHalf;
 import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
-
-import java.util.HashMap;
-import java.util.Map;
 
 /**
  * 门放置
@@ -51,17 +49,12 @@ public class DoorGuide extends Guide {
 
         BlockPos upperPos = blockPos.above();
 
-        // 铰链侧
-        Direction hingeSide = facing.getCounterClockWise();
-        double offset = doorHinge == DoorHingeSide.RIGHT ? 0.25 : -0.25;
-        Vec3 hingeVec = facing.getAxis() == Direction.Axis.X
-                ? new Vec3(0, 0, offset)
-                : new Vec3(offset, 0, 0);
-
-        Map<Direction, Vec3> sides = new HashMap<>();
-        sides.put(hingeSide, Vec3.ZERO);
-        sides.put(Direction.DOWN, hingeVec);
-        sides.put(facing, hingeVec);
+        // Use the floor as the click target so the lateral hit offset is preserved.
+        // Vanilla chooses RIGHT on a tie when the hit is toward clockwise(facing).
+        // Supply a world-axis offset; dispatch scales it by 0.5 without rotating it.
+        Direction hitSide = doorHinge == DoorHingeSide.RIGHT
+                ? facing.getClockWise() : facing.getCounterClockWise();
+        Vec3 hingeVec = new Vec3(hitSide.getStepX() * 0.25, 0, hitSide.getStepZ() * 0.25);
 
         // 检查左右方块占用情况，决定是否可以放置
         Direction left = facing.getCounterClockWise();
@@ -81,18 +74,37 @@ public class DoorGuide extends Guide {
         boolean isRightDoor = rightState.getBlock() instanceof DoorBlock
                 && getProperty(rightState, BlockStateProperties.DOUBLE_BLOCK_HALF).orElse(null) == DoubleBlockHalf.LOWER;
 
-        boolean canPlace = (doorHinge == DoorHingeSide.RIGHT && ((isLeftDoor && !isRightDoor) || occupancy > 0))
-                || (doorHinge == DoorHingeSide.LEFT && ((isRightDoor && !isLeftDoor) || occupancy < 0))
-                || (occupancy == 0 && (isLeftDoor == isRightDoor));
+        if (resolveHinge(occupancy, isLeftDoor, isRightDoor, doorHinge) != doorHinge
+                && !LitematicaUtils.canSetDoorHinge()) {
+            // Do not fall through to DefaultGuide, which ignores the hinge.
+            return Result.SKIP;
+        }
 
-        return Result.resultIf(canPlace,
-                new Action().setSides(sides).setLookDirection(facing).setRequiresSupport());
+        return Result.success(new Action().setSides(Direction.DOWN, hingeVec)
+                .setLookDirection(facing).setRequiresSupport());
+    }
+
+    // Mirrors vanilla DoorBlock's neighbor precedence; the click decides only on a tie.
+    static DoorHingeSide resolveHinge(int occupancy, boolean leftDoor, boolean rightDoor,
+                                      DoorHingeSide hitHinge) {
+        if ((!leftDoor || rightDoor) && occupancy <= 0) {
+            if ((!rightDoor || leftDoor) && occupancy >= 0) {
+                return hitHinge;
+            }
+            return DoorHingeSide.LEFT;
+        }
+        return DoorHingeSide.RIGHT;
     }
 
     @Override
     protected Result onBuildActionWrongState(BlockMatchResult state) {
         // 铁门 / 铁活板门无法手动交互
         if (requiredState.is(Blocks.IRON_DOOR) || requiredState.is(Blocks.IRON_TRAPDOOR)) {
+            return Result.SKIP;
+        }
+        if (!getProperty(requiredState, DoorBlock.FACING).equals(getProperty(currentState, DoorBlock.FACING))
+                || !getProperty(requiredState, BlockStateProperties.DOOR_HINGE)
+                .equals(getProperty(currentState, BlockStateProperties.DOOR_HINGE))) {
             return Result.SKIP;
         }
         // 开关状态不一致 → 右键点击切换

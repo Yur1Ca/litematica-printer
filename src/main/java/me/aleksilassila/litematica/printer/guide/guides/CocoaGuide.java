@@ -19,7 +19,10 @@ public class CocoaGuide extends Guide {
     @Override
     protected Result onBuildActionMissingBlock(BlockMatchResult state) {
         var cocoaFacing = getProperty(requiredState, CocoaBlock.FACING).orElseThrow();
-        return Result.success(new Action().setSides(cocoaFacing));
+        Action action = new Action().setSides(cocoaFacing);
+        // 点击可替换的目标格时，原版按视角选择第一根可附着的原木。
+        if (!action.clicksSupportBlock()) action.setLookDirection(cocoaFacing);
+        return Result.success(action);
     }
 
     @Override

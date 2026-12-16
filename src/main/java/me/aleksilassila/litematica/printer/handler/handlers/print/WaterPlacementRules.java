@@ -1,6 +1,7 @@
 package me.aleksilassila.litematica.printer.handler.handlers.print;
 
 import me.aleksilassila.litematica.printer.config.Configs;
+import me.aleksilassila.litematica.printer.guide.guides.ClimbingPlantGuide;
 import me.aleksilassila.litematica.printer.printer.SchematicBlockContext;
 import me.aleksilassila.litematica.printer.printer.action.Action;
 import me.aleksilassila.litematica.printer.utils.minecraft.BlockStateUtils;
@@ -160,7 +161,9 @@ final class WaterPlacementRules {
 
     static boolean isWorkflowComplete(BlockState requiredState, BlockState currentState) {
         if (isWaterloggedTarget(requiredState)) {
-            return currentState.getBlock() == requiredState.getBlock() && isWaterloggedTarget(currentState);
+            // 同向的临时叶片此时已含水，叠放上一片后才会变成茎。
+            return isWaterloggedTarget(currentState) && (currentState.getBlock() == requiredState.getBlock()
+                    || ClimbingPlantGuide.isStemLeaf(requiredState, currentState));
         }
         return BlockStateUtils.isCorrectWaterLevel(requiredState, currentState);
     }

@@ -190,12 +190,13 @@ final class BedrockCleanupCoordinator {
     }
 
     // Only defer definite conflicts. A queued piston or support may still be reusable.
-    BlockPos pendingPlanConflict(BedrockCandidatePlan plan, boolean checkPower) {
-        if (this.client.level == null || plan.placement() == null) return null;
+    BlockPos pendingPlanConflict(BedrockCandidatePlan plan, BedrockTorchPlacement placement, boolean checkPower) {
+        if (this.client.level == null || placement == null) return null;
         BlockPos blocker = this.firstPending(plan.structuralPositions(), plan.pos());
-        if (blocker == null) blocker = this.firstPending(plan.powerReservationPositions(), plan.pos());
-        if (blocker != null || !checkPower) return blocker;
-        return this.pendingPowerConflict(plan.layout().getPistonPos(), plan.placement().getTorchPos());
+        if (blocker != null) return blocker;
+        if (this.awaitingCleanupAt(placement.getSupportPos())) return placement.getSupportPos();
+        if (this.awaitingCleanupAt(placement.getTorchPos())) return placement.getTorchPos();
+        return checkPower ? this.pendingPowerConflict(plan.layout().getPistonPos(), placement.getTorchPos()) : null;
     }
 
     private BlockPos firstPending(Iterable<BlockPos> positions, BlockPos target) {

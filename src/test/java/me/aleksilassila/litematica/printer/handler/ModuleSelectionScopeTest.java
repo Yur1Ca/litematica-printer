@@ -118,6 +118,32 @@ class ModuleSelectionScopeTest {
     }
 
     @Test
+    void oneSchematicPassSharesPlacementBoundsAndTheNextPassSeesChanges() throws Exception {
+        var placements = DataManager.getSchematicPlacementManager().getAllSchematicsPlacements();
+        var previous = List.copyOf(placements);
+        boolean rendering = fi.dy.masa.litematica.config.Configs.Visuals.ENABLE_RENDERING.getBooleanValue();
+        try (var fixture = new SelectionFixture(true)) {
+            fi.dy.masa.litematica.config.Configs.Visuals.ENABLE_RENDERING.setBooleanValue(true);
+            placements.clear();
+            placements.add(oneBlockPlacement(FIRST));
+            fixture.scope.beginScan();
+            try {
+                var boxes = fixture.scope.boxes(INTERACTION_BOX);
+                assertEquals(List.of(new PrinterBox(FIRST)), boxes);
+                placements.clear();
+                assertSame(boxes, fixture.scope.boxes(sameInteractionBox()));
+            } finally {
+                fixture.scope.endScan();
+            }
+            assertTrue(fixture.scope.boxes(INTERACTION_BOX).isEmpty());
+        } finally {
+            placements.clear();
+            placements.addAll(previous);
+            fi.dy.masa.litematica.config.Configs.Visuals.ENABLE_RENDERING.setBooleanValue(rendering);
+        }
+    }
+
+    @Test
     void movingAndHidingAPlacementSubregionRefreshesTheSchematicScanScope() throws Exception {
         var placements = DataManager.getSchematicPlacementManager().getAllSchematicsPlacements();
         var previousPlacements = List.copyOf(placements);

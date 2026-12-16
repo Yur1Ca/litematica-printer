@@ -167,8 +167,11 @@ public class TweakerooUtils {
     }
 
     public static boolean isCurrentToolUnsafe(@Nullable ItemStack stack) {
-        if (stack == null || stack.isEmpty() || !stack.isDamageableItem()
-                || !isSwapAlmostBrokenToolsEnabled()) {
+        return isSwapAlmostBrokenToolsEnabled() && isAtSwapThreshold(stack);
+    }
+
+    public static boolean isAtSwapThreshold(@Nullable ItemStack stack) {
+        if (stack == null || stack.isEmpty() || !stack.isDamageableItem()) {
             return false;
         }
         int remainingDurability = stack.getMaxDamage() - stack.getDamageValue();

@@ -321,11 +321,16 @@ final class BedrockAdmissionController {
         this.cleanupDependencies.put(target, blocker);
     }
 
-    boolean deferPendingCleanup(BedrockCandidatePlan plan) {
-        BlockPos blocker = this.cleanup.pendingPlanConflict(plan, this.checkPendingPower());
-        if (blocker == null) return false;
-        this.waitForCleanup(plan.pos(), blocker);
-        return true;
+    enum PowerCheck { CLEAR, OCCUPIED, CLEANUP }
+
+    PowerCheck checkPower(BedrockCandidatePlan plan, BedrockTorchPlacement placement, boolean deferCleanup) {
+        if (placement == null || this.targets.isTorchPlacementReservedByOther(placement, null)
+                || this.targets.hasPowerConflict(plan.layout().getPistonPos(), placement)) return PowerCheck.OCCUPIED;
+        BlockPos blocker = this.cleanup.pendingPlanConflict(plan, placement, this.checkPendingPower());
+        if (blocker == null) return PowerCheck.CLEAR;
+        // Probing an alternate must never arm a retry or claim a cleanup dependency.
+        if (deferCleanup) this.waitForCleanup(plan.pos(), blocker);
+        return PowerCheck.CLEANUP;
     }
 
     private boolean checkPendingPower() {

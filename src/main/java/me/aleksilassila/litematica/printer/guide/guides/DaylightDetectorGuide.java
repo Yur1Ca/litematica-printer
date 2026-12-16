@@ -18,16 +18,10 @@ public class DaylightDetectorGuide extends Guide {
 
     @Override
     protected Result onBuildActionWrongState(BlockMatchResult state) {
-        int requiredPower = getProperty(requiredState, DaylightDetectorBlock.POWER).orElseThrow();
-        int currentPower = getProperty(currentState, DaylightDetectorBlock.POWER).orElseThrow();
         boolean requiredInverted = getProperty(requiredState, DaylightDetectorBlock.INVERTED).orElseThrow();
         boolean currentInverted = getProperty(currentState, DaylightDetectorBlock.INVERTED).orElseThrow();
 
-        // POWER 由光照强度决定，无法修正
-        if (requiredPower != currentPower) {
-            return Result.SKIP;
-        }
-        // POWER 相同但 INVERTED 不同 → 右键切换
+        // 原版切换反转模式后会按现场光照重新计算信号强度。
         if (requiredInverted != currentInverted) {
             return Result.success(new ClickAction());
         }

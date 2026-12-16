@@ -1,6 +1,7 @@
 package me.aleksilassila.litematica.printer.utils.mods;
 
 import fi.dy.masa.litematica.data.DataManager;
+import fi.dy.masa.litematica.data.EntityDataManager;
 import fi.dy.masa.litematica.materials.MaterialCache;
 import fi.dy.masa.litematica.schematic.placement.SchematicPlacement;
 import fi.dy.masa.litematica.schematic.placement.SchematicPlacementManager;
@@ -19,7 +20,9 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.block.SlabBlock;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.SlabType;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 
@@ -45,6 +48,19 @@ public class LitematicaUtils {
         return DataManager.getRenderLayerRange().isPositionWithinRange(pos);
     }
 
+    /** Only V3 can override a hinge forced by neighbors. A manually selected V3 does not confirm server support. */
+    public static boolean canSetDoorHinge() {
+        if (!Configs.Print.EASY_PLACE_PROTOCOL.getBooleanValue()
+                || PlacementHandler.getEffectiveProtocolVersion() != EasyPlaceProtocol.V3) return false;
+        if (Minecraft.getInstance().getSingleplayerServer() != null) return singleplayerDecoderEnabled();
+        return DataManager.hasServuxServer() || EntityDataManager.getInstance().hasServuxServer();
+    }
+
+    private static boolean singleplayerDecoderEnabled() {
+        return fi.dy.masa.litematica.config.Configs.Generic.EASY_PLACE_MODE.getBooleanValue()
+                && fi.dy.masa.litematica.config.Configs.Generic.EASY_PLACE_SP_HANDLING.getBooleanValue();
+    }
+
     @SuppressWarnings("deprecation")
     public static Vec3 usePrecisionPlacement(BlockPos pos, BlockState stateSchematic) {
         // A first bamboo placement yields a shoot, which has none of the stalk's properties.
@@ -52,13 +68,17 @@ public class LitematicaUtils {
             // Litematica's automatic singleplayer V3 route needs its integrated decoder enabled.
             if (Minecraft.getInstance().getSingleplayerServer() != null
                     && fi.dy.masa.litematica.config.Configs.Generic.EASY_PLACE_PROTOCOL.getOptionListValue() == EasyPlaceProtocol.AUTO
-                    && (!fi.dy.masa.litematica.config.Configs.Generic.EASY_PLACE_MODE.getBooleanValue()
-                    || !fi.dy.masa.litematica.config.Configs.Generic.EASY_PLACE_SP_HANDLING.getBooleanValue())) {
+                    && !singleplayerDecoderEnabled()) {
                 return null;
             }
             EasyPlaceProtocol protocol = PlacementHandler.getEffectiveProtocolVersion();
             Vec3 hitPos = Vec3.atLowerCornerOf(pos);
             if (protocol == EasyPlaceProtocol.V3) {
+                // V3 编码保留 Y。原版在解码前先按点击高度判断是否合并侧面的同材上半砖。
+                if (stateSchematic.getBlock() instanceof SlabBlock && stateSchematic.getValue(SlabBlock.TYPE) == SlabType.TOP
+                        && !Configs.Print.PLACE_IN_AIR.getBooleanValue()) {
+                    hitPos = hitPos.add(0, 0.625, 0);
+                }
                 //#if MC > 260100
                 //$$ return fi.dy.masa.litematica.util.EasyPlaceUtils.applyPlacementProtocolV3(pos, stateSchematic, hitPos);
                 //#else

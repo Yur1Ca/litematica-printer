@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       target_release_tag:
-        description: Next RC tag, e.g. RC12. Rerun the same commit to resume an interrupted release.
+        description: Next RC tag, e.g. RC13. For an existing release on this commit, only missing JARs are uploaded.
         type: string
         required: true
 
@@ -31,6 +31,7 @@ jobs:
           persist-credentials: false
 
       - name: Check GitHub tags and releases
+        id: check
         env:
           GH_TOKEN: ${{ github.token }}
         run: python3 .github/scripts/release.py check
@@ -85,4 +86,5 @@ jobs:
       - name: Publish wrapper and standalone JARs to GitHub Releases
         env:
           GH_TOKEN: ${{ github.token }}
+          RELEASE_ID: ${{ steps.check.outputs.release_id }}
         run: python3 .github/scripts/release.py publish

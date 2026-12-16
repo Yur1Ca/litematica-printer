@@ -10,6 +10,7 @@ import me.aleksilassila.litematica.printer.core.diagnostics.RuntimeTiming.Stage;
 final class ModuleRuntimeLoop {
     private final FeatureModuleBase owner;
     private long lastTickTime = -1L;
+    private boolean inactive;
     private boolean inventoryRevisionInitialized;
     private long lastInventoryGainRevision;
     private boolean schematicIdentityInitialized;
@@ -22,11 +23,15 @@ final class ModuleRuntimeLoop {
     void tick(TickContext context) {
         if (this.shouldSkipByTickInterval(context)) return;
         if (!ConfigUtils.isEnable()) {
-            this.owner.resetScanRuntime();
-            this.owner.resetPlayerTracking();
+            this.deactivate();
             return;
         }
         this.owner.updateVariables(context);
+        if (!this.owner.isConfigAllowExecute()) {
+            this.deactivate();
+            return;
+        }
+        this.inactive = false;
         if (!this.hasRequiredClientState()) {
             this.owner.resetScanRuntime();
             this.owner.resetPlayerTracking();
@@ -36,11 +41,6 @@ final class ModuleRuntimeLoop {
         this.owner.scanEngine.beginTick(this.owner.level, schematic, context.gameTime);
         this.wakeForSchematicChange(schematic);
         this.owner.updatePlayerInteractionBox();
-        if (!this.owner.isConfigAllowExecute()) {
-            this.owner.resetScanRuntime();
-            this.owner.resetPlayerTracking();
-            return;
-        }
         this.wakeForInventoryChange();
         long preprocessStart = this.owner.timing.start();
         try { this.owner.preprocess(); }
@@ -50,7 +50,15 @@ final class ModuleRuntimeLoop {
         }
     }
 
+    private void deactivate() {
+        if (this.inactive) return;
+        this.owner.resetScanRuntime();
+        this.owner.resetPlayerTracking();
+        this.inactive = true;
+    }
+
     void reset() {
+        this.inactive = false;
         this.lastTickTime = -1L;
         this.inventoryRevisionInitialized = false;
         this.lastInventoryGainRevision = 0L;

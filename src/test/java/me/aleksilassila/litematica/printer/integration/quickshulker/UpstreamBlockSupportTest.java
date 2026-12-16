@@ -189,7 +189,9 @@ class UpstreamBlockSupportTest {
                     net.minecraft.world.level.block.state.properties.DoubleBlockHalf.LOWER));
         }
         f.level.states.put(TARGET.above(), grass || dripleaf ? Blocks.AIR.defaultBlockState() : Blocks.WATER.defaultBlockState());
-        var schematic = alloc(DoublePlantUpperRecoveryTest.Schematic.class);
+        // A two-block plant fixture must include its actual planned upper half.
+        var schematic = grass ? alloc(TallPlantSchematic.class) : alloc(DoublePlantUpperRecoveryTest.Schematic.class);
+        if (schematic instanceof TallPlantSchematic tall) tall.lower = required;
         var context = new SchematicBlockContext(f.client, f.level, schematic, TARGET);
         set(context, SchematicBlockContext.class, "currentState", current);
         set(context, SchematicBlockContext.class, "requiredState", required);
@@ -210,6 +212,16 @@ class UpstreamBlockSupportTest {
             bind.invoke(water, oldWaterTags);
             bind.invoke(soil, oldSoilTags);
             bind.invoke(clay, oldClayTags);
+        }
+    }
+
+    static class TallPlantSchematic extends DoublePlantUpperRecoveryTest.Schematic {
+        BlockState lower;
+        @Override public BlockState getBlockState(BlockPos pos) {
+            if (pos.equals(TARGET)) return lower;
+            if (pos.equals(TARGET.above())) return lower.setValue(BlockStateProperties.DOUBLE_BLOCK_HALF,
+                    net.minecraft.world.level.block.state.properties.DoubleBlockHalf.UPPER);
+            return Blocks.AIR.defaultBlockState();
         }
     }
 

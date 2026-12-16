@@ -163,7 +163,13 @@ public abstract class FeatureModuleBase extends ConfigUtils implements RuntimeCo
         if (!this.canIterate()) {
             return false;
         }
-        return this.scanCoordinator.run(playerInteractionBox);
+        if (!this.isSchematicBlockHandler()) return this.scanCoordinator.run(playerInteractionBox);
+        this.selectionScope.beginScan();
+        try {
+            return this.scanCoordinator.run(playerInteractionBox);
+        } finally {
+            this.selectionScope.endScan();
+        }
     }
 
     @Override

@@ -27,22 +27,17 @@ public class FenceGateGuide extends Guide {
 
     @Override
     protected Result onBuildActionWrongState(BlockMatchResult state) {
-        Direction facing = getProperty(requiredState, FenceGateBlock.FACING).orElseThrow();
-
-        Direction currentFacing = getProperty(currentState, BlockStateProperties.HORIZONTAL_FACING).orElse(null);
-        boolean openMismatch = getProperty(requiredState, BlockStateProperties.OPEN)
-                .map(open -> !open.equals(getProperty(currentState, BlockStateProperties.OPEN).orElse(null)))
-                .orElse(false);
-
-        // A powered gate is controlled by its redstone input. A perpendicular
-        // gate cannot be rotated by use, even if its OPEN property differs.
-        if (currentState.getValue(BlockStateProperties.POWERED)
-                || requiredState.getValue(BlockStateProperties.POWERED)) return Result.SKIP;
-        if (facing.getOpposite() == currentFacing || facing == currentFacing && openMismatch) {
+        Direction facing = requiredState.getValue(FenceGateBlock.FACING);
+        Direction currentFacing = currentState.getValue(FenceGateBlock.FACING);
+        // 原版只在开门时根据视角反转朝向，无法改变门轴。
+        if (facing.getAxis() != currentFacing.getAxis()) return Result.SKIP;
+        boolean open = currentState.getValue(BlockStateProperties.OPEN);
+        if (facing != currentFacing || open != requiredState.getValue(BlockStateProperties.OPEN)) {
             return Result.success(new ClickAction()
                     .setSides(facing.getOpposite())
-                    .setLookDirection(facing).setNeedWaitModifyLook());
+                    .setLookDirection(facing)
+                    .setNeedWaitModifyLook(!open));
         }
-        return currentFacing != facing ? Result.PASS : Result.SKIP;
+        return Result.SKIP;
     }
 }

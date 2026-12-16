@@ -9,6 +9,23 @@ import java.util.concurrent.atomic.AtomicLong;
 import static org.junit.jupiter.api.Assertions.*;
 
 class OperationHighlightsTest {
+    @Test void snapshotsShareUnchangedHistoryButRespectNewDurationsAndReplacements() {
+        var clock = new AtomicLong();
+        var trace = new OperationHighlights(2, clock::get);
+        trace.record(BlockPos.ZERO, HighlightType.PLACE);
+        var first = trace.snapshot(100);
+        clock.set(10);
+        assertSame(first, trace.snapshot(100));
+        assertTrue(trace.snapshot(10).isEmpty());
+        trace.record(BlockPos.ZERO, HighlightType.PLACE);
+        var second = trace.snapshot(100);
+        trace.record(BlockPos.ZERO, HighlightType.BREAK);
+        assertEquals(HighlightType.PLACE, second.getFirst().type());
+        assertEquals(HighlightType.BREAK, trace.snapshot(100).getFirst().type());
+        trace.clear();
+        assertTrue(trace.snapshot(100).isEmpty());
+    }
+
     @Test void clearingEitherLayerPreservesTheOtherAndMovingThePreviewLeavesNoTrail() {
         var trace = new OperationHighlights(32, () -> 0L);
         var first = new OperationHighlights.Preview(BlockPos.ZERO, true);

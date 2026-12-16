@@ -95,6 +95,10 @@ public final class ScanEngine implements RuntimeComponent {
         return this.cache.dirtySnapshotAfter(lastSeenVersion, bounds);
     }
 
+    public long reusableVersion(long lastSeenVersion, PrinterBox bounds) {
+        return this.cache.reusableVersion(lastSeenVersion, bounds);
+    }
+
     public void resetOwner(String ownerKey) {
         this.cache.resetOwner(ownerKey);
     }

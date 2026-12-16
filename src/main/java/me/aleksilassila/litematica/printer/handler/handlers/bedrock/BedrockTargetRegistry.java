@@ -214,16 +214,21 @@ final class BedrockTargetRegistry {
         return false;
     }
 
+    boolean hasPowerConflict(BlockPos piston, BedrockTorchPlacement placement) {
+        for (var target : this.targets) {
+            if (!target.matchesTorchPlacement(placement)
+                    && powerInterferes(piston, placement.getTorchPos(), target)) return true;
+        }
+        return false;
+    }
+
     private static boolean hasPowerConflict(BedrockTarget candidate, BedrockTarget existing) {
-        if (candidate.sharesTorchPlacementWith(existing)) {
-            return false;
-        }
-        BlockPos candidateTorchPos = candidate.getTorchPos();
-        if (candidateTorchPos != null && existing.isTorchPoweredBy(candidateTorchPos)) {
-            return true;
-        }
-        BlockPos existingTorchPos = existing.getTorchPos();
-        return existingTorchPos != null && candidate.isTorchPoweredBy(existingTorchPos);
+        return !candidate.sharesTorchPlacementWith(existing)
+                && powerInterferes(candidate.getPistonPos(), candidate.getTorchPos(), existing);
+    }
+
+    private static boolean powerInterferes(BlockPos piston, BlockPos torch, BedrockTarget existing) {
+        return existing.isTorchPoweredBy(torch) || BedrockPlacementQuery.inTorchRange(piston, existing.getTorchPos());
     }
 
     private record CandidateFootprint(

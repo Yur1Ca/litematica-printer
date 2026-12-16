@@ -1,5 +1,7 @@
 package me.aleksilassila.litematica.printer.handler.handlers.bedrock;
 
+import fi.dy.masa.litematica.data.DataManager;
+import fi.dy.masa.litematica.util.EasyPlaceProtocol;
 import me.aleksilassila.litematica.printer.testsupport.UnsafeTestAccess;
 import me.aleksilassila.litematica.printer.Reference;
 import me.aleksilassila.litematica.printer.config.Configs;
@@ -34,6 +36,23 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
+import me.aleksilassila.litematica.printer.printer.SchematicBlockContext;
+import me.aleksilassila.litematica.printer.printer.action.ActionBroker;
+import me.aleksilassila.litematica.printer.printer.action.ActionPort;
+import me.aleksilassila.litematica.printer.core.runtime.FeatureLifecycle;
+import me.aleksilassila.litematica.printer.core.runtime.RuntimeEpoch;
+import me.aleksilassila.litematica.printer.enums.BlockMatchResult;
+import me.aleksilassila.litematica.printer.guide.guides.DoorGuide;
+import net.minecraft.world.item.context.BlockPlaceContext;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.DoorBlock;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+import net.minecraft.world.level.block.state.properties.DoorHingeSide;
+import net.minecraft.world.level.block.state.properties.DoubleBlockHalf;
+import java.util.HashMap;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.IntPredicate;
@@ -227,6 +246,155 @@ class PrintDispatchRegressionTest {
             assertTrue(scope.wasSent(), "The actual Connection.sendPacket hook must record dispatch");
         }
     }
+
+    //#if MC == 260100 || MC == 260300
+    @Test
+    void conflictingDoorHingeRequiresAnActiveV3Decoder() throws Exception {
+        try (var f = new DispatchFixture()) {
+            BedrockPlacementRegressionTest.set(f.client, net.minecraft.client.Minecraft.class, "gameDirectory", new java.io.File("."));
+            var schematic = f.allocate(WaterSupportRegressionTest.Schematic.class);
+            schematic.states = new HashMap<>();
+            prepareDoor(f, schematic, TARGET, Direction.NORTH, DoorHingeSide.LEFT);
+            f.level.blocks.put(TARGET.east(), Blocks.STONE.defaultBlockState());
+            var door = new DoorGuide(new SchematicBlockContext(f.client, f.level, schematic, TARGET));
+            var protocol = fi.dy.masa.litematica.config.Configs.Generic.EASY_PLACE_PROTOCOL;
+            var previous = protocol.getOptionListValue();
+            boolean enabled = Configs.Print.EASY_PLACE_PROTOCOL.getBooleanValue();
+            boolean servux = DataManager.hasServuxServer();
+            try {
+                protocol.setOptionListValue(EasyPlaceProtocol.V3);
+                Configs.Print.EASY_PLACE_PROTOCOL.setBooleanValue(true);
+                DataManager.setHasServuxServer(false);
+                assertFalse(door.buildAction(BlockMatchResult.MISSING).hasAction());
+                DataManager.setHasServuxServer(true);
+                assertTrue(door.buildAction(BlockMatchResult.MISSING).hasAction());
+                protocol.setOptionListValue(EasyPlaceProtocol.AUTO);
+                assertTrue(door.buildAction(BlockMatchResult.MISSING).hasAction());
+                protocol.setOptionListValue(EasyPlaceProtocol.V2);
+                assertFalse(door.buildAction(BlockMatchResult.MISSING).hasAction());
+                protocol.setOptionListValue(EasyPlaceProtocol.V3);
+                Configs.Print.EASY_PLACE_PROTOCOL.setBooleanValue(false);
+                assertFalse(door.buildAction(BlockMatchResult.MISSING).hasAction());
+            } finally {
+                DataManager.setHasServuxServer(servux);
+                protocol.setOptionListValue(previous);
+                Configs.Print.EASY_PLACE_PROTOCOL.setBooleanValue(enabled);
+            }
+        }
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = Direction.class, names = {"NORTH", "EAST", "SOUTH", "WEST"})
+    void doorHingeSurvivesActualClickDispatchForBothSides(Direction facing) throws Exception {
+        for (DoorHingeSide hinge : DoorHingeSide.values()) {
+            try (var f = new DispatchFixture()) {
+                var schematic = f.allocate(WaterSupportRegressionTest.Schematic.class);
+                schematic.states = new HashMap<>();
+                BlockPos pos = TARGET;
+                f.level.blocks.clear();
+                prepareDoor(f, schematic, pos, facing, hinge);
+                var broker = doorBroker(f);
+                var placed = dispatchDoor(f, schematic, broker, pos, facing, hinge);
+                assertEquals(hinge, placed.getValue(BlockStateProperties.DOOR_HINGE));
+            }
+        }
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = Direction.class, names = {"NORTH", "EAST", "SOUTH", "WEST"})
+    void doubleDoorsKeepComplementaryHingesInEitherBuildOrder(Direction facing) throws Exception {
+        for (boolean rightFirst : new boolean[]{false, true}) {
+            try (var f = new DispatchFixture()) {
+                var schematic = f.allocate(WaterSupportRegressionTest.Schematic.class);
+                schematic.states = new HashMap<>();
+                BlockPos left = TARGET;
+                BlockPos right = left.relative(facing.getClockWise());
+                f.level.blocks.clear();
+                prepareDoor(f, schematic, left, facing, DoorHingeSide.LEFT);
+                prepareDoor(f, schematic, right, facing, DoorHingeSide.RIGHT);
+                var broker = doorBroker(f);
+
+                BlockPos first = rightFirst ? right : left;
+                BlockPos second = rightFirst ? left : right;
+                DoorHingeSide firstHinge = rightFirst ? DoorHingeSide.RIGHT : DoorHingeSide.LEFT;
+                DoorHingeSide secondHinge = rightFirst ? DoorHingeSide.LEFT : DoorHingeSide.RIGHT;
+                var firstState = dispatchDoor(f, schematic, broker, first, facing, firstHinge);
+                // Emulate the server-confirmed lower and upper halves before planning the partner.
+                f.level.blocks.put(first, firstState);
+                f.level.blocks.put(first.above(), firstState.setValue(
+                        BlockStateProperties.DOUBLE_BLOCK_HALF, DoubleBlockHalf.UPPER));
+                var secondState = dispatchDoor(f, schematic, broker, second, facing, secondHinge);
+                assertEquals(firstHinge, firstState.getValue(BlockStateProperties.DOOR_HINGE));
+                assertEquals(secondHinge, secondState.getValue(BlockStateProperties.DOOR_HINGE));
+            }
+        }
+    }
+
+    private static ActionBroker doorBroker(DispatchFixture f) {
+        f.client.player.getInventory().setItem(0, new ItemStack(Items.OAK_DOOR, 16));
+        var life = new FeatureLifecycle();
+        life.observe("print", true);
+        return new ActionBroker(() -> RuntimeEpoch.INITIAL, () -> life, f.manager);
+    }
+
+    private static void prepareDoor(DispatchFixture f, WaterSupportRegressionTest.Schematic schematic,
+                                    BlockPos pos, Direction facing, DoorHingeSide hinge) {
+        f.level.blocks.put(pos.below(), Blocks.STONE.defaultBlockState());
+        var lower = Blocks.OAK_DOOR.defaultBlockState()
+                .setValue(DoorBlock.FACING, facing)
+                .setValue(BlockStateProperties.DOOR_HINGE, hinge)
+                .setValue(BlockStateProperties.DOUBLE_BLOCK_HALF, DoubleBlockHalf.LOWER);
+        schematic.states.put(pos, lower);
+        schematic.states.put(pos.above(), lower.setValue(
+                BlockStateProperties.DOUBLE_BLOCK_HALF, DoubleBlockHalf.UPPER));
+    }
+
+    private static BlockState dispatchDoor(DispatchFixture f, WaterSupportRegressionTest.Schematic schematic,
+                                           ActionBroker broker, BlockPos pos, Direction facing,
+                                           DoorHingeSide hinge) throws Exception {
+        var context = new SchematicBlockContext(f.client, f.level, schematic, pos);
+        var action = new DoorGuide(context).buildAction(BlockMatchResult.MISSING).action();
+        assertNotNull(action, "The guide must not skip a realizable hinge");
+        assertEquals(Direction.DOWN, action.getValidSide(f.level, pos));
+        assertEquals(facing.toYRot(), action.getPlayerLook().getYaw(), 0.001f);
+        assertTrue(action.queueAction(broker, pos, Direction.DOWN, false,
+                f.client.player, new Item[]{Items.OAK_DOOR}));
+        f.client.player.setYRot(action.getPlayerLook().getYaw());
+        broker.setLook(action.getPlayerLook());
+        broker.setWaitForHorizontalLook(false);
+        f.transport.packets.clear();
+        assertEquals(ActionPort.SendResult.SENT, broker.sendQueue(f.client.player));
+
+        // Inspect the actual emitted use packet, not a separately calculated test hit.
+        var packet = f.transport.packets.stream()
+                .filter(ServerboundUseItemOnPacket.class::isInstance)
+                .map(ServerboundUseItemOnPacket.class::cast).findFirst().orElseThrow();
+        //#if MC >= 260300
+        //$$ BlockHitResult hit = packet.hitResult();
+        //#else
+        BlockHitResult hit = packet.getHitResult();
+        //#endif
+        assertEquals(pos.below(), hit.getBlockPos());
+        assertEquals(Direction.UP, hit.getDirection());
+        Direction hingeSide = hinge == DoorHingeSide.RIGHT
+                ? facing.getClockWise() : facing.getCounterClockWise();
+        assertEquals(pos.getX() + 0.5 + hingeSide.getStepX() * 0.125, hit.getLocation().x, 1e-8);
+        assertEquals(pos.getY(), hit.getLocation().y, 1e-8);
+        assertEquals(pos.getZ() + 0.5 + hingeSide.getStepZ() * 0.125, hit.getLocation().z, 1e-8);
+
+        // Model the server's view rotation and use Minecraft's own placement calculation.
+        f.client.player.setYRot(action.getPlayerLook().getYaw());
+        var placement = new BlockPlaceContext(f.client.player, InteractionHand.MAIN_HAND,
+                new ItemStack(Items.OAK_DOOR), hit);
+        assertEquals(pos, placement.getClickedPos());
+        BlockState placed = Blocks.OAK_DOOR.getStateForPlacement(placement);
+        assertNotNull(placed);
+        assertEquals(facing, placed.getValue(DoorBlock.FACING));
+        assertEquals(hinge, placed.getValue(BlockStateProperties.DOOR_HINGE));
+        return placed;
+    }
+
+    //#endif
 
     private static Packet<?> usePacket(InteractionHand hand, BlockHitResult hit, int sequence) {
         return new ServerboundUseItemOnPacket(hand, hit, sequence);

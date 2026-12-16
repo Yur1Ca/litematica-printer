@@ -192,9 +192,9 @@ public class FluidHandler extends FeatureModuleBase {
                 this.player,
                 this.getScanGuardLimit(),
                 ScanIntent.FLUID,
-                pos -> this.isReadyFluidTarget(pos)
-                        && !this.retryTargets.contains(pos)
-                        && !this.inFlightTargets.contains(pos),
+                pos -> !this.retryTargets.contains(pos)
+                        && !this.inFlightTargets.contains(pos)
+                        && this.isReadyFluidTarget(pos),
                 pos -> reachPredicate.test(pos) && selectionPredicate.test(pos)
         );
         return StableCandidateMerge.merge(retainedTargets, source, this.scanEngine.targetComparator(NAME),

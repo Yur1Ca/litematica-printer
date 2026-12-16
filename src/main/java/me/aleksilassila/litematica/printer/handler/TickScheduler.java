@@ -31,11 +31,13 @@ final class TickScheduler implements RuntimeComponent {
 
     void tick() {
         Minecraft mc = this.runtime.client();
-        this.runtime.inventoryAvailability().tick(mc.player);
+        var inventory = this.runtime.inventoryAvailability();
+        inventory.tick(mc.player);
         this.runtime.hudStats().tick();
         this.runtime.missingMaterials().tick(
                 mc.player,
-                mc.level != null ? mc.level.getGameTime() : 0L
+                mc.level != null ? mc.level.getGameTime() : 0L,
+                inventory::hasInventoryItem
         );
         if (!Configs.Core.WORK_SWITCH.getBooleanValue()) {
             this.runtime.hudStats().resetAll();

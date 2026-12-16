@@ -12,7 +12,6 @@ import me.aleksilassila.litematica.printer.utils.minecraft.DirectionUtils;
 import me.aleksilassila.litematica.printer.utils.minecraft.NetworkUtils;
 import me.aleksilassila.litematica.printer.utils.mods.QuickShulkerBridge;
 import net.minecraft.client.player.LocalPlayer;
-import net.minecraft.core.Direction;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
@@ -70,16 +69,10 @@ final class QueuedClickDispatch {
         if (reserveAllowance <= 0) {
             return manager.finish(click, SendResult.RESERVE_LIMIT);
         }
-        Direction direction;
-        if (manager.look == null) {
-            direction = click.side;
-        } else {
-            direction = DirectionUtils.getHorizontalDirection(manager.look.yaw);
-        }
         Vec3 targetCenter = Vec3.atCenterOf(click.target);
         Vec3 sideOffset = Vec3.atLowerCornerOf(DirectionUtils.getVector(click.side)).scale(0.5);
-        Vec3 rotatedHitModifier = click.physicalHitModifier.yRot((direction.toYRot() + 90) % 360).scale(0.5);
-        Vec3 physicalHitVec = targetCenter.add(sideOffset).add(rotatedHitModifier);
+        // Physical hit offsets are already in world axes; yaw must not rotate them.
+        Vec3 physicalHitVec = targetCenter.add(sideOffset).add(click.physicalHitModifier.scale(0.5));
         Vec3 hitVec = click.useProtocol ? click.hitModifier : physicalHitVec;
         if (click.warehouseTarget == null) QuickShulkerBridge.onMainHandUse(player, !click.passiveItemAdjustment);
         boolean wasSneak = player.isShiftKeyDown();

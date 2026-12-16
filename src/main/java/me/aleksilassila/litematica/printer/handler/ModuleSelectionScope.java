@@ -18,6 +18,8 @@ final class ModuleSelectionScope {
     private final FeatureModuleBase owner;
     @Nullable private final ConfigOptionList selectionConfig;
     @Nullable private ScopeCacheKey cachedKey;
+    private boolean scanning;
+    @Nullable private List<PrinterBox> scanPlacements;
     private List<PrinterBox> cachedBoxes = List.of();
 
     ModuleSelectionScope(FeatureModuleBase owner, @Nullable ConfigOptionList selectionConfig) {
@@ -26,8 +28,18 @@ final class ModuleSelectionScope {
     }
 
     void clearCache() {
+        this.scanPlacements = null;
         this.cachedKey = null;
         this.cachedBoxes = List.of();
+    }
+
+    void beginScan() {
+        this.scanning = true;
+    }
+
+    void endScan() {
+        this.scanning = false;
+        this.scanPlacements = null;
     }
 
     @Nullable PrinterBox enclosingBox(PrinterBox interactionBox) {
@@ -41,7 +53,15 @@ final class ModuleSelectionScope {
         if (selectionBounds == null) return List.of();
         List<PrinterBox> baseBoxes;
         if (this.owner.isSchematicBlockHandler()) {
-            baseBoxes = this.owner.litematica.createSchematicPlacementBoxes();
+            // Only share the placement enumeration during one synchronous pass. Layer and player bounds stay live.
+            baseBoxes = this.scanPlacements;
+            if (baseBoxes == null) {
+                baseBoxes = this.owner.litematica.createSchematicPlacementBoxes();
+                if (this.scanning) {
+                    baseBoxes = List.copyOf(baseBoxes);
+                    this.scanPlacements = baseBoxes;
+                }
+            }
         } else if (this.owner.requiresSelection1ModeRangeCheck()) {
             baseBoxes = this.owner.litematica.createSelectionBoxes();
         } else {

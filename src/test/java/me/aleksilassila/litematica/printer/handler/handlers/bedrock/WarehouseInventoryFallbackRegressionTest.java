@@ -120,6 +120,35 @@ class WarehouseInventoryFallbackRegressionTest {
         }
     }
 
+    @Test void walkingIntoFloorButtonRangeDoesNotSpendARequestOnUnreachableGround() throws Exception {
+        var button = Blocks.STONE_BUTTON.defaultBlockState()
+                .setValue(BlockStateProperties.ATTACH_FACE, net.minecraft.world.level.block.state.properties.AttachFace.FLOOR);
+        try (var f = new ClickFixture(button)) {
+            Configs.Print.PLACE_IN_AIR.setBooleanValue(true);
+            var player = f.client.player;
+            player.getAttribute(Attributes.BLOCK_INTERACTION_RANGE).setBaseValue(4.5D);
+            set(player, Entity.class, "eyeHeight", 1.62F);
+            set(player, Entity.class, "position", new Vec3(0.5D, 64, -5.4D));
+            assertTrue(ConfigUtils.canInteracted(TARGET));
+            assertFalse(player.isWithinBlockInteractionRange(TARGET.below(), 1.0D));
+            var edge = f.execute();
+            assertEquals(PrintPlacementResult.TaskEvent.DEFERRED, edge.taskEvent());
+            assertFalse(edge.skipIteration());
+            f.assertNoDispatchOrRestock();
+            assertFalse(f.runtime.hudStats().isPrintPlacementPending(TARGET));
+
+            var near = TARGET.north();
+            f.schematic.states.put(near, button);
+            f.level.blocks.put(near.below(), Blocks.STONE.defaultBlockState());
+            assertEquals(PrintPlacementResult.TaskEvent.SUCCESS, f.execute(near).taskEvent());
+            set(player, Entity.class, "position", new Vec3(0.5D, 64, -5.2D));
+            assertTrue(player.isWithinBlockInteractionRange(TARGET.below(), 1.0D));
+            assertEquals(PrintPlacementResult.TaskEvent.SUCCESS, f.execute().taskEvent());
+            assertEquals(2, f.manager.warehouseSends);
+            assertTrue(f.dispatch.hits.isEmpty());
+        }
+    }
+
     @Test void oneHundredMissingTargetsShareOneLookupAndFreshLooseStockCanImmediatelyPlace() throws Exception {
         var slab = Blocks.QUARTZ_SLAB.defaultBlockState();
         try (var f = new ClickFixture(slab)) {

@@ -20,7 +20,8 @@ public class FlowerBedGuide extends Guide {
     protected Result onBuildActionWrongState(BlockMatchResult state) {
         int requiredAmount = getProperty(requiredState, BlockStateProperties.FLOWER_AMOUNT).orElse(1);
         int currentAmount = getProperty(currentState, BlockStateProperties.FLOWER_AMOUNT).orElse(1);
-        if (currentAmount <= requiredAmount) {
+        if (currentAmount < requiredAmount && currentState.getValue(BlockStateProperties.HORIZONTAL_FACING)
+                == requiredState.getValue(BlockStateProperties.HORIZONTAL_FACING)) {
             return Result.success(new ClickAction().setItem(requiredBlock.asItem()));
         }
         return Result.SKIP;

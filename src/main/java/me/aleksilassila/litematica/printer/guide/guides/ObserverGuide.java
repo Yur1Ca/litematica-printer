@@ -7,7 +7,10 @@ import me.aleksilassila.litematica.printer.guide.Guide;
 import me.aleksilassila.litematica.printer.guide.Result;
 import me.aleksilassila.litematica.printer.printer.SchematicBlockContext;
 import me.aleksilassila.litematica.printer.printer.action.Action;
+import me.aleksilassila.litematica.printer.runtime.RuntimeAccess;
+import me.aleksilassila.litematica.printer.utils.ConfigUtils;
 import me.aleksilassila.litematica.printer.utils.minecraft.BlockStateUtils;
+import me.aleksilassila.litematica.printer.utils.mods.LitematicaUtils;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.world.level.block.Blocks;
@@ -65,24 +68,16 @@ public class ObserverGuide extends Guide {
 
         SchematicBlockContext blocker = findChainBlocker(input);
         if (blocker != null) {
+            if (input.requiredState.getBlock() instanceof FallingBlock) return waitFor("falling_support", blocker);
             return waitFor(blocker.blockPos.equals(blockPos) ? "cycle" : "chain", blocker);
         }
         if (BlockMatchResult.compare(output) != BlockMatchResult.CORRECT) {
-            // 检查输入端后面的落地方块链
-            SchematicBlockContext temp = input;
-            while (temp.requiredState.getBlock() instanceof FallingBlock) {
-                SchematicBlockContext offset = temp.offset(Direction.DOWN);
-                if (BlockMatchResult.compare(offset) != BlockMatchResult.CORRECT) {
-                    return waitFor("falling_support", offset);
-                }
-                temp = offset;
-            }
-
             // 侦测器隔空激活活塞检查
             for (Direction direction : Direction.values()) {
                 if (direction == facing) continue;
                 SchematicBlockContext offset = output.offset(direction);
                 if (offset.requiredState.getBlock() instanceof PistonBaseBlock && !offset.currentState.isAir()) {
+                    if (direction == facing.getOpposite() && canStartStraightChain(input, output, offset)) continue;
                     return waitFor("output_piston", offset);
                 }
             }
@@ -105,6 +100,19 @@ public class ObserverGuide extends Guide {
         return Result.SKIP;
     }
 
+    private boolean canStartStraightChain(SchematicBlockContext input, SchematicBlockContext output,
+                                          SchematicBlockContext piston) {
+        // The same-facing follower must wait for us. Placing it later on our output
+        // cannot update the clear sensing face on the opposite side.
+        return output.requiredState.equals(requiredState) && !requiredState.getValue(ObserverBlock.POWERED)
+                && piston.currentState.equals(piston.requiredState)
+                && isKnownAir(input) && isKnownAir(context) && isKnownAir(output);
+    }
+
+    private static boolean isKnownAir(SchematicBlockContext context) {
+        return context.currentState.is(Blocks.AIR) || context.currentState.is(Blocks.CAVE_AIR);
+    }
+
     private static BlockMatchResult compareInput(SchematicBlockContext input, Property<?>... ignored) {
         // Cave air needs no placement. Do not treat unloaded/void cells or replaceable blocks as ready.
         if (input.requiredState.is(Blocks.AIR) && input.currentState.is(Blocks.CAVE_AIR)
@@ -125,7 +133,7 @@ public class ObserverGuide extends Guide {
     }
 
     private static @Nullable SchematicBlockContext findChainBlocker(SchematicBlockContext start) {
-        if (!(start.requiredState.getBlock() instanceof ObserverBlock)) return null;
+        if (!(start.requiredState.getBlock() instanceof ObserverBlock)) return fallingSupportBlocker(start);
         Set<BlockPos> visited = new HashSet<>();
         SchematicBlockContext temp = start;
         while (temp.requiredState.getBlock() instanceof ObserverBlock) {
@@ -141,6 +149,34 @@ public class ObserverGuide extends Guide {
                 return offset;
             }
             temp = offset;
+        }
+        return fallingSupportBlocker(temp);
+    }
+
+    private static @Nullable SchematicBlockContext fallingSupportBlocker(SchematicBlockContext input) {
+        if (!(input.currentState.getBlock() instanceof FallingBlock)) return null;
+        if (!input.level.hasChunk(input.blockPos.getX() >> 4, input.blockPos.getZ() >> 4)) return input;
+        var runtime = RuntimeAccess.currentOrNull();
+        var current = input;
+        while (current.currentState.getBlock() instanceof FallingBlock) {
+            if (current.blockPos.getY() <= current.level.getMinY()) return current;
+            var below = current.offset(Direction.DOWN);
+            // 原版允许含水的实体支撑。投影以外的地形也可承重，但不能依赖待拆的方块。
+            if (FallingBlock.isFree(below.currentState)
+                    || runtime != null && runtime.interactionUtils().isBreakPending(below.blockPos)) return below;
+            if (below.requiredState.isAir()) {
+                if (Configs.Print.BREAK_EXTRA_BLOCK.getBooleanValue()
+                        && LitematicaUtils.isSchematicBlock(below.blockPos)
+                        && ConfigUtils.isPositionInSelectionRange(below.client.player, below.blockPos,
+                                Configs.Print.PRINT_SELECTION_TYPE)) return below;
+            } else if (below.requiredState.is(Blocks.REDSTONE_WIRE)) {
+                // 支撑位置只要求接线形状正确，信号强度会随电路变化。
+                if (!BlockMatchResult.matchesPlacementConfirmation(below.requiredState, below.currentState)) return below;
+            } else if (BlockMatchResult.compare(below) != BlockMatchResult.CORRECT) {
+                var signal = deviceSignal(below.requiredState.getBlock());
+                if (signal == null || !statesEqualIgnoreProperties(below.requiredState, below.currentState, signal)) return below;
+            }
+            current = below;
         }
         return null;
     }

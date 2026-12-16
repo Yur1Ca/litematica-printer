@@ -55,18 +55,12 @@ public final class TweakerooAdapter implements TweakerooToolSwitchPort {
 
     @Override
     public boolean isCurrentToolUsable(net.minecraft.world.item.ItemStack stack) {
-        if (!this.isDurabilityGuardActive()) {
-            return true;
-        }
-        return !TweakerooUtils.isCurrentToolUnsafe(stack);
+        return !this.isDurabilityGuardActive() || !TweakerooUtils.isAtSwapThreshold(stack);
     }
 
     @Override
     public boolean prepareCurrentTool(BlockPos pos, BlockState state) {
-        if (!this.isDurabilityGuardActive()) {
-            return true;
-        }
-        if (this.isCurrentToolUsable(this.currentStack())) {
+        if (!this.isDurabilityGuardActive() || !TweakerooUtils.isAtSwapThreshold(this.currentStack())) {
             return true;
         }
         this.swapNearlyBrokenTool();

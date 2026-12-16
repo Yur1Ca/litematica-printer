@@ -48,11 +48,6 @@ public final class HudStatsManager implements RuntimeComponent {
     }
 
     public void resetAll() {
-        this.printConfirmationTracker.clear();
-        this.pendingMineTargets.clear();
-        this.pendingFillTargets.clear();
-        this.pendingFluidTargets.clear();
-        this.pendingCoverTargets.clear();
         for (Mode mode : Mode.values()) {
             this.resetMode(mode);
         }

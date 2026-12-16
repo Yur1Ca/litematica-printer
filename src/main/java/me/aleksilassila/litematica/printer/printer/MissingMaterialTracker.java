@@ -42,6 +42,10 @@ public final class MissingMaterialTracker implements RuntimeComponent {
     }
 
     public void tick(@Nullable LocalPlayer player, long currentTick) {
+        this.tick(player, currentTick, null);
+    }
+
+    public void tick(@Nullable LocalPlayer player, long currentTick, @Nullable Predicate<Item> inInventory) {
         if (!Configs.Core.WORK_SWITCH.getBooleanValue()
                 || !Configs.Core.MISSING_MATERIAL_HUD.getBooleanValue()
                 || player == null) {
@@ -58,7 +62,7 @@ public final class MissingMaterialTracker implements RuntimeComponent {
 
         boolean changed = this.requirements.values().removeIf(requirement ->
                 currentTick - requirement.lastSeenTick > STALE_AFTER_TICKS
-                        || isAvailable(player, requirement)
+                || isAvailable(player, requirement, inInventory)
         );
         if (changed) {
             rebuildSnapshot();
@@ -135,9 +139,16 @@ public final class MissingMaterialTracker implements RuntimeComponent {
         this.snapshot = List.copyOf(entries);
     }
 
-    private static boolean isAvailable(LocalPlayer player, TrackedRequirement requirement) {
+    private static boolean isAvailable(LocalPlayer player, TrackedRequirement requirement,
+                                       @Nullable Predicate<Item> inInventory) {
         if (PlayerUtils.getAbilities(player).instabuild) {
             return true;
+        }
+        if (inInventory != null && requirement.stackPredicate == null) {
+            for (Item item : requirement.acceptedItems) {
+                if (inInventory.test(item)) return true;
+            }
+            return false;
         }
         Inventory inventory = player.getInventory();
         for (int slot = 0; slot < inventory.getContainerSize(); slot++) {

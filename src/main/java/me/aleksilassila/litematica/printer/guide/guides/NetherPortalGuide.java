@@ -68,7 +68,7 @@ public class NetherPortalGuide extends Guide {
 
     private static boolean isFrameBlock(BlockState state) {
         //#if MC >= 260300
-        //$ return state.is(net.minecraft.tags.BlockTags.NETHER_PORTAL_FRAME);
+        //$$ return state.is(net.minecraft.tags.BlockTags.NETHER_PORTAL_FRAME);
         //#else
         return state.is(Blocks.OBSIDIAN);
         //#endif

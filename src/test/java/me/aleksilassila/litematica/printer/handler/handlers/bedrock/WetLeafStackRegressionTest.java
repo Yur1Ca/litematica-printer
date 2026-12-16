@@ -19,6 +19,23 @@ import static org.junit.jupiter.api.Assertions.*;
 class WetLeafStackRegressionTest {
     @BeforeAll static void bootstrap() { BedrockPlacementRegressionTest.bootstrap(); }
 
+    @Test void unsupportedNaturalLeavesNeverFallBackToPersistentPlacement() throws Exception {
+        try (var f = new WaterSupportRegressionTest.WaterFixture()) {
+            var abilities = new Abilities();
+            BedrockPlacementRegressionTest.set(f.client.player, Player.class, "abilities", abilities);
+            var pos = new BlockPos(0, 64, 0);
+            var goal = Blocks.OAK_LEAVES.defaultBlockState()
+                    .setValue(LeavesBlock.PERSISTENT, false).setValue(LeavesBlock.DISTANCE, 7);
+            f.setSchematicTarget(pos, goal);
+            var missing = me.aleksilassila.litematica.printer.enums.BlockMatchResult.MISSING;
+            assertTrue(new me.aleksilassila.litematica.printer.guide.guides.LeavesGuide(f.context(pos))
+                    .buildAction(missing).skipOtherGuide());
+            abilities.instabuild = true;
+            assertTrue(new me.aleksilassila.litematica.printer.guide.guides.LeavesGuide(f.context(pos))
+                    .buildAction(missing).skipOtherGuide());
+        }
+    }
+
     @Test void naturalLeafItemCannotSatisfyWetPersistentLeafGoal() throws Exception {
         try (var f = new WaterSupportRegressionTest.WaterFixture()) {
             var abilities = new Abilities();

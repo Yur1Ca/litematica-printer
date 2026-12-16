@@ -79,7 +79,7 @@ public final class LeavesGuide extends Guide {
 
     static boolean naturalReady(BlockState goal, int distance) {
         return goal.getBlock() instanceof LeavesBlock && !goal.getValue(LeavesBlock.PERSISTENT)
-                && distance < 7 && distance == goal.getValue(LeavesBlock.DISTANCE);
+                && distance >= 1 && distance < 7;
     }
 
     static ItemStack naturalStack(BlockState goal) {
@@ -118,8 +118,9 @@ public final class LeavesGuide extends Guide {
 
     @Override protected Result onBuildActionMissingBlock(BlockMatchResult state) {
         if (sameScope() && repairs.awaitsRemoval(blockPos, requiredState, level.getGameTime())) return Result.SKIP;
-        if (!requiredState.getValue(LeavesBlock.PERSISTENT) && creative()
-                && requiredState.getValue(LeavesBlock.DISTANCE) < 7) {
+        if (!requiredState.getValue(LeavesBlock.PERSISTENT)) {
+            // Ordinary survival placement would silently create a persistent leaf.
+            if (!creative()) return Result.SKIP;
             // Build logs/inner leaves first; otherwise natural leaves can decay before the tree is ready.
             if (!readyForNatural()) return Result.SKIP;
             return Result.success(new Action().setItem(requiredBlock.asItem())
@@ -133,7 +134,6 @@ public final class LeavesGuide extends Guide {
                     .setRequiredCreativeStack(new ItemStack(requiredBlock.asItem()))
                     .setRequiredStackPredicate(stack -> matchesPersistentStack(stack, requiredState)));
         }
-        // Survival cannot reproduce natural persistence through ordinary item placement.
         return Result.PASS;
     }
 

@@ -111,6 +111,9 @@ class LeafRepairTrackerTest {
         assertFalse(LeavesGuide.persistenceMismatch(desired, desired.setValue(LeavesBlock.DISTANCE, 7)));
         assertTrue(LeavesGuide.persistenceMismatch(desired, desired.setValue(LeavesBlock.PERSISTENT, true)));
         assertTrue(LeavesGuide.naturalReady(desired, 2));
+        assertTrue(LeavesGuide.naturalReady(desired.setValue(LeavesBlock.DISTANCE, 2), 1));
+        assertTrue(LeavesGuide.naturalReady(desired.setValue(LeavesBlock.DISTANCE, 7), 6));
+        assertFalse(LeavesGuide.naturalReady(desired.setValue(LeavesBlock.PERSISTENT, true), 1));
         assertFalse(LeavesGuide.naturalReady(desired, 7));
         assertFalse(LeavesGuide.naturalReady(desired.setValue(LeavesBlock.DISTANCE, 7), 7));
         assertEquals(3, LeavesGuide.neighborDistance(side -> side == net.minecraft.core.Direction.NORTH

@@ -30,17 +30,18 @@ class FluidContainmentTest {
         Bootstrap.bootStrap();
     }
 
+    // Unspecified cells form a sealed stone basin. Explicit planned cells start empty.
     private boolean ready(BlockState source, Predicate<BlockPos> readable, Predicate<BlockPos> pending) {
         planned.put(SOURCE, source);
         return new FluidContainment().isReady(0L, SOURCE, source,
-                pos -> planned.getOrDefault(pos, Blocks.AIR.defaultBlockState()),
-                pos -> actual.getOrDefault(pos, Blocks.AIR.defaultBlockState()), readable, pending);
+                pos -> planned.getOrDefault(pos, Blocks.STONE.defaultBlockState()),
+                pos -> actual.getOrDefault(pos, planned.containsKey(pos) ? Blocks.AIR.defaultBlockState() : Blocks.STONE.defaultBlockState()), readable, pending);
     }
 
     private boolean ready(FluidContainment cache, long tick, BlockPos source, BlockState goal) {
         return cache.isReady(tick, source, goal,
-                pos -> planned.getOrDefault(pos, Blocks.AIR.defaultBlockState()),
-                pos -> actual.getOrDefault(pos, Blocks.AIR.defaultBlockState()), pos -> true, pos -> false);
+                pos -> planned.getOrDefault(pos, Blocks.STONE.defaultBlockState()),
+                pos -> actual.getOrDefault(pos, planned.containsKey(pos) ? Blocks.AIR.defaultBlockState() : Blocks.STONE.defaultBlockState()), pos -> true, pos -> false);
     }
 
     @ParameterizedTest
@@ -168,11 +169,43 @@ class FluidContainmentTest {
     }
 
     @Test
-    void openWaterfallDoesNotRequireUnplannedWalls() {
+    void openWaterfallWaitsForSealedEdges() {
         var water = Blocks.WATER.defaultBlockState();
         planned.put(SOURCE.below(), water.setValue(LiquidBlock.LEVEL, 8));
         assertTrue(ready(water, p -> true, p -> false));
         assertFalse(ready(water, p -> !p.equals(SOURCE.below()), p -> false));
+        planned.put(SOURCE.below().east(), Blocks.AIR.defaultBlockState());
+        assertFalse(ready(water, p -> true, p -> false));
+    }
+
+    @Test
+    void downstreamWireBlocksBothFluidsEvenWithoutPendingRemoval() {
+        for (var liquid : new BlockState[]{Blocks.WATER.defaultBlockState(), Blocks.LAVA.defaultBlockState()}) {
+            var downstream = SOURCE.east();
+            planned.put(downstream, liquid.setValue(LiquidBlock.LEVEL, 1));
+            actual.put(downstream, Blocks.REDSTONE_WIRE.defaultBlockState());
+            assertFalse(ready(liquid, p -> true, p -> false));
+            actual.remove(downstream);
+            assertFalse(ready(liquid, p -> true, downstream::equals));
+            assertTrue(ready(liquid, p -> true, p -> false));
+            planned.put(downstream, Blocks.REDSTONE_WIRE.defaultBlockState());
+            actual.put(downstream, Blocks.REDSTONE_WIRE.defaultBlockState());
+            assertFalse(ready(liquid, p -> true, p -> false));
+        }
+    }
+
+    @Test
+    void reloadedChunkMustBeCheckedAgain() {
+        var water = Blocks.WATER.defaultBlockState();
+        planned.put(SOURCE, water);
+        var cache = new FluidContainment();
+        assertTrue(ready(cache, 0, SOURCE, water));
+        cache.invalidateChunk(0, 0);
+        planned.put(SOURCE.east(), Blocks.AIR.defaultBlockState());
+        assertFalse(ready(cache, 1, SOURCE, water));
+        cache.invalidateChunk(0, 0);
+        planned.remove(SOURCE.east());
+        assertTrue(ready(cache, 2, SOURCE, water));
     }
 
     @Test

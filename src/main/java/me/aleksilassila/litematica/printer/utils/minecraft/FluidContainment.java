@@ -172,8 +172,18 @@ public final class FluidContainment {
         boolean builtBoundary = !current.isAir() && !(current.getBlock() instanceof LiquidBlock)
                 && expected.getBlock() == current.getBlock() && !pending.test(pos)
                 && BlockMatchResult.matchesPlacementConfirmation(structuralGoal, current);
-        boolean acceptable = compatible && (ordinaryFluid || expected.isAir()
-                || (samePlanned || plannedFluid.isEmpty()) && builtBoundary);
+        // A planned flow path is not permission to wash away existing blocks.
+        // Unplanned air and non-solid edges cannot contain a bucket spill.
+        boolean acceptable;
+        if (ordinaryFluid) {
+            acceptable = compatible && !pending.test(pos)
+                    && (current.isAir() || current.getBlock() instanceof LiquidBlock);
+        } else if (samePlanned) {
+            acceptable = compatible && builtBoundary;
+        } else {
+            acceptable = plannedFluid.isEmpty() && existingFluid.isEmpty() && builtBoundary
+                    && current.isCollisionShapeFullBlock(net.minecraft.world.level.EmptyBlockGetter.INSTANCE, pos);
+        }
         if (acceptable) r.blocked.remove(pos);
         else r.blocked.add(pos.immutable());
         return true;

@@ -50,9 +50,9 @@ public final class IronTrapdoorDebugAction extends ClickAction {
                 && player != null && player.getAbilities().instabuild && player.canUseGameMasterBlocks();
     }
 
-    public static boolean canTarget(SchematicBlockContext context) {
+    public static boolean inReach(SchematicBlockContext context) {
         var player = context.client.player;
-        return allowed(player) && context.client.level == context.level
+        return player != null && context.client.level == context.level
                 && player.isWithinBlockInteractionRange(context.blockPos, 0)
                 && context.level.hasChunk(context.blockPos.getX() >> 4, context.blockPos.getZ() >> 4);
     }
@@ -94,7 +94,7 @@ public final class IronTrapdoorDebugAction extends ClickAction {
     }
 
     public boolean canPrepare(SchematicBlockContext context) {
-        return canTarget(context)
+        return allowed(context.client.player) && inReach(context)
                 && context.schematic.getBlockState(context.blockPos).equals(goal)
                 && context.level.getBlockState(context.blockPos).equals(before)
                 && nextProperty(goal, before) == property

@@ -16,6 +16,7 @@ public final class IronTrapdoorDebugGuide extends Guide {
 
     @Override protected Result onBuildActionWrongState(BlockMatchResult state) {
         if (!IronTrapdoorDebugAction.allowed(client.player)) return Result.PASS;
+        if (!IronTrapdoorDebugAction.canTarget(context)) return Result.SKIP;
         var property = IronTrapdoorDebugAction.nextProperty(requiredState, currentState);
         if (property == null || !IronTrapdoorDebugAction.retryAllowed(context)) return Result.SKIP;
         return Result.success(new IronTrapdoorDebugAction(property, currentState, requiredState));

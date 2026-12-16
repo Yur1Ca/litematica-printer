@@ -129,6 +129,9 @@ public final class PrintPlacementExecutor {
             return PrintPlacementResult.failure(false, false);
         }
 
+        if (action instanceof me.aleksilassila.litematica.printer.printer.action.IronTrapdoorDebugAction debug
+                && !debug.canPrepare(context)) return PrintPlacementResult.cancelled(false);
+
         Item[] requiredItems = normalizeRequiredItems(action.getRequiredItems(context.requiredState.getBlock()));
         Predicate<ItemStack> requiredStackPredicate = action.getRequiredStackPredicate();
         boolean deviceClick = taskAction == null && action.getClass() == ClickAction.class;

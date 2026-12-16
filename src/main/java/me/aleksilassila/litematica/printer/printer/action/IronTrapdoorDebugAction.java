@@ -50,6 +50,13 @@ public final class IronTrapdoorDebugAction extends ClickAction {
                 && player != null && player.getAbilities().instabuild && player.canUseGameMasterBlocks();
     }
 
+    public static boolean canTarget(SchematicBlockContext context) {
+        var player = context.client.player;
+        return allowed(player) && context.client.level == context.level
+                && player.isWithinBlockInteractionRange(context.blockPos, 0)
+                && context.level.hasChunk(context.blockPos.getX() >> 4, context.blockPos.getZ() >> 4);
+    }
+
     public static @Nullable Property<?> nextProperty(BlockState goal, BlockState current) {
         if (!goal.is(Blocks.IRON_TRAPDOOR) || !current.is(Blocks.IRON_TRAPDOOR)) return null;
         if (goal.getValue(TrapDoorBlock.FACING) != current.getValue(TrapDoorBlock.FACING)) return TrapDoorBlock.FACING;
@@ -83,13 +90,14 @@ public final class IronTrapdoorDebugAction extends ClickAction {
     }
 
     public boolean canSend(SchematicBlockContext context) {
-        return allowed(context.client.player) && context.client.level == context.level
-                && context.level.hasChunk(context.blockPos.getX() >> 4, context.blockPos.getZ() >> 4)
+        return canPrepare(context) && selects(context.client.player.getMainHandItem(), property);
+    }
+
+    public boolean canPrepare(SchematicBlockContext context) {
+        return canTarget(context)
                 && context.schematic.getBlockState(context.blockPos).equals(goal)
                 && context.level.getBlockState(context.blockPos).equals(before)
                 && nextProperty(goal, before) == property
-                && context.client.player.isWithinBlockInteractionRange(context.blockPos, 0)
-                && selects(context.client.player.getMainHandItem(), property)
                 && retryAllowed(context);
     }
 

@@ -44,6 +44,20 @@ class IronTrapdoorDebugTest {
     }
 
     @Test
+    void detachedPlayerCannotAcquireOrUseDebugStick() {
+        var setting = me.aleksilassila.litematica.printer.config.Configs.Print.PRINT_IRON_TRAPDOOR_DEBUG_STICK;
+        boolean old = setting.getBooleanValue();
+        try {
+            setting.setBooleanValue(true);
+            assertFalse(IronTrapdoorDebugAction.allowed(null));
+            setting.setBooleanValue(false);
+            assertFalse(IronTrapdoorDebugAction.allowed(null));
+        } finally {
+            setting.setBooleanValue(old);
+        }
+    }
+
+    @Test
     void selectedPropertyMustMatchTheHeldDebugStick() {
         var stick = IronTrapdoorDebugAction.stackFor(BlockStateProperties.OPEN);
         assertTrue(IronTrapdoorDebugAction.selects(stick, BlockStateProperties.OPEN));

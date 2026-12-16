@@ -5,6 +5,7 @@ import java.util.List;
 import java.util.function.Consumer;
 import me.aleksilassila.litematica.printer.config.Configs;
 import me.aleksilassila.litematica.printer.handler.handlers.print.PrintPlacementExecutor;
+import me.aleksilassila.litematica.printer.utils.minecraft.FluidContainment;
 import me.aleksilassila.litematica.printer.integration.inventory.*;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.world.entity.player.Inventory;
@@ -113,7 +114,8 @@ class PrintReserveRestockTest {
             f.player.inventory.setItem(10, QuickShulkerQueryFixture.box(new ItemStack(Items.STONE, 64)));
             var box = new Source();
             var coordinator = new MaterialRequestCoordinator(List.of(new PlayerInventoryProvider(f.client), box));
-            var printer = new PrintPlacementExecutor(null, null, null, null, null, null, null, coordinator);
+            var printer = new PrintPlacementExecutor(null, null, null, null, null, null, null, coordinator,
+                    new FluidContainment());
             var field = PrintPlacementExecutor.class.getDeclaredField("onMissingItems");
             field.setAccessible(true);
             var callback = (Consumer<Item[]>) field.get(printer);

@@ -119,8 +119,12 @@ final class QueuedClickDispatch {
                 }
                 boolean interactionAccepted;
                 boolean interactionDispatched;
-                if (click.waterSurfacePlacement) {
-                    if (!me.aleksilassila.litematica.printer.utils.minecraft.WaterSurfacePlacement.canPlace(
+                if (click.waterSurfacePlacement || click.bucketGoal != null) {
+                    if (click.bucketGoal != null) {
+                        if (!me.aleksilassila.litematica.printer.utils.minecraft.BucketPlacement.enabledFor(click.bucketGoal)
+                                || !me.aleksilassila.litematica.printer.utils.minecraft.BucketPlacement.canPour(
+                                player, Reference.MINECRAFT.level, click.target, click.bucketGoal, manager.look)) break;
+                    } else if (!me.aleksilassila.litematica.printer.utils.minecraft.WaterSurfacePlacement.canPlace(
                             player, Reference.MINECRAFT.level, click.target, manager.look)) break;
                     try (var send = NetworkUtils.trackUseItem(player.connection.getConnection(), InteractionHand.MAIN_HAND)) {
                         interactionAccepted = gameModeExtension.litematica_printer$useItem(InteractionHand.MAIN_HAND, manager.look)

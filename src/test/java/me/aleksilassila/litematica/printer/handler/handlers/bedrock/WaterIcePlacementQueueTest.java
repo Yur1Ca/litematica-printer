@@ -11,6 +11,7 @@ import me.aleksilassila.litematica.printer.core.runtime.FeatureLifecycle;
 import me.aleksilassila.litematica.printer.core.runtime.RuntimeEpoch;
 import me.aleksilassila.litematica.printer.handler.handlers.print.FallingPlacementTracker;
 import me.aleksilassila.litematica.printer.handler.handlers.print.PrintPlacementExecutor;
+import me.aleksilassila.litematica.printer.utils.minecraft.FluidContainment;
 import me.aleksilassila.litematica.printer.handler.handlers.print.PrintPlacementResult;
 import me.aleksilassila.litematica.printer.handler.handlers.print.PrintTaskBuildResult;
 import me.aleksilassila.litematica.printer.integration.inventory.MaterialRequestCoordinator;
@@ -123,7 +124,8 @@ class WaterIcePlacementQueueTest {
     private static PrintPlacementExecutor executor(WaterSupportRegressionTest.WaterFixture f, ActionBroker broker) {
         return new PrintPlacementExecutor(broker, new CooldownUtils(), f.runtime.inventorySwitchGuard(),
                 f.runtime.hudStats(), new MissingMaterialTracker(), new LitematicaAdapter(),
-                new FallingPlacementTracker(), new MaterialRequestCoordinator(List.of(new PlayerInventoryProvider(f.client))));
+                new FallingPlacementTracker(), new MaterialRequestCoordinator(List.of(new PlayerInventoryProvider(f.client))),
+                new FluidContainment());
     }
 
     @ParameterizedTest @ValueSource(strings = {"flow", "source", "secondSource", "finished", "schematicReplaced", "schematicCleared", "skipWaterlogged", "moved", "lostSide"})

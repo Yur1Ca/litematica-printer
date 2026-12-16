@@ -16,6 +16,8 @@ import me.aleksilassila.litematica.printer.printer.MissingMaterialTracker;
 import me.aleksilassila.litematica.printer.printer.SchematicBlockContext;
 import me.aleksilassila.litematica.printer.printer.action.Action;
 import me.aleksilassila.litematica.printer.printer.action.ClickAction;
+import me.aleksilassila.litematica.printer.printer.action.BucketPlacementAction;
+import me.aleksilassila.litematica.printer.utils.minecraft.FluidContainment;
 import me.aleksilassila.litematica.printer.utils.CooldownUtils;
 import me.aleksilassila.litematica.printer.utils.InventorySwitchGuard;
 import me.aleksilassila.litematica.printer.utils.minecraft.MessageUtils;
@@ -52,6 +54,7 @@ public final class PrintPlacementExecutor {
     final LitematicaAdapter litematica;
     final FallingPlacementTracker fallingPlacements;
     final MaterialRequestCoordinator materialRequests;
+    final FluidContainment fluidContainment;
     private final CarriedShulkerStock carriedBoxes = new CarriedShulkerStock();
     private final Set<List<Item>> unavailableThisPass = new HashSet<>();
     final Consumer<Item[]> onMissingItems = this::requestMissingItems;
@@ -69,7 +72,8 @@ public final class PrintPlacementExecutor {
             MissingMaterialTracker missingMaterials,
             LitematicaAdapter litematica,
             FallingPlacementTracker fallingPlacements,
-            MaterialRequestCoordinator materialRequests
+            MaterialRequestCoordinator materialRequests,
+            FluidContainment fluidContainment
     ) {
         this.actionBroker = actionBroker;
         this.cooldownUtils = cooldownUtils;
@@ -79,6 +83,7 @@ public final class PrintPlacementExecutor {
         this.litematica = litematica;
         this.fallingPlacements = fallingPlacements;
         this.materialRequests = materialRequests;
+        this.fluidContainment = fluidContainment;
     }
 
     public boolean guardUnopenedPrint(Item[] materials, BooleanSupplier stillReachable) {
@@ -98,6 +103,10 @@ public final class PrintPlacementExecutor {
                                         @Nullable Runnable afterInventoryRecovery,
                                         @Nullable Runnable onDeferredCancel) {
         BlockPos blockPos = context.blockPos;
+        if (action instanceof BucketPlacementAction bucket && !bucket.isReady(context, fluidContainment, hudStats)) {
+            this.hudStats.recordDeferred(HudStatsManager.Mode.PRINT, HudStatus.NO_VALID_FACE);
+            return PrintPlacementResult.worldBlocked();
+        }
         if (Configs.Placement.FALLING_CHECK.getBooleanValue() && context.requiredState.getBlock() instanceof FallingBlock) {
             BlockPos downPos = blockPos.below();
             if (FallingBlock.isFree(context.level.getBlockState(downPos))) {
@@ -146,7 +155,8 @@ public final class PrintPlacementExecutor {
         boolean emptyHandAdjustment = diodeAdjustment || wireAdjustment && requiredItems.length == 1 && requiredItems[0] == Items.AIR;
         // The temporary ice has no placement properties. Encoding the final slab/stair here
         // would replace the actual support-face hit with coordinates for a different block.
-        Vec3 hitModifier = placingIce ? null : this.litematica.usePrecisionPlacement(blockPos, context.requiredState);
+        Vec3 hitModifier = placingIce || action instanceof BucketPlacementAction
+                ? null : this.litematica.usePrecisionPlacement(blockPos, context.requiredState);
         boolean warehouseConfigured = Configs.Special.VOID_WAREHOUSE_DIRECT_PLACE.getBooleanValue();
         boolean warehouseEligible = warehouseConfigured && VoidWarehousePlacementPolicy.supports(action, requiredItems, hitModifier);
         if (warehouseEligible && VoidWarehousePlacementNetwork.isNegotiating()) {

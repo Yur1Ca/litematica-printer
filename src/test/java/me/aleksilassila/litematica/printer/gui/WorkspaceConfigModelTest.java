@@ -1,6 +1,7 @@
 package me.aleksilassila.litematica.printer.gui;
 
 import fi.dy.masa.malilib.config.IConfigBase;
+import me.aleksilassila.litematica.printer.config.BucketPrintOptions;
 import me.aleksilassila.litematica.printer.config.ConfigMetadata;
 import me.aleksilassila.litematica.printer.config.Configs;
 import me.aleksilassila.litematica.printer.enums.PrintModeType;
@@ -145,6 +146,14 @@ class WorkspaceConfigModelTest {
             Configs.Break.BREAK_LIMITER.setOptionListValue(oldLimiter);
             Configs.Break.BREAK_LIMIT.setOptionListValue(oldLimit);
         }
+    }
+
+    @Test void bucketOptionsShareTheExistingPrintingSection() {
+        var sections = WorkspaceConfigModel.sections(WorkspacePage.PRINT).stream()
+                .filter(section -> section.key().equals("printing")).toList();
+        assertEquals(1, sections.size());
+        assertTrue(sections.getFirst().configs().containsAll(List.of(
+                Configs.Print.PRINT_ICE_FOR_WATER, BucketPrintOptions.WATER, BucketPrintOptions.LAVA)));
     }
 
     @Test void onlyWorkbenchPrintingHasOptionalExtraDetails() {

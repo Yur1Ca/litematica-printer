@@ -27,6 +27,7 @@ import org.jetbrains.annotations.Nullable;
 
 import java.util.*;
 import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
 import me.aleksilassila.litematica.printer.core.runtime.RuntimeComponent;
 import me.aleksilassila.litematica.printer.core.runtime.RuntimeEvent;
 import me.aleksilassila.litematica.printer.runtime.RuntimeAccess;
@@ -40,8 +41,14 @@ public final class InteractionUtils implements RuntimeComponent {
 
     private final BreakQueueState breakState = new BreakQueueState();
     private final Map<BlockPos, GuardedBreak> guardedBreaks = new HashMap<>();
+    private final Consumer<BlockPos> onBreakQueued;
 
     public InteractionUtils() {
+        this(pos -> {});
+    }
+
+    public InteractionUtils(Consumer<BlockPos> onBreakQueued) {
+        this.onBreakQueued = onBreakQueued;
     }
 
     public static InteractionUtils getRuntime() {
@@ -86,13 +93,14 @@ public final class InteractionUtils implements RuntimeComponent {
     }
 
     public void add(BlockPos pos) {
-        this.breakState.add(pos);
+        if (this.breakState.add(pos)) this.onBreakQueued.accept(pos);
     }
 
     /** Optional request validation and execution observation; ordinary queued breaks are unchanged. */
     public boolean add(BlockPos pos, BooleanSupplier stillNeeded, Runnable onStarted) {
         if (!this.breakState.add(pos)) return false;
         this.guardedBreaks.put(pos.immutable(), new GuardedBreak(stillNeeded, onStarted));
+        this.onBreakQueued.accept(pos);
         return true;
     }
 
@@ -252,6 +260,7 @@ public final class InteractionUtils implements RuntimeComponent {
 
     public void markRecentlyBroken(BlockPos pos) {
         this.breakState.markRecentlyBroken(pos);
+        if (pos != null) this.onBreakQueued.accept(pos);
     }
 
     public void markPendingBroken(BlockPos pos, int timeoutTicks) {

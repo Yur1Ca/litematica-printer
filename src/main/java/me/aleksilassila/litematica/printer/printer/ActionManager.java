@@ -153,6 +153,12 @@ public class ActionManager {
         return true;
     }
 
+    public boolean setBucketPlacement(net.minecraft.world.level.block.state.BlockState goal) {
+        if (this.queuedClick == null || this.queuedClick.repeatCount != 1) return false;
+        this.queuedClick.bucketGoal = goal;
+        return true;
+    }
+
     public boolean setWaterSurfacePlacement() {
         if (this.queuedClick == null) return false;
         this.queuedClick.waterSurfacePlacement = true;

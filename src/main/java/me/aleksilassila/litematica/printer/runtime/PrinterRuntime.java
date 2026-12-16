@@ -111,7 +111,7 @@ public final class PrinterRuntime {
         this.scope.register(this.scanEngine);
         this.inventoryAvailability = new InventoryAvailabilityTracker();
         this.scope.register(this.inventoryAvailability);
-        this.interactionUtils = new InteractionUtils();
+        this.interactionUtils = new InteractionUtils(this.scanEngine.fluidContainment()::invalidate);
         this.scope.register(this.interactionUtils);
         this.missingMaterials = new MissingMaterialTracker();
         this.scope.register(this.missingMaterials);

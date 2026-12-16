@@ -15,6 +15,7 @@ import me.aleksilassila.litematica.printer.guide.Guides;
 import me.aleksilassila.litematica.printer.handler.HudStatsManager;
 import me.aleksilassila.litematica.printer.handler.handlers.print.FallingPlacementTracker;
 import me.aleksilassila.litematica.printer.handler.handlers.print.PrintPlacementExecutor;
+import me.aleksilassila.litematica.printer.utils.minecraft.FluidContainment;
 import me.aleksilassila.litematica.printer.handler.handlers.print.PrintPlacementResult;
 import me.aleksilassila.litematica.printer.integration.inventory.InventoryProvider;
 import me.aleksilassila.litematica.printer.integration.inventory.MaterialRequest;
@@ -457,7 +458,8 @@ class PrintInteractiveSupportRegressionTest {
                 }
             }));
             executor = new PrintPlacementExecutor(port, new CooldownUtils(), runtime.inventorySwitchGuard(),
-                    runtime.hudStats(), new MissingMaterialTracker(), new LitematicaAdapter(), new FallingPlacementTracker(), requests);
+                    runtime.hudStats(), new MissingMaterialTracker(), new LitematicaAdapter(), new FallingPlacementTracker(), requests,
+                    new FluidContainment());
         }
 
         void move(double z) throws Exception { set(client.player, Entity.class, "position", new Vec3(0.5, 64, z)); }

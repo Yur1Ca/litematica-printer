@@ -16,6 +16,7 @@ import me.aleksilassila.litematica.printer.enums.QuickShulkerModeType;
 import me.aleksilassila.litematica.printer.guide.Guides;
 import me.aleksilassila.litematica.printer.handler.handlers.print.FallingPlacementTracker;
 import me.aleksilassila.litematica.printer.handler.handlers.print.PrintPlacementExecutor;
+import me.aleksilassila.litematica.printer.utils.minecraft.FluidContainment;
 import me.aleksilassila.litematica.printer.handler.handlers.print.PrintTaskBuildResult;
 import me.aleksilassila.litematica.printer.handler.handlers.print.PrintWorkflowScheduler;
 import me.aleksilassila.litematica.printer.integration.inventory.InventoryProvider;
@@ -531,7 +532,8 @@ class WarehouseInventoryFallbackRegressionTest {
 
         PrintPlacementExecutor executorFor(ActionPort port) {
             return new PrintPlacementExecutor(port, new CooldownUtils(), runtime.inventorySwitchGuard(), runtime.hudStats(),
-                    new MissingMaterialTracker(), new LitematicaAdapter(), new FallingPlacementTracker(), runtime.materialRequests());
+                    new MissingMaterialTracker(), new LitematicaAdapter(), new FallingPlacementTracker(), runtime.materialRequests(),
+                    new FluidContainment());
         }
 
         PrintPlacementResult execute() {

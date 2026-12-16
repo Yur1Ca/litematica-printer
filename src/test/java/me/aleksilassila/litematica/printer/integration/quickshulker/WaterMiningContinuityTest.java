@@ -12,6 +12,7 @@ import me.aleksilassila.litematica.printer.handler.HudStatsManager;
 import me.aleksilassila.litematica.printer.handler.scan.ScanIntent;
 import me.aleksilassila.litematica.printer.handler.handlers.PrintHandler;
 import me.aleksilassila.litematica.printer.handler.handlers.print.*;
+import me.aleksilassila.litematica.printer.utils.minecraft.FluidContainment;
 import me.aleksilassila.litematica.printer.integration.inventory.MaterialRequestCoordinator;
 import me.aleksilassila.litematica.printer.integration.inventory.PlayerInventoryProvider;
 import me.aleksilassila.litematica.printer.integration.litematica.LitematicaAdapter;
@@ -276,7 +277,8 @@ class WaterMiningContinuityTest {
             set(handler, PrintHandler.class, "placementExecutor", new PrintPlacementExecutor(
                     scopedRuntime.actionBroker(), scopedRuntime.cooldownUtils(), scopedRuntime.inventorySwitchGuard(),
                     hudStats, scopedRuntime.missingMaterials(), litematica, new FallingPlacementTracker(),
-                    new MaterialRequestCoordinator(List.of(new PlayerInventoryProvider(client)))));
+                    new MaterialRequestCoordinator(List.of(new PlayerInventoryProvider(client))),
+                    new FluidContainment()));
             set(handler, PrintHandler.class, "targets", targets);
             set(handler, PrintHandler.class, "printTasks", workflows);
             set(handler, PrintHandler.class, "printSkipFilters", new String[0]);

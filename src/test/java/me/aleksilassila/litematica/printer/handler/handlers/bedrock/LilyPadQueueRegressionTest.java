@@ -202,7 +202,8 @@ class LilyPadQueueRegressionTest {
                                     return new me.aleksilassila.litematica.printer.integration.inventory.MaterialReservation(request.token(),
                                             me.aleksilassila.litematica.printer.integration.inventory.MaterialReservation.State.UNAVAILABLE);
                                 }
-                            })));
+                            })),
+                    new me.aleksilassila.litematica.printer.utils.minecraft.FluidContainment());
         }
         @Override public void close() throws Exception {
             me.aleksilassila.litematica.printer.config.Configs.Print.EASY_PLACE_PROTOCOL.setBooleanValue(oldPrecision);

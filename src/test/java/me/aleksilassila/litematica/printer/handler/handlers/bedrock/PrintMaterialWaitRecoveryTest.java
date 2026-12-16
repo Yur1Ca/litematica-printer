@@ -18,6 +18,7 @@ import me.aleksilassila.litematica.printer.handler.InventoryAvailabilityTracker;
 import me.aleksilassila.litematica.printer.handler.handlers.PrintHandler;
 import me.aleksilassila.litematica.printer.handler.handlers.print.FallingPlacementTracker;
 import me.aleksilassila.litematica.printer.handler.handlers.print.PrintPlacementExecutor;
+import me.aleksilassila.litematica.printer.utils.minecraft.FluidContainment;
 import me.aleksilassila.litematica.printer.handler.handlers.print.PrintTargetScheduler;
 import me.aleksilassila.litematica.printer.handler.handlers.print.SortedSchematicTargetQueue;
 import me.aleksilassila.litematica.printer.handler.scan.ScanCache;
@@ -425,7 +426,8 @@ class PrintMaterialWaitRecoveryTest {
                         return method.getReturnType() == boolean.class ? false : null;
                     });
             set(handler, PrintHandler.class, "placementExecutor", new PrintPlacementExecutor(boundary, cooldowns,
-                    runtime.inventorySwitchGuard(), runtime.hudStats(), missing, adapter, new FallingPlacementTracker(), requests));
+                    runtime.inventorySwitchGuard(), runtime.hudStats(), missing, adapter, new FallingPlacementTracker(), requests,
+                    new FluidContainment()));
         }
 
         void waitForEmptyHandClick(boolean wire) throws Exception {

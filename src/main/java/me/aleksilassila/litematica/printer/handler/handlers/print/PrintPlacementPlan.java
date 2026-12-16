@@ -14,6 +14,7 @@ import me.aleksilassila.litematica.printer.printer.action.Action;
 import me.aleksilassila.litematica.printer.printer.action.ActionPort;
 import me.aleksilassila.litematica.printer.printer.action.ClickAction;
 import me.aleksilassila.litematica.printer.utils.ConfigUtils;
+import me.aleksilassila.litematica.printer.printer.action.IronTrapdoorDebugAction;
 import me.aleksilassila.litematica.printer.utils.minecraft.DirectionUtils;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.BlockPos;
@@ -100,6 +101,16 @@ record PrintPlacementPlan(
                 return PrintPlacementResult.cancelled(false);
             }
         }
+        if (action instanceof IronTrapdoorDebugAction debug
+                && !executor.actionBroker.setQueueValidity(() ->
+                        context.client.player == player
+                        && executor.litematica.schematicWorld() == context.schematic
+                        && ConfigUtils.canInteracted(blockPos)
+                        && !executor.hudStats.isPrintPlacementPending(blockPos)
+                        && debug.canSend(context))) {
+            executor.actionBroker.cancelQueue();
+            return PrintPlacementResult.cancelled(false);
+        }
         int[] diodeSequence = !warehousePlace && (diodeAdjustment || taskAction == null && !(action instanceof ClickAction)
                 && (context.requiredState.is(Blocks.REPEATER) || context.requiredState.is(Blocks.COMPARATOR)))
                 ? new int[1] : null;
@@ -108,7 +119,7 @@ record PrintPlacementPlan(
         } else if (diodeSequence != null) {
             executor.actionBroker.onQueuedUseItemOnSent(sequence -> diodeSequence[0] = sequence);
         }
-        if (hitModifier != null && !passiveItemAdjustment) {
+        if (hitModifier != null && !passiveItemAdjustment && !(action instanceof IronTrapdoorDebugAction)) {
             executor.actionBroker.useProtocolHitModifier(hitModifier);
         }
         if (action.requiresExactLook()) {
@@ -207,14 +218,14 @@ record PrintPlacementPlan(
         if (context.requiredState.getBlock() instanceof SignBlock) {
             executor.actionBroker.confirmPrintSignEditSent(context.blockPos);
         }
+        if (action instanceof IronTrapdoorDebugAction debug) debug.recordSent(context);
         if (diodeAdjustment) {
             executor.hudStats.trackDiodeStep(context.blockPos, context.requiredState, context.currentState, sequence);
         } else executor.hudStats.trackExpectedBlockState(
                 HudStatsManager.Mode.PRINT,
                 context.blockPos,
-                taskAction == null
-                        ? context.requiredState
-                        : taskAction.expectedBlockState(context, action),
+                action instanceof IronTrapdoorDebugAction debug ? debug.expectedStep()
+                        : taskAction == null ? context.requiredState : taskAction.expectedBlockState(context, action),
                 taskAction,
                 taskAction == null && !(action instanceof ClickAction) && !context.currentState.is(context.requiredState.getBlock()),
                 sequence

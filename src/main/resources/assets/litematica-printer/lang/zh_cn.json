@@ -208,6 +208,8 @@
   "litematica-printer.config.printFallingBlockCheck.desc": "启用后，会检查下落方块下方的方块是否匹配原理图，如果不正确就跳过放置。",
   "litematica-printer.config.printForcedSneak": "始终潜行",
   "litematica-printer.config.printForcedSneak.desc": "打印过程中自动保持潜行状态。",
+  "litematica-printer.config.printIronTrapdoorDebugStick": "铁活板门调试棒",
+  "litematica-printer.config.printIronTrapdoorDebugStick.desc": "仅自动获取并使用调试棒修正铁活板门的朝向、上下半部和开关状态。需要创造模式及服务器报告的管理员权限。",
   "litematica-printer.config.printReserveItems": "保留打印耗材",
   "litematica-printer.config.printReserveItems.desc": "启用后，打印机不会执行会使当前耗材数量低于设定保留值的操作。\n仅影响打印模式，不影响耐久工具、手动操作和其他工作模式。",
   "litematica-printer.config.printReservePerStack": "逐组保留耗材",

@@ -151,6 +151,8 @@
   "litematica-printer.config.printFallingBlockCheck.desc": "Когда включено, проверяет соответствие схеме блоков под падающими блоками и пропускает размещение при несоответствии.",
   "litematica-printer.config.printForcedSneak": "Всегда красться",
   "litematica-printer.config.printForcedSneak.desc": "Автоматически удерживает состояние скрытности во время печати.",
+  "litematica-printer.config.printIronTrapdoorDebugStick": "Отладочная палочка для железных люков",
+  "litematica-printer.config.printIronTrapdoorDebugStick.desc": "Автоматически получает и использует отладочную палочку только для направления, половины и открытого состояния железных люков. Требуются творческий режим и права оператора, подтверждённые сервером.",
   "litematica-printer.config.printReserveItems": "Сохранять запас материалов печати",
   "litematica-printer.config.printReserveItems.desc": "Не позволяет принтеру выполнять действие, которое уменьшит количество текущего материала ниже настроенного запаса.\nВлияет только на режим печати; инструменты с прочностью, ручные действия и другие рабочие режимы не затрагиваются.",
   "litematica-printer.config.printReservePerStack": "Резерв каждого стака",

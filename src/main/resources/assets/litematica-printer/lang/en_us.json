@@ -208,6 +208,8 @@
   "litematica-printer.config.printFallingBlockCheck.desc": "When enabled, will check if blocks below falling blocks match schematic, and skip placement if incorrect.",
   "litematica-printer.config.printForcedSneak": "Always Sneak",
   "litematica-printer.config.printForcedSneak.desc": "Automatically maintain sneaking state during printing process.",
+  "litematica-printer.config.printIronTrapdoorDebugStick": "Iron Trapdoor Debug Stick",
+  "litematica-printer.config.printIronTrapdoorDebugStick.desc": "Automatically obtain and use a vanilla debug stick for iron trapdoor facing, half and open state only. Requires Creative mode and server-reported game master rights.",
   "litematica-printer.config.printReserveItems": "Reserve Printing Materials",
   "litematica-printer.config.printReserveItems.desc": "Prevent the printer from performing an action that would reduce the current material below the configured reserve.\nOnly affects printing mode; damageable tools, manual actions, and other work modes are unaffected.",
   "litematica-printer.config.printReservePerStack": "Reserve Each Stack",

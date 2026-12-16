@@ -86,7 +86,7 @@ public final class WorkspaceConfigModel {
         groups.add("printing", Configs.Print.PRINT_SKIP, Configs.Print.PRINT_SKIP_LIST,
                 Configs.Print.SAFELY_OBSERVER, Configs.Print.PRINT_ICE_FOR_WATER,
                 Configs.Print.BREAK_WRONG_BLOCK, Configs.Print.BREAK_EXTRA_BLOCK,
-                Configs.Print.REPAIR_RAIL_SHAPE, Configs.Print.PRINT_RESERVE_ITEMS,
+                Configs.Print.REPAIR_RAIL_SHAPE, Configs.Print.PRINT_IRON_TRAPDOOR_DEBUG_STICK, Configs.Print.PRINT_RESERVE_ITEMS,
                 Configs.Print.PRINT_RESERVE_PER_STACK, Configs.Print.PRINT_RESERVE_ITEM_COUNT);
         groups.add("placement", Configs.Placement.OPTIONS);
     }

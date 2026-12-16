@@ -142,6 +142,7 @@ final class ConfigGroups {
             Configs.Print.PRINT_SORT_TARGETS,
             Configs.Print.PRINT_SORT_SIDES,
             Configs.Print.REPAIR_RAIL_SHAPE,
+            Configs.Print.PRINT_IRON_TRAPDOOR_DEBUG_STICK,
             Configs.Print.PRINT_FORCED_SNEAK,
             Configs.Print.PRINT_RESERVE_ITEMS,
             Configs.Print.PRINT_RESERVE_PER_STACK,

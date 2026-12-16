@@ -62,6 +62,10 @@ class ObserverSupportTest {
             f.built(POS.east(), Blocks.SAND.defaultBlockState());
             var below = POS.east().below();
             assertFalse(f.ready());
+            f.schematic.states.put(below, Blocks.STONE.defaultBlockState());
+            assertFalse(f.ready());
+            f.level.blocks.put(below, Blocks.STONE.defaultBlockState());
+            assertTrue(f.ready());
             f.built(below, Blocks.WATER.defaultBlockState());
             assertFalse(f.ready());
             f.built(below, Blocks.OAK_SLAB.defaultBlockState().setValue(SLAB_TYPE, SlabType.TOP).setValue(WATERLOGGED, true));

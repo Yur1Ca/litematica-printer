@@ -25,8 +25,6 @@ import java.util.function.Function;
 /** Leaves have server-derived distance and a separate persistence flag. */
 public final class LeavesGuide extends Guide {
     private static final LeafRepairTracker repairs = new LeafRepairTracker();
-    private static ClientLevel repairLevel;
-    private static WorldSchematic repairSchematic;
     private Predicate<BlockPos> repairAllowed = pos -> false;
 
     public LeavesGuide(SchematicBlockContext context) { super(context); }
@@ -35,25 +33,19 @@ public final class LeavesGuide extends Guide {
 
     public static void clearRepairState() {
         repairs.clear();
-        repairLevel = null;
-        repairSchematic = null;
     }
 
     public static void tickRepairs(ClientLevel level, WorldSchematic schematic) {
-        if (repairLevel != level || repairSchematic != schematic) {
-            clearRepairState();
-            repairLevel = level;
-            repairSchematic = schematic;
-        }
+        repairs.switchScope(level, schematic);
         if (level != null) repairs.tick(level.getGameTime(), InteractionUtils.getRuntime()::isBreakPending);
     }
 
     public static void onServerBlockUpdate(ClientLevel level, BlockPos pos, BlockState state) {
-        if (level != null && level == repairLevel) repairs.serverUpdate(pos, state, level.getGameTime());
+        if (level != null && repairs.inLevel(level)) repairs.serverUpdate(pos, state, level.getGameTime());
     }
 
     private boolean sameScope() {
-        return client.level == level && repairLevel == level && repairSchematic == schematic;
+        return client.level == level && repairs.inScope(level, schematic);
     }
 
     static int neighborDistance(Function<Direction, BlockState> neighbor) {

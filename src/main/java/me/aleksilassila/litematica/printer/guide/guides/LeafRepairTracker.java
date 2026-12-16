@@ -35,10 +35,26 @@ final class LeafRepairTracker {
     private final LinkedHashMap<BlockPos, Ticket> entries = new LinkedHashMap<>(16, .75f, true);
     private long lastTick = Long.MIN_VALUE;
 
-    void clear() { entries.clear(); lastTick = Long.MIN_VALUE; }
+    private Object level, schematic;
+
+    void clear() {
+        entries.clear();
+        lastTick = Long.MIN_VALUE;
+        level = schematic = null;
+    }
+
+    boolean inLevel(Object world) { return level == world; }
+    boolean inScope(Object world, Object plan) { return inLevel(world) && schematic == plan; }
+
+    void switchScope(Object world, Object plan) {
+        if (inScope(world, plan)) return;
+        clear();
+        level = world;
+        schematic = plan;
+    }
 
     private void clock(long now) {
-        if (now < lastTick) clear();
+        if (now < lastTick) entries.clear();
         lastTick = now;
     }
 

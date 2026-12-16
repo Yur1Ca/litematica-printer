@@ -97,6 +97,26 @@ class LeafRepairTrackerTest {
         assertEquals(1, queue(2).count);
     }
 
+    @Test void changingWorldOrSchematicDropsTicketsEvenAtTheSameTick() {
+        var world = new Object();
+        var other = new Object();
+        var plan = new Object();
+        tracker.switchScope(world, plan);
+        var first = queue(1);
+        tracker.started(first, 1);
+        tracker.switchScope(world, plan);
+        assertTrue(tracker.owns(first, 1));
+        tracker.switchScope(other, plan);
+        assertFalse(tracker.inLevel(world));
+        assertFalse(tracker.owns(first, 1));
+        var second = queue(1);
+        tracker.started(first, 1);
+        assertEquals(LeafRepairTracker.Phase.QUEUED, second.phase);
+        tracker.switchScope(other, new Object());
+        assertFalse(tracker.owns(second, 1));
+        assertEquals(0, tracker.size());
+    }
+
     @Test void capacityAndExpiryBoundRetainedState() {
         for (int i = 0; i <= LeafRepairTracker.CAPACITY; i++) {
             assertTrue(tracker.request(POS.offset(i, 0, 0), goal(), 0, false, ignored -> true));

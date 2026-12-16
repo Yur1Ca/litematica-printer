@@ -178,6 +178,9 @@ public final class PrintWorkflowScheduler {
     }
 
     public PrintTaskBuildResult buildAction(SchematicBlockContext context) {
+        if (me.aleksilassila.litematica.printer.guide.guides.LeavesGuide.deferNaturalPlacement(context)) {
+            return PrintTaskBuildResult.SKIP;
+        }
         this.observeManualWaterSource(context.level, context.schematic);
         long key = context.blockPos.asLong();
         BlockState manualTarget = this.manualWaterTargets.get(key);

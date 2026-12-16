@@ -244,6 +244,7 @@ public class Guides {
 
     /** Cross-position repairs require the caller's live reach and selection checks. */
     public final Optional<Action> buildAction(SchematicBlockContext context, Predicate<BlockPos> repairAllowed) {
+        if (LeavesGuide.deferNaturalPlacement(context)) return Optional.empty();
         DoublePlantRepair.queueLowerResetIfNeeded(context, repairAllowed);
         BlockMatchResult blockMatchResult = BlockMatchResult.compare(context);
         Block requiredBlock = context.requiredState.getBlock();

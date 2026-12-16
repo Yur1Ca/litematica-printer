@@ -52,10 +52,10 @@ public final class LeavesGuide extends Guide {
         int distance = 7;
         for (Direction side : Direction.values()) {
             BlockState state = neighbor.apply(side);
-            //#if MC >= 260300
-            //$$ if (state.is(BlockTags.PREVENTS_NEARBY_LEAF_DECAY)) return 1;
+            //#if MC >= 260100
+            if (state.is(BlockTags.PREVENTS_NEARBY_LEAF_DECAY)) return 1;
             //#else
-            if (state.is(BlockTags.LOGS)) return 1;
+            //$$ if (state.is(BlockTags.LOGS)) return 1;
             //#endif
             if (state.getBlock() instanceof LeavesBlock && state.hasProperty(LeavesBlock.DISTANCE)) {
                 distance = Math.min(distance, state.getValue(LeavesBlock.DISTANCE) + 1);
@@ -99,6 +99,14 @@ public final class LeavesGuide extends Guide {
         return client.player != null && client.player.getAbilities().instabuild;
     }
 
+    /** Run before any workflow can replace a block or prepare water for this target. */
+    public static boolean deferNaturalPlacement(SchematicBlockContext context) {
+        var goal = context.requiredState;
+        if (!(goal.getBlock() instanceof LeavesBlock) || goal.getValue(LeavesBlock.PERSISTENT)
+                || context.client.player == null || !context.client.player.getAbilities().instabuild) return false;
+        return !new LeavesGuide(context).readyForNatural();
+    }
+
     private boolean readyForNatural() {
         for (Direction direction : Direction.values()) {
             BlockPos neighbor = blockPos.relative(direction);
@@ -111,8 +119,8 @@ public final class LeavesGuide extends Guide {
     @Override protected Result onBuildActionMissingBlock(BlockMatchResult state) {
         if (sameScope() && repairs.awaitsRemoval(blockPos, requiredState, level.getGameTime())) return Result.SKIP;
         if (!requiredState.getValue(LeavesBlock.PERSISTENT)) {
-            // Ordinary survival placement would silently create a persistent leaf.
-            if (!creative()) return Result.SKIP;
+            // Survival uses the ordinary leaf item even though vanilla makes it persistent.
+            if (!creative()) return Result.PASS;
             // Build logs/inner leaves first; otherwise natural leaves can decay before the tree is ready.
             if (!readyForNatural()) return Result.SKIP;
             return Result.success(new Action().setItem(requiredBlock.asItem())

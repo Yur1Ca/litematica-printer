@@ -103,6 +103,8 @@ class WetLeafStackRegressionTest {
                     assertTrue(new Guides().buildAction(f.context(POS), p -> true).isEmpty());
                     assertFalse(f.workflows.hasActiveWorkflow());
                     assertTrue(f.mining.requests.isEmpty());
+                    assertFalse(me.aleksilassila.litematica.printer.utils.InteractionUtils.getRuntime()
+                            .isBreakPending(POS));
                 }
             } finally {
                 option.setBooleanValue(old);

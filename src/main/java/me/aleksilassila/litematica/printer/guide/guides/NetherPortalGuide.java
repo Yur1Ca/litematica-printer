@@ -27,7 +27,9 @@ public class NetherPortalGuide extends Guide {
     protected Result onBuildActionMissingBlock(BlockMatchResult state) {
         Direction.Axis requiredAxis = getProperty(requiredState, NetherPortalBlock.AXIS)
                 .orElse(Direction.Axis.X);
-        if (hasEmptyFrameOnAxis(level, blockPos, requiredAxis)) {
+        // 原版点火先尝试 X 轴。Z 轴门框应从不与可点燃的 X 轴门框重合的底格点火。
+        if (hasEmptyFrameOnAxis(level, blockPos, requiredAxis)
+                && (requiredAxis != Direction.Axis.Z || !hasEmptyFrameOnAxis(level, blockPos, Direction.Axis.X))) {
             return Result.success(new Action()
                     .setItems(Items.FIRE_CHARGE, Items.FLINT_AND_STEEL)
                     .setSides(Direction.DOWN)

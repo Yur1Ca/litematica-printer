@@ -142,6 +142,7 @@ final class QuickShulkerTargets {
         if (state.materialRequest != null && state.materialRequest.stackReserve() >= 0
                 && PrintReservePolicy.allowance(stack, state.materialRequest.stackReserve()) <= 0) return false;
         if (state.materialRequest != null && state.materialRequest.requiredComponents() != null) return state.materialRequest.acceptsStack(stack);
+        if (state.materialRequest != null && !state.materialRequest.acceptsPrintProperties(stack)) return false;
         return !stack.isEmpty() && VoidWarehouseTriggerItem.isUsableAsMaterial(stack) && (!state.emptyShulkerOnly
                 || MaterialRequest.isEmptyShulker(stack));
     }

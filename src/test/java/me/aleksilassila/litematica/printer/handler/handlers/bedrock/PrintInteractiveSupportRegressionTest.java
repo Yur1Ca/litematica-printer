@@ -37,6 +37,7 @@ import net.minecraft.client.player.ClientInput;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.core.component.DataComponents;
 import net.minecraft.network.protocol.game.ServerboundPlayerInputPacket;
 import net.minecraft.network.protocol.game.ServerboundUseItemOnPacket;
 import net.minecraft.world.InteractionHand;
@@ -49,7 +50,9 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.item.component.BlockItemStateProperties;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.LeavesBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.level.block.state.properties.RedstoneSide;
@@ -69,6 +72,35 @@ class PrintInteractiveSupportRegressionTest {
     private static final BlockPos BUTTON = TARGET.south();
 
     @BeforeAll static void bootstrap() { BedrockPlacementRegressionTest.bootstrap(); }
+
+    @ParameterizedTest @ValueSource(strings = {"normal", "onlyNatural", "changedHand", "spare"})
+    void survivalPersistentLeafRejectsCreativeNaturalOverride(String scenario) throws Exception {
+        try (var f = new ClickFixture(Blocks.STONE.defaultBlockState())) {
+            f.move(-2);
+            f.level.blocks.put(TARGET.below(), Blocks.STONE.defaultBlockState());
+            f.schematic.states.put(TARGET, Blocks.OAK_LEAVES.defaultBlockState().setValue(LeavesBlock.PERSISTENT, true));
+            var natural = new ItemStack(Items.OAK_LEAVES);
+            natural.set(DataComponents.BLOCK_STATE, BlockItemStateProperties.EMPTY.with(LeavesBlock.PERSISTENT, false));
+            var normal = new ItemStack(Items.OAK_LEAVES);
+            normal.set(DataComponents.CUSTOM_NAME, net.minecraft.network.chat.Component.literal("Garden"));
+            var request = MaterialRequest.single(1, Items.OAK_LEAVES, 1, MaterialRequest.Source.PRINT);
+            assertFalse(request.acceptsStack(natural));
+            assertTrue(request.acceptsStack(normal));
+            assertTrue(MaterialRequest.pick(2, natural).acceptsStack(natural));
+            var inventory = f.client.player.getInventory();
+            inventory.setItem(0, scenario.equals("onlyNatural") || scenario.equals("spare") ? natural : normal);
+            if (scenario.equals("changedHand")) f.beforeSend = () -> inventory.setItem(0, natural);
+            if (scenario.equals("spare")) inventory.setItem(1, normal);
+            f.attempt();
+            if (scenario.equals("normal") || scenario.equals("spare")) {
+                assertEquals(1, f.dispatch.hits.size());
+                assertNull(f.client.player.getMainHandItem().get(DataComponents.BLOCK_STATE));
+            } else {
+                assertTrue(f.dispatch.hits.isEmpty());
+                if (scenario.equals("onlyNatural")) assertEquals(1, f.materialRequests);
+            }
+        }
+    }
 
     @Test void movingFartherAwayCannotReplaceSafeGroundWithTheButtonBehindTheGhost() throws Exception {
         try (var f = new ClickFixture(Blocks.STONE_BUTTON.defaultBlockState())) {

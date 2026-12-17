@@ -5,6 +5,7 @@ import fi.dy.masa.litematica.world.WorldSchematic;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import it.unimi.dsi.fastutil.longs.LongSet;
+import me.aleksilassila.litematica.printer.guide.guides.LeavesGuide;
 import me.aleksilassila.litematica.printer.interaction.StrippableBlockPort;
 import me.aleksilassila.litematica.printer.printer.SchematicBlockContext;
 import me.aleksilassila.litematica.printer.printer.PrinterBox;
@@ -14,6 +15,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.level.block.IceBlock;
+import net.minecraft.world.level.block.LeavesBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import org.jetbrains.annotations.Nullable;
@@ -187,6 +189,11 @@ public final class PrintWorkflowScheduler {
     }
 
     public PrintTaskBuildResult buildAction(SchematicBlockContext context) {
+        if (context.requiredState.getBlock() instanceof LeavesBlock
+                && LeavesGuide.deferNaturalPlacement(context, this.tasks.get(context.blockPos) instanceof WaterPrintTask
+                        || WaterPlacementRules.isCandidate(context))) {
+            return PrintTaskBuildResult.SKIP;
+        }
         this.observeManualWaterSource(context.level, context.schematic);
         long key = context.blockPos.asLong();
         if (me.aleksilassila.litematica.printer.utils.minecraft.BucketPlacement.enabledFor(context.requiredState)) {

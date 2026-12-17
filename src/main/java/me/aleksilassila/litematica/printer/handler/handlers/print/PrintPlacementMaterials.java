@@ -7,6 +7,7 @@ import me.aleksilassila.litematica.printer.handler.HudStatus;
 import me.aleksilassila.litematica.printer.integration.inventory.MaterialRequest;
 import me.aleksilassila.litematica.printer.integration.inventory.MaterialReservation;
 import me.aleksilassila.litematica.printer.printer.SchematicBlockContext;
+import me.aleksilassila.litematica.printer.printer.action.Action;
 import me.aleksilassila.litematica.printer.utils.InventoryUtils;
 import me.aleksilassila.litematica.printer.utils.MaterialSelector;
 import me.aleksilassila.litematica.printer.utils.VoidWarehouseTriggerItem;
@@ -14,6 +15,7 @@ import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.block.LeavesBlock;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.function.Consumer;
@@ -24,6 +26,14 @@ final class PrintPlacementMaterials {
     private PrintPlacementMaterials() {}
 
     private static final Consumer<Item[]> SKIP_MATERIAL_REQUEST = items -> {};
+
+    /** Filter local stock only. A plain leaf action can still use warehouse direct placement. */
+    static @Nullable Predicate<ItemStack> inventoryPredicate(SchematicBlockContext context, Action action, Item[] items) {
+        var required = action.getRequiredStackPredicate();
+        if (required != null || !(context.requiredState.getBlock() instanceof LeavesBlock leaf)
+                || items.length != 1 || items[0] != leaf.asItem()) return required;
+        return stack -> stack.is(leaf.asItem()) && !MaterialRequest.isNaturalLeafStack(stack);
+    }
 
     static PrintPlacementResult prepare(PrintPlacementPlan plan, @Nullable Item boxedFallback,
                                         boolean emptyHandAdjustment, boolean useSwappedHand) {
@@ -37,7 +47,8 @@ final class PrintPlacementMaterials {
         boolean warehousePlace = plan.warehousePlace();
 
         // Finish this dispatch tick without putting a new box transaction in front of the next device step.
-        boolean deferWithdrawal = !warehousePlace && taskAction == null && requiredStackPredicate == null
+        boolean ordinaryMaterial = action.getRequiredStackPredicate() == null;
+        boolean deferWithdrawal = !warehousePlace && taskAction == null && ordinaryMaterial
                 && executor.hudStats.sentIntermediatePrintStepThisTick() && Configs.Placement.QUICK_SHULKER.getBooleanValue()
                 && !executor.materialRequests.isBusy();
         if (boxedFallback != null) {
@@ -61,9 +72,10 @@ final class PrintPlacementMaterials {
         boolean itemReady;
         if (warehousePlace) {
             itemReady = true;
-        } else if (requiredStackPredicate == null) {
+        } else if (ordinaryMaterial) {
             itemReady = MaterialSelector.switchToItems(context.client.player, requiredItems, reserveItems ? reserveCount : -1,
-                    MaterialRequest.Source.PRINT, deferWithdrawal ? SKIP_MATERIAL_REQUEST : executor.onMissingItems, useSwappedHand);
+                    MaterialRequest.Source.PRINT, deferWithdrawal ? SKIP_MATERIAL_REQUEST : executor.onMissingItems,
+                    useSwappedHand, requiredStackPredicate);
         } else {
             itemReady = reserveItems
                     ? InventoryUtils.switchToMatchingStackWithReserve(

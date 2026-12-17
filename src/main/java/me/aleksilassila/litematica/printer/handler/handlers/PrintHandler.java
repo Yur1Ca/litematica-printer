@@ -9,6 +9,7 @@ import me.aleksilassila.litematica.printer.enums.PrintModeType;
 import me.aleksilassila.litematica.printer.interaction.MiningInteractionPort;
 import me.aleksilassila.litematica.printer.utils.InventorySwitchGuard;
 import me.aleksilassila.litematica.printer.guide.Guides;
+import me.aleksilassila.litematica.printer.guide.guides.LeavesGuide;
 import me.aleksilassila.litematica.printer.guide.guides.RailGuide;
 import me.aleksilassila.litematica.printer.handler.handlers.print.PrintPlacementExecutor;
 import me.aleksilassila.litematica.printer.handler.handlers.print.PrintPlacementResult;
@@ -307,6 +308,7 @@ public class PrintHandler extends IterationHandler {
         this.previewChecks = null;
         this.scanEngine.resetOwner("print_sorted");
         RailGuide.clearRepairState();
+        LeavesGuide.clearRepairState();
         this.action = null;
         this.printTaskAction = null;
         this.ctx = null;

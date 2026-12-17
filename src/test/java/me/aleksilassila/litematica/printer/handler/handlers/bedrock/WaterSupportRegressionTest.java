@@ -521,6 +521,7 @@ public class WaterSupportRegressionTest {
             schematic.states = new HashMap<>();
             schematic.states.put(POS, required);
             var player = allocate(WaterPlayer.class);
+            set(player, Player.class, "abilities", new net.minecraft.world.entity.player.Abilities());
             player.inventory = client.player.getInventory();
             player.inventory.clearContent();
             set(player, Player.class, "inventory", player.inventory);

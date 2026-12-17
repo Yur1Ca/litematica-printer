@@ -35,6 +35,12 @@ public final class MaterialSelector {
 
     public static boolean switchToItems(LocalPlayer player, Item[] items, int reserveCount, MaterialRequest.Source source,
                                         @Nullable Consumer<Item[]> onMissing, boolean useSwappedHand) {
+        return switchToItems(player, items, reserveCount, source, onMissing, useSwappedHand, null);
+    }
+
+    public static boolean switchToItems(LocalPlayer player, Item[] items, int reserveCount, MaterialRequest.Source source,
+                                        @Nullable Consumer<Item[]> onMissing, boolean useSwappedHand,
+                                        @Nullable Predicate<ItemStack> filter) {
         if (player == null || execution.isWaitingForSwitch()) {
             return false;
         }
@@ -47,12 +53,13 @@ public final class MaterialSelector {
                 && items[0] == Items.FIRE_CHARGE && items[1] == Items.FLINT_AND_STEEL;
         for (Item item : items) {
             if (mainHandStack.getItem().equals(item)
+                    && (filter == null || filter.test(mainHandStack))
                     && (!preferFireCharge || item == Items.FIRE_CHARGE)
                     // 「虚空仓库」触发物不能当建材：右键它会被服务端接管成「开界面」，
                     // 方块永远放不下，于是每 tick 重试一次（按 Esc 也退不出这个循环）。
                     && !VoidWarehouseTriggerItem.isTrigger(mainHandStack)
                     && (mainHandStack.getCount() > reserveCount
-                        || getConsumableSurplus(player, mainHandStack, null, reserveCount) > 0)) {
+                        || getConsumableSurplus(player, mainHandStack, filter, reserveCount) > 0)) {
                 return true;
             }
         }
@@ -71,12 +78,12 @@ public final class MaterialSelector {
                     // 改名成「虚空仓库」的工作台：留在背包里，不当作可放置的材料
                     continue;
                 }
-                if (itemStack.getItem().equals(item)) {
+                if (itemStack.getItem().equals(item) && (filter == null || filter.test(itemStack))) {
                     if (requiresReserve(player, itemStack, reserveCount)) {
                         if (PrintReservePolicy.perStackEnabled()) {
                             if (PrintReservePolicy.allowance(itemStack, reserveCount) <= 0) continue;
                         } else {
-                            if (surplus < 0) surplus = getConsumableSurplus(player, itemStack, null, reserveCount);
+                            if (surplus < 0) surplus = getConsumableSurplus(player, itemStack, filter, reserveCount);
                             if (surplus <= 0) continue;
                         }
                     }

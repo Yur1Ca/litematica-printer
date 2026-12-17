@@ -40,6 +40,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.world.item.Item;
 import me.aleksilassila.litematica.printer.config.Configs;
 import me.aleksilassila.litematica.printer.render.OperationHighlights;
+import me.aleksilassila.litematica.printer.guide.guides.LeavesGuide;
 import me.aleksilassila.litematica.printer.guide.guides.RailGuide;
 
 import java.util.ArrayList;
@@ -314,7 +315,9 @@ public final class PrinterRuntime {
             long miningStart = this.timing.start();
             try {
                 this.interactionUtils.preprocess();
-                RailGuide.tickRepairState(client.level, this.litematica.schematicWorld());
+                var schematic = this.litematica.schematicWorld();
+                RailGuide.tickRepairState(client.level, schematic);
+                LeavesGuide.tickRepairs(client.level, schematic);
                 this.interactionUtils.onTick();
             } finally {
                 this.timing.finish("runtime", Stage.MINING_TICK, miningStart);
@@ -351,6 +354,7 @@ public final class PrinterRuntime {
             this.disconnectedConnection = sourceConnection;
             this.reset("disconnect");
             RailGuide.clearRepairState();
+            LeavesGuide.clearRepairState();
             if (Configs.Core.AUTO_DISABLE_PRINTER.getBooleanValue() && Configs.Core.WORK_SWITCH.getBooleanValue()) {
                 Configs.Core.WORK_SWITCH.setBooleanValue(false);
             }

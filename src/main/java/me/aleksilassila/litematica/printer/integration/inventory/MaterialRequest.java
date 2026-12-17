@@ -1,11 +1,14 @@
 package me.aleksilassila.litematica.printer.integration.inventory;
 
 import net.minecraft.core.component.DataComponentPatch;
+import net.minecraft.core.component.DataComponents;
 import net.minecraft.client.player.LocalPlayer;
 import me.aleksilassila.litematica.printer.utils.InventoryUtils;
 import me.aleksilassila.litematica.printer.utils.PrintReservePolicy;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.BlockItem;
+import net.minecraft.world.level.block.LeavesBlock;
 
 import java.util.LinkedHashSet;
 import java.util.HashMap;
@@ -142,8 +145,20 @@ public record MaterialRequest(
     public boolean acceptsStack(ItemStack stack) {
         return stack != null && !stack.isEmpty() && accepts(stack.getItem())
                 && (requiredComponents == null || requiredComponents.equals(stack.getComponentsPatch()))
+                && acceptsPrintProperties(stack)
                 && me.aleksilassila.litematica.printer.utils.VoidWarehouseTriggerItem.isUsableAsMaterial(stack)
                 && (!this.emptyShulkerOnly || isEmptyShulker(stack));
+    }
+
+    public boolean acceptsPrintProperties(ItemStack stack) {
+        return source != Source.PRINT || requiredComponents != null || !isNaturalLeafStack(stack);
+    }
+
+    // A Creative stack can override vanilla's persistent leaf state even after switching to Survival.
+    public static boolean isNaturalLeafStack(ItemStack stack) {
+        if (!(stack.getItem() instanceof BlockItem item) || !(item.getBlock() instanceof LeavesBlock)) return false;
+        var properties = stack.get(DataComponents.BLOCK_STATE);
+        return properties != null && Boolean.FALSE.equals(properties.get(LeavesBlock.PERSISTENT));
     }
 
     public static boolean isEmptyShulker(net.minecraft.world.item.ItemStack stack) {

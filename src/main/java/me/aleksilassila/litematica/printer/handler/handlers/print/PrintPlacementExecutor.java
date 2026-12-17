@@ -142,7 +142,6 @@ public final class PrintPlacementExecutor {
                 && !debug.canPrepare(context)) return PrintPlacementResult.cancelled(false);
 
         Item[] requiredItems = normalizeRequiredItems(action.getRequiredItems(context.requiredState.getBlock()));
-        Predicate<ItemStack> requiredStackPredicate = action.getRequiredStackPredicate();
         boolean deviceClick = taskAction == null && action.getClass() == ClickAction.class;
         boolean diodeAdjustment = deviceClick && requiredItems == EMPTY_HAND_ITEMS
                 && (context.requiredState.is(Blocks.REPEATER) || context.requiredState.is(Blocks.COMPARATOR))
@@ -180,6 +179,8 @@ public final class PrintPlacementExecutor {
             return PrintPlacementResult.deferred(true);
         }
         Item boxedFallback = null;
+        Predicate<ItemStack> requiredStackPredicate = warehouseRoute == VoidWarehousePlacementPolicy.Route.DIRECT
+                ? null : PrintPlacementMaterials.inventoryPredicate(context, action, requiredItems);
         if (warehouseRoute == VoidWarehousePlacementPolicy.Route.MATERIAL_UNAVAILABLE) {
             if (!VoidWarehousePlacementNetwork.canUseInventoryFallback(blockPos)) {
                 warehouseRoute = VoidWarehousePlacementPolicy.Route.WAIT;

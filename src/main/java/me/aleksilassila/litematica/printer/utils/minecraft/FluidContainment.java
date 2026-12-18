@@ -33,6 +33,7 @@ public final class FluidContainment {
     private final List<Region> regions = new ArrayList<>();
     private Object levelIdentity, schematicIdentity;
     private boolean breakExtra;
+    private boolean ordinarySurvivalLeaves;
     private long tick = Long.MIN_VALUE;
     private int remaining;
 
@@ -59,6 +60,7 @@ public final class FluidContainment {
 
     public boolean isReady(SchematicBlockContext context, Predicate<BlockPos> pending) {
         if (context.client.level != context.level) return false;
+        setOrdinarySurvivalLeaves(BucketPlacement.usesOrdinarySurvivalLeaves(context.client.player));
         boolean removeExtras = Configs.Print.BREAK_EXTRA_BLOCK.getBooleanValue();
         if (levelIdentity != context.level || schematicIdentity != context.schematic || breakExtra != removeExtras) {
             clear();
@@ -82,7 +84,21 @@ public final class FluidContainment {
     public boolean isReady(long now, BlockPos origin, BlockState goal,
                            Function<BlockPos, BlockState> planned, Function<BlockPos, BlockState> actual,
                            Predicate<BlockPos> readable, Predicate<BlockPos> pending) {
+        return isReady(now, origin, goal, planned, actual, readable, pending, false);
+    }
+
+    boolean isReady(long now, BlockPos origin, BlockState goal,
+                    Function<BlockPos, BlockState> planned, Function<BlockPos, BlockState> actual,
+                    Predicate<BlockPos> readable, Predicate<BlockPos> pending, boolean ordinarySurvivalLeaves) {
+        setOrdinarySurvivalLeaves(ordinarySurvivalLeaves);
         return check(now, origin, goal, planned, actual, readable, pending, key -> Boolean.TRUE);
+    }
+
+    private void setOrdinarySurvivalLeaves(boolean allow) {
+        if (ordinarySurvivalLeaves == allow) return;
+        // A permission/mode change cannot reuse a region accepted with the Survival fallback.
+        clear();
+        ordinarySurvivalLeaves = allow;
     }
 
     private boolean check(long now, BlockPos origin, BlockState goal,
@@ -177,8 +193,8 @@ public final class FluidContainment {
         BlockState structuralGoal = expected;
         if (samePlanned && expected.hasProperty(BlockStateProperties.WATERLOGGED)
                 && current.hasProperty(BlockStateProperties.WATERLOGGED)) {
-            structuralGoal = expected.setValue(BlockStateProperties.WATERLOGGED,
-                    current.getValue(BlockStateProperties.WATERLOGGED));
+            structuralGoal = BucketPlacement.waterloggedGoalForPlacement(expected, current, ordinarySurvivalLeaves)
+                    .setValue(BlockStateProperties.WATERLOGGED, current.getValue(BlockStateProperties.WATERLOGGED));
         }
         boolean builtBoundary = !current.isAir() && !(current.getBlock() instanceof LiquidBlock)
                 && expected.getBlock() == current.getBlock() && !pending.test(pos)

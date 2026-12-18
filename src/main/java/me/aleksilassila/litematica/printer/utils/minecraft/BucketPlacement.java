@@ -3,6 +3,7 @@ package me.aleksilassila.litematica.printer.utils.minecraft;
 import me.aleksilassila.litematica.printer.printer.PlayerLook;
 import me.aleksilassila.litematica.printer.config.Configs;
 import me.aleksilassila.litematica.printer.config.BucketPrintOptions;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.BlockPos;
@@ -11,7 +12,9 @@ import net.minecraft.world.item.Item;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.ClipContext;
+import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.LeavesBlock;
 import net.minecraft.world.level.block.LiquidBlockContainer;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
@@ -55,10 +58,36 @@ public final class BucketPlacement {
     }
 
     public static boolean needsBucket(BlockState goal, BlockState current) {
+        return needsBucket(goal, current, false);
+    }
+
+    public static boolean needsBucket(@Nullable LocalPlayer player, BlockState goal, BlockState current) {
+        return needsBucket(goal, current, usesOrdinarySurvivalLeaves(player));
+    }
+
+    static boolean usesOrdinarySurvivalLeaves(@Nullable LocalPlayer player) {
+        var client = Minecraft.getInstance();
+        return player != null && client != null && client.player == player && client.gameMode != null
+                && client.gameMode.getPlayerMode() == GameType.SURVIVAL
+                && player.getAbilities().mayBuild && !player.getAbilities().instabuild;
+    }
+
+    /** Survival's ordinary placement sets PERSISTENT. This only affects water admission. */
+    static BlockState waterloggedGoalForPlacement(BlockState goal, BlockState current, boolean ordinarySurvivalLeaves) {
+        if (ordinarySurvivalLeaves && isWaterlogged(goal) && goal.getBlock() instanceof LeavesBlock
+                && current.is(goal.getBlock()) && !goal.getValue(LeavesBlock.PERSISTENT)
+                && current.getValue(LeavesBlock.PERSISTENT)) {
+            return goal.setValue(LeavesBlock.PERSISTENT, true);
+        }
+        return goal;
+    }
+
+    static boolean needsBucket(BlockState goal, BlockState current, boolean ordinarySurvivalLeaves) {
         if (bucketFor(goal) == null) return false;
         if (isWaterlogged(goal)) {
             return current.getBlock() instanceof LiquidBlockContainer
-                    && goal.setValue(BlockStateProperties.WATERLOGGED, false).equals(current);
+                    && waterloggedGoalForPlacement(goal, current, ordinarySurvivalLeaves)
+                    .setValue(BlockStateProperties.WATERLOGGED, false).equals(current);
         }
         // Never overwrite another fluid, a solid block, or an already present source.
         return current.isAir() || (current.getBlock() == goal.getBlock()
@@ -67,7 +96,7 @@ public final class BucketPlacement {
 
     public static @Nullable PlayerLook aim(@Nullable LocalPlayer player, ClientLevel level,
                                            BlockPos target, BlockState goal) {
-        if (player == null || !needsBucket(goal, level.getBlockState(target))) return null;
+        if (player == null || !needsBucket(player, goal, level.getBlockState(target))) return null;
         if (isWaterlogged(goal)) {
             PlayerLook look = lookAt(player, Vec3.atCenterOf(target));
             if (canPour(player, level, target, goal, look)) return look;
@@ -99,7 +128,7 @@ public final class BucketPlacement {
                                   BlockPos target, BlockState goal, @Nullable PlayerLook look) {
         if (player == null || level == null || look == null) return false;
         BlockState current = level.getBlockState(target);
-        if (!needsBucket(goal, current)) return false;
+        if (!needsBucket(player, goal, current)) return false;
         if (bucketFor(goal) == Items.WATER_BUCKET
                 && level.environmentAttributes().getValue(EnvironmentAttributes.WATER_EVAPORATES, target)) {
             return false;

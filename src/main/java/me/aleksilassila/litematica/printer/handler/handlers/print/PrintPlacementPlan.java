@@ -16,6 +16,7 @@ import me.aleksilassila.litematica.printer.printer.action.ClickAction;
 import me.aleksilassila.litematica.printer.printer.action.BucketPlacementAction;
 import me.aleksilassila.litematica.printer.utils.ConfigUtils;
 import me.aleksilassila.litematica.printer.printer.action.IronTrapdoorDebugAction;
+import me.aleksilassila.litematica.printer.utils.minecraft.BucketPlacement;
 import me.aleksilassila.litematica.printer.utils.minecraft.DirectionUtils;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.BlockPos;
@@ -32,6 +33,7 @@ import net.minecraft.world.level.block.FallingBlock;
 import net.minecraft.world.level.block.SignBlock;
 import net.minecraft.world.level.block.StairBlock;
 import net.minecraft.world.level.block.TrapDoorBlock;
+import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
@@ -236,8 +238,7 @@ record PrintPlacementPlan(
         } else executor.hudStats.trackExpectedBlockState(
                 HudStatsManager.Mode.PRINT,
                 context.blockPos,
-                action instanceof IronTrapdoorDebugAction debug ? debug.expectedStep()
-                        : taskAction == null ? context.requiredState : taskAction.expectedBlockState(context, action),
+                expectedBlockState(),
                 taskAction,
                 taskAction == null && !(action instanceof ClickAction) && !context.currentState.is(context.requiredState.getBlock()),
                 sequence
@@ -263,6 +264,13 @@ record PrintPlacementPlan(
                     context.level.getGameTime()
             );
         }
+    }
+
+    private BlockState expectedBlockState() {
+        if (action instanceof IronTrapdoorDebugAction debug) return debug.expectedStep();
+        if (taskAction != null) return taskAction.expectedBlockState(context, action);
+        if (action instanceof BucketPlacementAction) return BucketPlacement.expectedAfterPour(context);
+        return context.requiredState;
     }
 
     private static String describeSendFailure(ActionPort.SendResult result) {

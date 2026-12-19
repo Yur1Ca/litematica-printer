@@ -3,8 +3,11 @@ package me.aleksilassila.litematica.printer.handler.handlers.bedrock;
 
 import me.aleksilassila.litematica.printer.config.Configs;
 import me.aleksilassila.litematica.printer.config.BucketPrintOptions;
+import me.aleksilassila.litematica.printer.enums.BlockMatchResult;
 import me.aleksilassila.litematica.printer.guide.Guides;
+import me.aleksilassila.litematica.printer.handler.HudStatsManager;
 import me.aleksilassila.litematica.printer.handler.handlers.print.PrintTaskBuildResult;
+import me.aleksilassila.litematica.printer.utils.minecraft.BucketPlacement;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.world.item.Items;
@@ -110,6 +113,32 @@ class WetLeafStackRegressionTest {
             } finally {
                 option.setBooleanValue(old);
             }
+        }
+    }
+
+    @Test void survivalBucketConfirmsTheWateredLeafWithoutRelaxingSchematicMatching() throws Exception {
+        try (var f = new WaterSupportRegressionTest.WaterFixture()) {
+            setup(f, false, true);
+            var goal = f.context(POS).requiredState;
+            var wet = goal.setValue(LeavesBlock.PERSISTENT, true);
+            var dry = wet.setValue(BlockStateProperties.WATERLOGGED, false);
+            f.setCurrentState(POS, dry);
+            var context = f.context(POS);
+            assertTrue(BucketPlacement.needsBucket(f.client.player, goal, dry));
+            assertFalse(BlockMatchResult.matchesPlacementConfirmation(goal, wet));
+            var hud = f.runtime.hudStats();
+            var mode = HudStatsManager.Mode.PRINT;
+            hud.trackExpectedBlockState(mode, POS, BucketPlacement.expectedAfterPour(context));
+            hud.confirmBlockUpdate(POS, dry);
+            assertEquals(0, hud.snapshot(mode).finished());
+            hud.trackExpectedBlockState(mode, POS, BucketPlacement.expectedAfterPour(context));
+            hud.confirmBlockUpdate(POS, wet);
+            assertEquals(1, hud.snapshot(mode).finished());
+            assertFalse(hud.isPrintPlacementPending(POS));
+
+            // A natural leaf may have replaced the ordinary leaf while waiting for rotation.
+            f.setCurrentState(POS, dry.setValue(LeavesBlock.PERSISTENT, false));
+            assertEquals(goal, BucketPlacement.expectedAfterPour(context));
         }
     }
 

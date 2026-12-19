@@ -56,7 +56,7 @@ public class WaterGuide extends Guide {
     }
 
     private boolean canUseBucket() {
-        return BucketPlacement.needsBucket(requiredState, currentState)
+        return BucketPlacement.needsBucket(client.player, requiredState, currentState)
                 && BucketPlacement.enabledFor(requiredState);
     }
 

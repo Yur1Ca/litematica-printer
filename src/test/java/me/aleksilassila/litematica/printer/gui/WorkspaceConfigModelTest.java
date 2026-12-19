@@ -156,6 +156,26 @@ class WorkspaceConfigModelTest {
                 Configs.Print.PRINT_ICE_FOR_WATER, BucketPrintOptions.WATER, BucketPrintOptions.LAVA)));
     }
 
+    @Test void everyModeHasAQuickSectionAndAllOtherSettingsStayReachableOnce() {
+        var oldType = Configs.Core.WORK_MODE.getOptionListValue();
+        var oldMode = Configs.Core.WORK_MODE_TYPE.getOptionListValue();
+        try {
+            Configs.Core.WORK_MODE.setOptionListValue(WorkingModeType.SINGLE);
+            for (WorkspaceMode mode : WorkspaceMode.values()) {
+                mode.select();
+                var sections = WorkspaceConfigModel.sections(WorkspacePage.WORKBENCH, true);
+                List<IConfigBase> options = sections.stream().flatMap(s -> s.configs().stream()).toList();
+                assertTrue(options.containsAll(configs(mode.page)), mode.name());
+                assertEquals(options.size(), new LinkedHashSet<>(options).size(), mode.name());
+                assertTrue(sections.get(1).configs().contains(configs(mode.page).getFirst()), mode.name());
+                assertEquals("range", sections.get(2).key());
+            }
+        } finally {
+            Configs.Core.WORK_MODE.setOptionListValue(oldType);
+            Configs.Core.WORK_MODE_TYPE.setOptionListValue(oldMode);
+        }
+    }
+
     @Test void onlyWorkbenchPrintingHasOptionalExtraDetails() {
         var oldMode = Configs.Core.WORK_MODE.getOptionListValue();
         var oldType = Configs.Core.WORK_MODE_TYPE.getOptionListValue();

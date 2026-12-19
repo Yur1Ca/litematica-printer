@@ -8,6 +8,7 @@ import fi.dy.masa.malilib.gui.widgets.WidgetConfigOption;
 import fi.dy.masa.malilib.gui.widgets.WidgetListConfigOptions;
 import fi.dy.masa.malilib.gui.widgets.WidgetBase;
 import fi.dy.masa.malilib.gui.button.ButtonGeneric;
+import fi.dy.masa.malilib.gui.button.IButtonActionListener;
 import fi.dy.masa.malilib.gui.button.ConfigButtonKeybind;
 import fi.dy.masa.malilib.gui.button.ConfigButtonOptionList;
 import fi.dy.masa.malilib.gui.wrappers.TextFieldWrapper;
@@ -15,8 +16,12 @@ import fi.dy.masa.malilib.render.GuiContext;
 import me.aleksilassila.litematica.printer.testsupport.UnsafeTestAccess;
 import me.aleksilassila.litematica.printer.config.ConfigMetadata;
 import me.aleksilassila.litematica.printer.config.Configs;
+import me.aleksilassila.litematica.printer.enums.PrintModeType;
+import me.aleksilassila.litematica.printer.enums.WorkingModeType;
 import com.mojang.blaze3d.platform.InputConstants;
 import net.minecraft.client.input.KeyEvent;
+import net.minecraft.client.input.MouseButtonEvent;
+import net.minecraft.client.input.MouseButtonInfo;
 import net.minecraft.SharedConstants;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
@@ -102,9 +107,11 @@ class WorkspaceUiTest {
                 ui.width = 1000;
                 ui.height = 800;
                 ui.initGui();
+                int printingButtons = buttons(ui).size();
                 Configs.Core.WORK_MODE_TYPE.setOptionListValue(me.aleksilassila.litematica.printer.enums.PrintModeType.MINE);
                 ui.drawFrame(RecordingContext.create());
-                assertEquals(WorkspacePage.values().length + 2, ui.buttonCountDuringDraw,
+                assertEquals(WorkspacePage.values().length + 2 + 1 + 2 + WorkspaceMode.values().length, ui.buttonCountDuringDraw);
+                assertEquals(printingButtons - 1, ui.buttonCountDuringDraw,
                         "The printing-only control must disappear before extracting buttons for a mining frame");
             });
         } finally {
@@ -198,7 +205,7 @@ class WorkspaceUiTest {
         });
     }
 
-    @Test void detailsStayExpandedWithoutAdvancedOrHeaderWorkSwitchButtons() throws Exception {
+    @Test void detailsStayExpandedAndOnlyTheMasterSwitchRemainsInTheHeader() throws Exception {
         withClient(ui -> {
             ui.selectPage(WorkspacePage.PRINT);
             List<IConfigBase> configs = ui.getConfigs().stream().map(GuiConfigsBase.ConfigOptionWrapper::getConfig)
@@ -206,14 +213,175 @@ class WorkspaceUiTest {
             assertTrue(configs.containsAll(Configs.Print.OPTIONS.stream().filter(ConfigMetadata::isVisible).toList()));
             @SuppressWarnings("unchecked")
             var buttons = (List<fi.dy.masa.malilib.gui.button.ButtonBase>) field(ui, "buttons");
-            assertTrue(buttons.stream().allMatch(button -> button.getY() >= 42),
-                    "The header must have no work-switch button");
+            assertEquals(1, buttons.stream().filter(button -> button.getY() < 42).count());
+            assertEquals(WorkspacePage.values().length + 3, buttons.size(),
+                    "Browsing settings must not add any workbench mode controls");
             assertEquals(2, buttons.stream().filter(button -> button.getY() == ui.height - 28).count(),
                     "Only complete settings and Done belong in the footer");
             ui.selectPage(WorkspacePage.COMMON);
             assertTrue(ui.getConfigs().stream().anyMatch(wrapper -> wrapper.getConfig() == Configs.Core.WORK_SWITCH),
-                    "Removing duplicate chrome must not remove the underlying work switch");
+                    "The native hotkey editor and reset must remain available");
         });
+    }
+
+    @ParameterizedTest @CsvSource({"320,240", "399,240", "400,240", "480,270", "550,350", "640,360", "1000,800"})
+    void directControlsNeverOverlapEachOtherSearchOrList(int width, int height) throws Exception {
+        withClient(ui -> {
+            ui.width = width;
+            ui.height = height;
+            ui.initGui();
+            var layout = ui.workspaceLayout();
+            var controls = new ArrayList<WidgetBase>(buttons(ui));
+            controls.add(ui.list().getSearchBarWidget());
+            if (layout.sidebarWidth() == 0) controls.add((WidgetBase) field(ui, "pagePicker"));
+            for (int i = 0; i < controls.size(); i++) {
+                var a = controls.get(i);
+                assertTrue(a.getX() >= 0 && a.getX() + a.getWidth() <= width);
+                assertTrue(a.getY() >= 0 && a.getY() + a.getHeight() <= height);
+                assertTrue(a.getX() + a.getWidth() <= layout.listX() || a.getY() >= layout.footerY()
+                        || a.getY() + a.getHeight() <= layout.listY(), "Button covers editor rows");
+                for (int j = 0; j < i; j++) {
+                    var b = controls.get(j);
+                    assertTrue(a.getX() + a.getWidth() <= b.getX() || b.getX() + b.getWidth() <= a.getX()
+                            || a.getY() + a.getHeight() <= b.getY() || b.getY() + b.getHeight() <= a.getY(),
+                            "Overlapping controls at " + a.getX() + ", " + a.getY());
+                }
+            }
+        });
+    }
+
+    @Test void narrowPageMenuOwnsClicksAboveWorkbenchModeButtons() throws Exception {
+        withClient(ui -> {
+            var mode = Configs.Core.WORK_MODE_TYPE.getOptionListValue();
+            ui.width = 320;
+            ui.height = 240;
+            ui.initGui();
+            assertTrue(ui.onMouseClicked(new MouseButtonEvent(20, 50, new MouseButtonInfo(0, 0)), false));
+            assertTrue(ui.onMouseClicked(new MouseButtonEvent(20, 90, new MouseButtonInfo(0, 0)), false));
+            assertEquals(WorkspacePage.PRINT, field(ui, "page"));
+            assertSame(mode, Configs.Core.WORK_MODE_TYPE.getOptionListValue());
+        });
+    }
+
+    @Test void searchInTheHeaderStillAcceptsClicksAndSurvivesPowerChanges() throws Exception {
+        boolean oldPower = Configs.Core.WORK_SWITCH.getBooleanValue();
+        try {
+            withClient(ui -> {
+                var list = (WorkspaceConfigList) ui.list();
+                var search = (GuiTextFieldGeneric) field(list.getSearchBarWidget(), "searchBox");
+                int x = search.getXWrapper() + 8;
+                int y = search.getYWrapper() + 7;
+                assertTrue(y < ui.workspaceLayout().headingY());
+                assertTrue(ui.onMouseClicked(new MouseButtonEvent(x, y, new MouseButtonInfo(0, 0)), false));
+                assertTrue(search.isFocusedWrapper());
+                list.setSearchText("placeCooldown");
+                press(buttons(ui).stream().filter(b -> b.getY() < 42).findFirst().orElseThrow());
+                assertTrue(ui.list().getSearchBarWidget().hasFilter());
+                assertEquals(1, ui.list().getCurrentEntries().stream()
+                        .filter(w -> w.getConfig() == Configs.Placement.PLACE_COOLDOWN).count());
+            });
+        } finally {
+            Configs.Core.WORK_SWITCH.setBooleanValue(oldPower);
+        }
+    }
+
+    @Test void changingTheHeaderShortcutNeverInterruptsRecordingAndUpdatesAfterwards() throws Exception {
+        var binding = Configs.Core.WORK_SWITCH.getKeybind();
+        String previous = binding.getStringValue();
+        try {
+            withClient(ui -> {
+                var button = new ConfigButtonKeybind(0, 0, 100, 20, binding, ui);
+                var initial = buttons(ui).stream().filter(b -> b.getY() < 42).findFirst().orElseThrow();
+                ui.setActiveKeybindButton(button);
+                binding.setValueFromString("F6");
+                ui.drawScreenBackground(RecordingContext.create(), -1, -1);
+                assertTrue(button.isSelected());
+                ui.setActiveKeybindButton(null);
+                ui.drawScreenBackground(RecordingContext.create(), -1, -1);
+                var updated = buttons(ui).stream().filter(b -> b.getY() < 42).findFirst().orElseThrow();
+                assertNotSame(initial, updated);
+                assertTrue(updated.getHoverStrings().stream().anyMatch(s -> s.contains(binding.getKeysDisplayString())));
+            });
+        } finally {
+            binding.setValueFromString(previous);
+        }
+    }
+
+    @Test void workbenchClicksUseLiveOptionsWithoutLeakingBetweenSingleMultiAndPower() throws Exception {
+        var oldType = Configs.Core.WORK_MODE.getOptionListValue();
+        var oldMode = Configs.Core.WORK_MODE_TYPE.getOptionListValue();
+        boolean oldPower = Configs.Core.WORK_SWITCH.getBooleanValue();
+        boolean oldBedrock = Configs.Hotkeys.BEDROCK.getBooleanValue();
+        int oldRange = Configs.Core.WORK_RANGE.getIntegerValue();
+        try {
+            Configs.Core.WORK_MODE.setOptionListValue(WorkingModeType.SINGLE);
+            Configs.Core.WORK_MODE_TYPE.setOptionListValue(PrintModeType.PRINTER);
+            withClient(ui -> {
+                var layout = ui.workspaceLayout();
+                edit(ui, Configs.Core.WORK_RANGE, "17");
+                var modes = buttons(ui).stream().filter(b -> b.getY() == layout.headingY() + 22).toList();
+                assertEquals(6, modes.size());
+                assertFalse(modes.get(1).onMouseScrolledImpl(0, 0, 0, 1));
+                assertSame(PrintModeType.PRINTER, Configs.Core.WORK_MODE_TYPE.getOptionListValue());
+                press(modes.get(1));
+                assertSame(PrintModeType.MINE, Configs.Core.WORK_MODE_TYPE.getOptionListValue());
+                assertEquals(17, Configs.Core.WORK_RANGE.getIntegerValue());
+                assertTrue(ui.getConfigs().stream().anyMatch(w -> w.getConfig() == Configs.Mine.MINE_SELECTION_TYPE));
+                int saves = ui.saves;
+                press(buttons(ui).stream().filter(b -> b.getX() == layout.typeX() + layout.typeWidth() + 2
+                        && b.getY() == layout.headingY()).findFirst().orElseThrow());
+                assertSame(WorkingModeType.MULTI, Configs.Core.WORK_MODE.getOptionListValue());
+                assertTrue(ui.saves > saves, "Mode changes must be saved even without an edited list row");
+                press(buttons(ui).stream().filter(b -> b.getY() == layout.headingY() + 22).toList().get(5));
+                assertEquals(!oldBedrock, Configs.Hotkeys.BEDROCK.getBooleanValue());
+                assertSame(PrintModeType.MINE, Configs.Core.WORK_MODE_TYPE.getOptionListValue());
+                assertEquals(oldPower, Configs.Core.WORK_SWITCH.getBooleanValue());
+                var power = buttons(ui).stream().filter(b -> b.getY() < 42).findFirst().orElseThrow();
+                assertFalse(power.onMouseScrolledImpl(0, 0, 0, -1));
+                assertEquals(oldPower, Configs.Core.WORK_SWITCH.getBooleanValue());
+                press(power);
+                assertEquals(!oldPower, Configs.Core.WORK_SWITCH.getBooleanValue());
+            });
+        } finally {
+            Configs.Core.WORK_MODE.setOptionListValue(oldType);
+            Configs.Core.WORK_MODE_TYPE.setOptionListValue(oldMode);
+            Configs.Core.WORK_SWITCH.setBooleanValue(oldPower);
+            Configs.Hotkeys.BEDROCK.setBooleanValue(oldBedrock);
+            Configs.Core.WORK_RANGE.setIntegerValue(oldRange);
+        }
+    }
+
+    @Test void integerStepsUseThePendingEditAndRespectLimits() throws Exception {
+        int previous = Configs.Core.WORK_RANGE.getIntegerValue();
+        try {
+            withClient(ui -> {
+                var range = Configs.Core.WORK_RANGE;
+                var controls = children(row(ui, range)).stream().filter(WorkspaceButton.class::isInstance)
+                        .map(WorkspaceButton.class::cast).filter(b -> b.getWidth() == 20).toList();
+                assertEquals(2, controls.size());
+                edit(ui, range, "30");
+                press(controls.get(1));
+                ui.initGui();
+                assertEquals(31, range.getIntegerValue());
+                edit(ui, range, "1");
+                press(children(row(ui, range)).stream().filter(b -> b instanceof WorkspaceButton && b.getWidth() == 20)
+                        .map(WorkspaceButton.class::cast).findFirst().orElseThrow());
+                ui.selectPage(WorkspacePage.COMMON);
+                assertEquals(range.getMinIntegerValue(), range.getIntegerValue());
+            });
+        } finally {
+            Configs.Core.WORK_RANGE.setIntegerValue(previous);
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    private static List<ButtonGeneric> buttons(ConfigUi ui) throws Exception {
+        return (List<ButtonGeneric>) field(ui, "buttons");
+    }
+
+    private static void press(ButtonGeneric button) throws Exception {
+        // Dispatch the real MaLiLib listener without the client sound engine.
+        ((IButtonActionListener) field(button, "actionListener")).actionPerformedWithButton(button, 0);
     }
 
     @Test void changingPagesAndRefreshingRetainPendingNumericEdits() throws Exception {

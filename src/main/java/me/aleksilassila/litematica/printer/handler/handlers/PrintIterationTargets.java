@@ -184,7 +184,9 @@ final class PrintIterationTargets {
             print.onIterationDeferred(blockPos);
             return false;
         }
-        print.ctx = new SchematicBlockContext(print.mc(), print.level(), schematic, blockPos);
+        print.ctx = new SchematicBlockContext(print.mc(), print.level(), schematic, blockPos,
+                pos -> ConfigUtils.isEnable() && ConfigUtils.isPrintMode()
+                        && print.canReach(pos) && print.inSelection(pos) && print.inSchematic(pos));
         if (print.ctx.requiredState.getBlock() instanceof net.minecraft.world.level.block.FallingBlock
                 && print.fallingPlacements.blocks(
                         blockPos,
@@ -207,9 +209,7 @@ final class PrintIterationTargets {
             print.printTaskAction = taskResult.actionHandle();
             return true;
         }
-        Optional<Action> action = print.guides.buildAction(print.ctx,
-                pos -> ConfigUtils.isEnable() && ConfigUtils.isPrintMode()
-                        && print.canReach(pos) && print.inSelection(pos) && print.inSchematic(pos));
+        Optional<Action> action = print.guides.buildAction(print.ctx, print.ctx.repairAllowed);
         if (action.isEmpty()) {
             if (!BlockMatchResult.matchesPlacement(print.ctx.requiredState, print.ctx.currentState)) {
                 print.targets.deferUntil(blockPos, print.level().getGameTime() + 4L);

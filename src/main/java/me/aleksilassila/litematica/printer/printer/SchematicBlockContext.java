@@ -11,6 +11,8 @@ import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.Property;
 
+import java.util.function.Predicate;
+
 @ToString
 public class SchematicBlockContext {
     public final Minecraft client;
@@ -19,8 +21,15 @@ public class SchematicBlockContext {
     public final BlockPos blockPos;
     public final BlockState currentState;
     public final BlockState requiredState;
+    public final Predicate<BlockPos> repairAllowed;
 
     public SchematicBlockContext(Minecraft client, ClientLevel level, WorldSchematic schematic, BlockPos blockPos) {
+        this(client, level, schematic, blockPos, pos -> true);
+    }
+
+    public SchematicBlockContext(Minecraft client, ClientLevel level, WorldSchematic schematic, BlockPos blockPos,
+                                 Predicate<BlockPos> repairAllowed) {
+        this.repairAllowed = repairAllowed;
         this.client = client;
         this.level = level;
         this.schematic = schematic;
@@ -30,11 +39,11 @@ public class SchematicBlockContext {
     }
 
     public SchematicBlockContext offset(Direction direction, int steps) {
-        return new SchematicBlockContext(client, level, schematic, blockPos.relative(direction, steps));
+        return new SchematicBlockContext(client, level, schematic, blockPos.relative(direction, steps), repairAllowed);
     }
 
     public SchematicBlockContext offset(Direction direction) {
-        return new SchematicBlockContext(client, level, schematic, blockPos.relative(direction));
+        return new SchematicBlockContext(client, level, schematic, blockPos.relative(direction), repairAllowed);
     }
 
     public MutableComponent requiredBlockName() {

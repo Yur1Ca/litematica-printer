@@ -199,7 +199,6 @@ class MiningInteractionRegressionTest {
         //$$ final List<?> oldIceTags = BuiltInRegistries.BLOCK.wrapAsHolder(Blocks.ICE).tags().toList();
         //#endif
         final Object oldClient = get(null, Minecraft.class, "instance");
-        final Object oldNetworkClient = get(null, NetworkUtils.class, "client");
         final Object oldInteractionClient = get(null, InteractionUtils.class, "client");
         final Object oldRuntime = get(null, RuntimeAccess.class, "current");
         final boolean oldDelayed = Configs.Break.BREAK_USE_DELAYED_DESTROY.getBooleanValue();
@@ -259,7 +258,6 @@ class MiningInteractionRegressionTest {
             set(client, Minecraft.class, "soundManager", sounds);
             set(client, Minecraft.class, "tutorial", alloc(Tutorial.class));
             set(null, Minecraft.class, "instance", client);
-            set(null, NetworkUtils.class, "client", client);
             set(null, InteractionUtils.class, "client", client);
             var tweakeroo = (TweakerooToolSwitchPort) Proxy.newProxyInstance(getClass().getClassLoader(),
                     new Class<?>[]{TweakerooToolSwitchPort.class}, (p,m,a) -> m.getReturnType() == boolean.class ? false : null);
@@ -385,7 +383,6 @@ class MiningInteractionRegressionTest {
             //$$ bindWaterSupport(Blocks.ICE, this.oldIceTags);
             //#endif
             set(null, Minecraft.class, "instance", oldClient);
-            set(null, NetworkUtils.class, "client", oldNetworkClient);
             set(null, InteractionUtils.class, "client", oldInteractionClient);
             set(null, RuntimeAccess.class, "current", oldRuntime);
             Configs.Break.BREAK_USE_DELAYED_DESTROY.setBooleanValue(oldDelayed);

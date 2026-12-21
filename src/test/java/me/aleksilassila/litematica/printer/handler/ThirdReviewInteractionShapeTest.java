@@ -5,7 +5,6 @@ import me.aleksilassila.litematica.printer.config.Configs;
 import me.aleksilassila.litematica.printer.enums.RadiusShapeType;
 import me.aleksilassila.litematica.printer.printer.PrinterBox;
 import me.aleksilassila.litematica.printer.utils.ConfigUtils;
-import me.aleksilassila.litematica.printer.utils.minecraft.PlayerUtils;
 import net.minecraft.SharedConstants;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
@@ -131,6 +130,8 @@ class ThirdReviewInteractionShapeTest {
         private final RadiusShapeType previousShape = (RadiusShapeType) Configs.Core.ITERATOR_SHAPE.getOptionListValue();
         private final boolean previousInteractionCheck = Configs.Core.CHECK_PLAYER_INTERACTION_RANGE.getBooleanValue();
         private final Map<Field, Object> previousClients = new LinkedHashMap<>();
+        private final Field instance = Minecraft.class.getDeclaredField("instance");
+        private final Minecraft previousClient = Minecraft.getInstance();
         private final LocalPlayer player;
         private final InteractionBoxTracker tracker = new InteractionBoxTracker(true);
 
@@ -142,12 +143,14 @@ class ThirdReviewInteractionShapeTest {
             this.player.getAttribute(Attributes.BLOCK_INTERACTION_RANGE).setBaseValue(5.0D);
             Minecraft client = UnsafeTestAccess.allocate(Minecraft.class);
             client.player = this.player;
-            for (Class<?> owner : new Class<?>[]{ConfigUtils.class, PlayerUtils.class, PrinterBox.class}) {
+            for (Class<?> owner : new Class<?>[]{ConfigUtils.class, PrinterBox.class}) {
                 Field field = owner.getDeclaredField("client");
                 field.setAccessible(true);
                 this.previousClients.put(field, field.get(null));
                 UnsafeTestAccess.setStaticReference(field, client);
             }
+            this.instance.setAccessible(true);
+            this.instance.set(null, client);
             Configs.Core.WORK_RANGE.setIntegerValue(5);
             Configs.Core.CHECK_PLAYER_INTERACTION_RANGE.setBooleanValue(false);
         }
@@ -166,7 +169,8 @@ class ThirdReviewInteractionShapeTest {
             field.set(this.player, value);
         }
 
-        @Override public void close() {
+        @Override public void close() throws IllegalAccessException {
+            this.instance.set(null, this.previousClient);
             Configs.Core.WORK_RANGE.setIntegerValue(this.previousRange);
             Configs.Core.ITERATOR_SHAPE.setOptionListValue(this.previousShape);
             Configs.Core.CHECK_PLAYER_INTERACTION_RANGE.setBooleanValue(this.previousInteractionCheck);

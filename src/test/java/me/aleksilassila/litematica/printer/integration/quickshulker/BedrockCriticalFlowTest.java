@@ -132,7 +132,7 @@ class BedrockCriticalFlowTest {
             set(player, Entity.class, "blockPosition", new BlockPos(0, 0, 2));
             player.inventory.setItem(40, new ItemStack(Items.PISTON, 2));
             Configs.Core.CHECK_PLAYER_INTERACTION_RANGE.setBooleanValue(false);
-            for (var type : List.of(ConfigUtils.class, InteractionUtils.class, NetworkUtils.class)) {
+            for (var type : List.of(ConfigUtils.class, InteractionUtils.class)) {
                 Class.forName(type.getName(), true, type.getClassLoader());
                 for (var field : type.getDeclaredFields()) {
                     if (field.getType() != Minecraft.class) continue;

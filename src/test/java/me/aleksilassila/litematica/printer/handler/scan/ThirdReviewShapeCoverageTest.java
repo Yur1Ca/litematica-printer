@@ -4,7 +4,6 @@ package me.aleksilassila.litematica.printer.handler.scan;
 import me.aleksilassila.litematica.printer.testsupport.UnsafeTestAccess;
 import me.aleksilassila.litematica.printer.config.Configs;
 import me.aleksilassila.litematica.printer.enums.RadiusShapeType;
-import me.aleksilassila.litematica.printer.utils.minecraft.PlayerUtils;
 import net.minecraft.SharedConstants;
 import net.minecraft.core.BlockPos;
 import net.minecraft.client.Minecraft;
@@ -147,14 +146,14 @@ class ThirdReviewShapeCoverageTest {
             fixture.player.getAttribute(Attributes.BLOCK_INTERACTION_RANGE).setBaseValue(5.0D);
             Minecraft client = UnsafeTestAccess.allocate(Minecraft.class);
             client.player = fixture.player;
-            this.clientField = PlayerUtils.class.getDeclaredField("client");
+            this.clientField = Minecraft.class.getDeclaredField("instance");
             this.clientField.setAccessible(true);
             this.previousClient = this.clientField.get(null);
-            UnsafeTestAccess.setStaticReference(this.clientField, client);
+            this.clientField.set(null, client);
         }
 
-        @Override public void close() {
-            UnsafeTestAccess.setStaticReference(this.clientField, this.previousClient);
+        @Override public void close() throws IllegalAccessException {
+            this.clientField.set(null, this.previousClient);
         }
     }
 }

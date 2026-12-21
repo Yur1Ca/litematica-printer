@@ -75,6 +75,28 @@ class StableCandidateMergeTest {
                 StableCandidateMerge.merge(retries, remainingSource, ORDER, retries::add)));
     }
 
+    @Test void tiedRetriesKeepFirstSeenOrderAndFreshLookaheadIsRetainedOncePerPass() {
+        var retained = new ArrayList<BlockPos>();
+        var retries = List.of(pos(3), BlockPos.ZERO, pos(3), pos(-1), BlockPos.ZERO);
+        var source = List.of(pos(3), pos(1), pos(1), BlockPos.ZERO, pos(-1), pos(2), pos(1));
+        var merged = StableCandidateMerge.merge(retries, source, (a, b) -> 0, retained::add);
+        var expected = List.of(pos(3), BlockPos.ZERO, pos(-1), pos(1), pos(2));
+        for (int pass = 0; pass < 2; pass++) {
+            retained.clear();
+            assertEquals(expected, collect(merged));
+            assertEquals(List.of(pos(1), pos(2)), retained);
+            assertEquals(ScanAvailability.COMPLETE, merged.availability());
+        }
+    }
+
+    @Test void reuseOfAMutableRetryPositionCannotChangeItsSnapshotOrDuplicateItsSourceCell() {
+        var cursor = new BlockPos.MutableBlockPos();
+        cursor.set(-1, 0, 0);
+        var merged = StableCandidateMerge.merge(List.of(cursor), List.of(pos(-1), pos(1)), ORDER);
+        cursor.set(1, 0, 0);
+        assertEquals(List.of(pos(-1), pos(1)), collect(merged));
+    }
+
     private static List<BlockPos> collect(Iterable<BlockPos> iterable) {
         var result = new ArrayList<BlockPos>();
         iterable.forEach(result::add);

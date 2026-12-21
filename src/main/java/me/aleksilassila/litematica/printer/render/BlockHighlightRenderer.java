@@ -102,10 +102,17 @@ public final class BlockHighlightRenderer implements IRenderer {
 
     private void draw(List<HighlightEntry> entries, Vec3 cameraPos, float previewFill) {
         boolean through = Configs.Highlight.THROUGH_WALLS.getBooleanValue();
+        //#if MC >= 260400
+        //$$ var linePipeline = through ? MaLiLibPipelines.DEBUG_LINES_TRANSLUCENT_NO_DEPTH
+        //$$         : MaLiLibPipelines.DEBUG_LINES_TRANSLUCENT_LEQUAL_DEPTH;
+        //$$ var filledPipeline = through ? MaLiLibPipelines.POSITION_COLOR_TRANSLUCENT_NO_DEPTH
+        //$$         : MaLiLibPipelines.POSITION_COLOR_TRANSLUCENT_LEQUAL_DEPTH;
+        //#else
         var linePipeline = through ? MaLiLibPipelines.DEBUG_LINES_MASA_SIMPLE_NO_DEPTH_NO_CULL
                 : MaLiLibPipelines.DEBUG_LINES_MASA_SIMPLE_LEQUAL_DEPTH;
         var filledPipeline = through ? MaLiLibPipelines.POSITION_COLOR_TRANSLUCENT_NO_DEPTH_NO_CULL
                 : MaLiLibPipelines.POSITION_COLOR_TRANSLUCENT_LEQUAL_DEPTH_NO_CULL;
+        //#endif
         boolean outline = entries.stream().anyMatch(e -> e.style != HighlightStyleType.FILLED);
         boolean filled = entries.stream().anyMatch(e -> e.style != HighlightStyleType.OUTLINE);
         if (filled) entries.sort(Comparator.comparingDouble(e -> -e.distSq));

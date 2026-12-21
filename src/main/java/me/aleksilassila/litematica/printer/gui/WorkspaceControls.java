@@ -1,5 +1,6 @@
 package me.aleksilassila.litematica.printer.gui;
 
+import fi.dy.masa.malilib.gui.button.IButtonActionListener;
 import fi.dy.masa.malilib.render.GuiContext;
 import fi.dy.masa.malilib.render.RenderUtils;
 import me.aleksilassila.litematica.printer.config.Configs;
@@ -16,7 +17,7 @@ final class WorkspaceControls {
         if (layout.sidebarWidth() > 0) {
             for (WorkspacePage entry : WorkspacePage.values()) {
                 screen.addButton(new WorkspaceButton(12, layout.navigationY(entry), layout.sidebarWidth() - 8,
-                        layout.navigationButtonHeight(), entry.title(), NAVIGATION, entry.description()), (b, mouse) -> {
+                        layout.navigationButtonHeight(), entry.title(), NAVIGATION, entry.description()), (IButtonActionListener) (b, mouse) -> {
                     if (entry != page) screen.selectPage(entry);
                 });
             }
@@ -27,7 +28,7 @@ final class WorkspaceControls {
         String hint = keys.isBlank() ? status : status + "   " + keys;
         String label = screen.getStringWidth(hint) <= layout.switchWidth() - 8 ? hint : status;
         screen.addButton(new WorkspaceButton(layout.right() - layout.switchWidth(), 4, layout.switchWidth(), 18,
-                label, running ? SELECTED : NORMAL, hint), (b, mouse) -> {
+                label, running ? SELECTED : NORMAL, hint), (IButtonActionListener) (b, mouse) -> {
             if (mouse == 0) screen.changeWorkspaceSetting(Configs.Core.WORK_SWITCH::toggleBooleanValue, false);
         });
         if (page != WorkspacePage.WORKBENCH) return;
@@ -35,7 +36,7 @@ final class WorkspaceControls {
         for (WorkingModeType type : List.of(WorkingModeType.SINGLE, WorkingModeType.MULTI)) {
             boolean active = Configs.Core.WORK_MODE.getOptionListValue() == type;
             screen.addButton(new WorkspaceButton(x, layout.headingY(), layout.typeWidth(), 18,
-                    type.getDisplayName(), active ? SELECTED : NORMAL), (b, mouse) -> {
+                    type.getDisplayName(), active ? SELECTED : NORMAL), (IButtonActionListener) (b, mouse) -> {
                 if (mouse == 0 && Configs.Core.WORK_MODE.getOptionListValue() != type) {
                     screen.changeWorkspaceSetting(() -> Configs.Core.WORK_MODE.setOptionListValue(type), true);
                 }
@@ -45,7 +46,7 @@ final class WorkspaceControls {
         if (WorkspaceMode.PRINT.active()) {
             screen.addButton(new WorkspaceButton(layout.typeX() - layout.detailsWidth() - 6, layout.headingY(),
                     layout.detailsWidth(), 18, ConfigUi.text(printingDetails ? "less_printing" : "more_printing"), NORMAL),
-                    (b, mouse) -> screen.togglePrintingDetails());
+                    (IButtonActionListener) (b, mouse) -> screen.togglePrintingDetails());
         }
         int columns = layout.modeColumns();
         for (WorkspaceMode mode : WorkspaceMode.values()) {
@@ -54,7 +55,7 @@ final class WorkspaceControls {
             int right = layout.listX() + (col + 1) * (layout.listWidth() + 3) / columns - 3;
             int y = layout.headingY() + 22 + mode.ordinal() / columns * 21;
             screen.addButton(new WorkspaceButton(left, y, right - left, 18, mode.page.title(),
-                    mode.active() ? SELECTED : NORMAL, mode.page.title(), mode.page.description()), (b, mouse) -> {
+                    mode.active() ? SELECTED : NORMAL, mode.page.title(), mode.page.description()), (IButtonActionListener) (b, mouse) -> {
                 if (mouse == 0 && (WorkspaceMode.multi() || !mode.active())) screen.changeWorkspaceSetting(mode::select, true);
             });
         }

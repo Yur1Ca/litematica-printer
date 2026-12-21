@@ -23,6 +23,7 @@ The `master` branch supports the following Minecraft versions.
 - 26.1.x
 - 26.2
 - 26.3
+- 26.4 / 26.4.1
 
 The [`old` branch](https://github.com/Yur1Ca/litematica-printer/tree/old) preserves the complete project snapshot from before this split, including its earlier Minecraft version support. It is archived and no longer maintained. Historical validation reports describe the version matrix at the time they were written.
 

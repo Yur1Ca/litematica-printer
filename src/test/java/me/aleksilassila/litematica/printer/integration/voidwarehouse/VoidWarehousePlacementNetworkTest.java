@@ -95,19 +95,19 @@ class VoidWarehousePlacementNetworkTest {
         var outbound = (PayloadTypeRegistryImpl<RegistryFriendlyByteBuf>) PayloadTypeRegistry.serverboundPlay();
         var inbound = (PayloadTypeRegistryImpl<RegistryFriendlyByteBuf>) PayloadTypeRegistry.clientboundPlay();
         VoidWarehousePlacementNetwork.init();
-        assertNotNull(outbound.get(PrinterPlaceHelloPayload.TYPE));
-        assertNotNull(inbound.get(PrinterPlaceHelloResultPayload.TYPE));
-        assertNotNull(outbound.get(PrinterPlacePayload.TYPE));
-        assertNotNull(outbound.get(PrinterPlaceStatePayload.TYPE));
-        assertNotNull(inbound.get(PrinterPlaceResultPayload.TYPE));
-        var registered = outbound.get(PrinterPlacePayload.TYPE);
-        var stateRegistered = outbound.get(PrinterPlaceStatePayload.TYPE);
+        assertNotNull(PayloadRegistryLookup.get(outbound, PrinterPlaceHelloPayload.TYPE));
+        assertNotNull(PayloadRegistryLookup.get(inbound, PrinterPlaceHelloResultPayload.TYPE));
+        assertNotNull(PayloadRegistryLookup.get(outbound, PrinterPlacePayload.TYPE));
+        assertNotNull(PayloadRegistryLookup.get(outbound, PrinterPlaceStatePayload.TYPE));
+        assertNotNull(PayloadRegistryLookup.get(inbound, PrinterPlaceResultPayload.TYPE));
+        var registered = PayloadRegistryLookup.get(outbound, PrinterPlacePayload.TYPE);
+        var stateRegistered = PayloadRegistryLookup.get(outbound, PrinterPlaceStatePayload.TYPE);
         var initialized = VoidWarehousePlacementNetwork.class.getDeclaredField("initialized");
         initialized.setAccessible(true);
         initialized.setBoolean(null, false);
         assertDoesNotThrow(VoidWarehousePlacementNetwork::init);
-        assertSame(registered, outbound.get(PrinterPlacePayload.TYPE));
-        assertSame(stateRegistered, outbound.get(PrinterPlaceStatePayload.TYPE));
+        assertSame(registered, PayloadRegistryLookup.get(outbound, PrinterPlacePayload.TYPE));
+        assertSame(stateRegistered, PayloadRegistryLookup.get(outbound, PrinterPlaceStatePayload.TYPE));
 
         var hit = new BlockHitResult(new Vec3(1.125, 63.875, -2.75), Direction.UP, new BlockPos(1, 63, -3), true);
         var original = new PrinterPlacePayload(17, List.of("minecraft:stone", "minecraft:dirt"),
@@ -126,11 +126,11 @@ class VoidWarehousePlacementNetworkTest {
             assertEquals(new Vec3(1.125, 63.875, -2.75), decoded.hit().getLocation());
             assertTrue(decoded.hit().isInside());
             assertFalse(buffer.isReadable());
-            inbound.get(PrinterPlaceHelloResultPayload.TYPE).codec().encode(buffer, new PrinterPlaceHelloResultPayload(19, true));
+            PayloadRegistryLookup.get(inbound, PrinterPlaceHelloResultPayload.TYPE).codec().encode(buffer, new PrinterPlaceHelloResultPayload(19, true));
             assertEquals(new PrinterPlaceHelloResultPayload(19, true), PrinterPlaceHelloResultPayload.CODEC.decode(buffer));
-            outbound.get(PrinterPlaceHelloPayload.TYPE).codec().encode(buffer, new PrinterPlaceHelloPayload(21));
+            PayloadRegistryLookup.get(outbound, PrinterPlaceHelloPayload.TYPE).codec().encode(buffer, new PrinterPlaceHelloPayload(21));
             assertEquals(new PrinterPlaceHelloPayload(21), PrinterPlaceHelloPayload.CODEC.decode(buffer));
-            inbound.get(PrinterPlaceResultPayload.TYPE).codec().encode(buffer, new PrinterPlaceResultPayload(22, 6));
+            PayloadRegistryLookup.get(inbound, PrinterPlaceResultPayload.TYPE).codec().encode(buffer, new PrinterPlaceResultPayload(22, 6));
             assertEquals(new PrinterPlaceResultPayload(22, 6), PrinterPlaceResultPayload.CODEC.decode(buffer));
             assertFalse(buffer.isReadable());
         } finally {

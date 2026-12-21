@@ -350,7 +350,11 @@ class BedrockPlacementRegressionTest {
         Map<BlockPos, BlockState> blocks;
         net.minecraft.world.level.border.WorldBorder border;
         TestChunkCache chunks;
+        //#if MC >= 260400
+        //$$ TestLevel() { super(null, null, null, null, 0, 0, null, 0); }
+        //#else
         TestLevel() { super(null, null, null, null, 0, 0, null, false, 0L, 0); }
+        //#endif
         @Override public BlockState getBlockState(BlockPos pos) { return blocks.getOrDefault(pos, Blocks.AIR.defaultBlockState()); }
         @Override public List<Entity> getEntities(Entity except, net.minecraft.world.phys.AABB bounds,
                                                   java.util.function.Predicate<? super Entity> filter) {

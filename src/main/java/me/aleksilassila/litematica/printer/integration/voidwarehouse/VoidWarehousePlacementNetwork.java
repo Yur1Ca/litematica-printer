@@ -343,9 +343,15 @@ public final class VoidWarehousePlacementNetwork {
         if (request != null && payload.status() == PrinterPlaceResultPayload.OK) {
             BlockState placed = level.getBlockState(request.target);
             if (!placed.isAir()) {
+                //#if MC >= 260400
+                //$$ var sound = placed.getSounds(level);
+                //$$ sound.placeSound().ifPresent(event -> level.playLocalSound(request.target, event.value(), SoundSource.BLOCKS,
+                //$$         (sound.volume() + 1.0F) / 2.0F, sound.pitch() * 0.8F, false));
+                //#else
                 var sound = placed.getSoundType();
                 level.playLocalSound(request.target, sound.getPlaceSound(), SoundSource.BLOCKS,
                         (sound.getVolume() + 1.0F) / 2.0F, sound.getPitch() * 0.8F, false);
+                //#endif
             }
         }
     }

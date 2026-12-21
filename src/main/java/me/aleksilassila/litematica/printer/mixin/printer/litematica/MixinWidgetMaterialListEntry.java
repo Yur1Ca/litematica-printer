@@ -10,22 +10,31 @@ import org.objectweb.asm.Opcodes;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
+import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Redirect;
 
 /** Display collection gaps locally, leaving the shared entry's world-progress semantics intact. */
 @Mixin(value = WidgetMaterialListEntry.class, remap = false)
 public abstract class MixinWidgetMaterialListEntry {
+    // 26.4 delegates hover counts to a separate block information renderer.
+    @Unique
+    //#if MC >= 260400
+    //$$ private static final String HOVER_METHOD = "renderHoveredBlockInfo";
+    //#else
+    private static final String HOVER_METHOD = "postRenderHovered";
+    //#endif
+
     @Shadow @Final private MaterialListEntry entry;
     @Shadow @Final private MaterialListBase materialList;
 
-    @Redirect(method = {"render", "postRenderHovered"}, at = @At(value = "INVOKE",
+    @Redirect(method = {"render", HOVER_METHOD}, at = @At(value = "INVOKE",
             target = "Lfi/dy/masa/litematica/materials/MaterialListBase;getMultiplier()I"), remap = false)
     private int litematicaPrinter$useCollectionGap(MaterialListBase list) {
         return VoidWarehouseMaterialCache.get().isReady() ? 1 : list.getMultiplier();
     }
 
-    @Redirect(method = {"render", "postRenderHovered"}, at = @At(value = "INVOKE",
+    @Redirect(method = {"render", HOVER_METHOD}, at = @At(value = "INVOKE",
             target = "Lfi/dy/masa/litematica/materials/MaterialListEntry;getCountTotal()I"), remap = false)
     private int litematicaPrinter$scaledTotal(MaterialListEntry entry) {
         return VoidWarehouseMaterialCache.get().isReady()
@@ -33,7 +42,7 @@ public abstract class MixinWidgetMaterialListEntry {
                 : entry.getCountTotal();
     }
 
-    @Redirect(method = {"render", "postRenderHovered"}, at = @At(value = "INVOKE",
+    @Redirect(method = {"render", HOVER_METHOD}, at = @At(value = "INVOKE",
             target = "Lfi/dy/masa/litematica/materials/MaterialListEntry;getCountMissing()I"), remap = false)
     private int litematicaPrinter$collectionGap(MaterialListEntry entry) {
         return VoidWarehouseMaterialCache.get().isReady()

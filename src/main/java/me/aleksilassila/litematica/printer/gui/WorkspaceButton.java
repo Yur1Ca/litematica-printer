@@ -25,7 +25,12 @@ final class WorkspaceButton extends ButtonGeneric {
     }
 
     @Override
+    //#if MC >= 260400
+    //$$ public void render(GuiContext ctx, boolean selected) {
+    //$$     int mouseX = ctx.mouseX(), mouseY = ctx.mouseY();
+    //#else
     public void render(GuiContext ctx, int mouseX, int mouseY, boolean selected) {
+    //#endif
         this.hovered = this.isMouseOver(mouseX, mouseY);
         if (!this.visible || (!this.enabled && this.style == Style.RESET)) return;
         int y = this.getY() + (this.getHeight() - 8) / 2;

@@ -112,7 +112,7 @@ dependencies {
     if (quickshulkerUrl.isNotEmpty()) {
         val quickshulkerFile = downloadDependencyMod(quickshulkerUrl)
         if (quickshulkerFile != null && quickshulkerFile.exists()) {
-            add(modImplementation, files(quickshulkerFile))
+            add(if (mcVersionInt == 260400) "compileOnly" else modImplementation, files(quickshulkerFile))
         }
     }
 }
@@ -130,7 +130,7 @@ loom.apply {
             jvmArguments.addAll(commonVmArgs)
             programArguments.addAll(programArgs)
             val clientDir = when (project.name) {
-                "1.21.11", "26.3" -> "client-${project.name}"
+                "1.21.11", "26.3", "26.4" -> "client-${project.name}"
                 else -> "client"
             }
             runDirectory.set(rootProject.file("run/$clientDir"))

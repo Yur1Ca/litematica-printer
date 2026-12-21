@@ -10,7 +10,11 @@ import static org.junit.jupiter.api.Assertions.*;
 class InventorySyncDrainTest {
     @BeforeAll static void bootstrap() { InventoryRegressionTest.bootstrap(); }
     static class Menu extends AbstractContainerMenu {
+        //#if MC >= 260400
+        //$$ Menu(int id) { super(null, id); addSlot(new Slot(new SimpleContainer(1), 0, 0, 0, Slot.Section.CONTAINER)); }
+        //#else
         Menu(int id) { super(null, id); addSlot(new Slot(new SimpleContainer(1), 0, 0, 0)); }
+        //#endif
         @Override public ItemStack quickMoveStack(net.minecraft.world.entity.player.Player player, int slot) { return ItemStack.EMPTY; }
         @Override public boolean stillValid(net.minecraft.world.entity.player.Player player) { return true; }
     }

@@ -36,9 +36,15 @@ class FeaturePlannerTest {
     }
 
     @Test void fluidUsesOwnFluidSelectionAndSourcePolicy() {
+        //#if MC >= 260400
+        //$$ var water = Fluids.WATER.getSource();
+        //$$ var flowing = Fluids.WATER.getFlowing(3);
+        //$$ var selected = Set.of(Fluids.WATER);
+        //#else
         var water = Fluids.WATER.defaultFluidState();
         var flowing = Fluids.FLOWING_WATER.defaultFluidState();
         var selected = Set.of(Fluids.WATER, Fluids.FLOWING_WATER);
+        //#endif
         assertTrue(FluidPlanner.isTarget(water, selected, false));
         assertFalse(FluidPlanner.isTarget(flowing, selected, false));
         assertTrue(FluidPlanner.isTarget(flowing, selected, true));

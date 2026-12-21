@@ -77,7 +77,7 @@ class VoidWarehouseMaterialConsumersTest {
                 loader.loadClass("fi.dy.masa.litematica.gui.widgets.WidgetMaterialListEntry"));
         field(widget, "entry", entry);
         field(widget, "materialList", list);
-        var hover = widget.getClass().getMethod("postRenderHovered");
+        var hover = widget.getClass().getMethod(MaterialListTestLoader.HOVER_METHOD);
         assertArrayEquals(new int[] {64 * multiplier, gap}, (int[]) hover.invoke(widget));
         assertEquals(60, entry.getClass().getMethod("getCountMissing").invoke(entry), "World demand stays unchanged");
         VoidWarehouseMaterialCache.get().clear();

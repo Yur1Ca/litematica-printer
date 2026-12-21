@@ -16,6 +16,9 @@ import fi.dy.masa.malilib.gui.widgets.WidgetListConfigOptions;
 import fi.dy.masa.malilib.gui.widgets.WidgetSearchBar;
 import fi.dy.masa.malilib.gui.widgets.WidgetBase;
 import fi.dy.masa.malilib.gui.widgets.WidgetHoverInfo;
+//#if MC >= 260400
+//$$ import fi.dy.masa.malilib.gui.widgets.WidgetLabel;
+//#endif
 import fi.dy.masa.malilib.gui.button.ButtonBase;
 import fi.dy.masa.malilib.gui.button.ButtonGeneric;
 import fi.dy.masa.malilib.gui.button.ConfigButtonBoolean;
@@ -24,6 +27,7 @@ import fi.dy.masa.malilib.gui.button.ConfigButtonOptionList;
 import fi.dy.masa.malilib.gui.wrappers.TextFieldType;
 import fi.dy.masa.malilib.gui.wrappers.TextFieldWrapper;
 import fi.dy.masa.malilib.hotkeys.IHotkey;
+import fi.dy.masa.malilib.gui.button.IButtonActionListener;
 import fi.dy.masa.malilib.render.GuiContext;
 import fi.dy.masa.malilib.render.RenderUtils;
 import fi.dy.masa.malilib.util.StringUtils;
@@ -103,8 +107,16 @@ final class WorkspaceConfigList extends WidgetListConfigOptions {
     }
 
     @Override
+    //#if MC >= 260400
+    //$$ public void drawContents(GuiContext ctx) {
+    //#else
     public void drawContents(GuiContext ctx, int mouseX, int mouseY, float partialTicks) {
+    //#endif
+        //#if MC >= 260400
+        //$$ super.drawContents(ctx);
+        //#else
         super.drawContents(ctx, mouseX, mouseY, partialTicks);
+        //#endif
         if (this.hasFilter() && this.listContents.isEmpty()) {
             this.drawString(ctx, ConfigUi.fitText(ConfigUi.text("no_results"), this.browserEntryWidth,
                     this::getStringWidth), this.posX + 4, this.posY + this.browserEntriesOffsetY + 8, 0xFFB3B3BA);
@@ -175,9 +187,9 @@ final class WorkspaceConfigList extends WidgetListConfigOptions {
             // Leave the native slider toggle, reset, validation and pending-edit listener in place.
             super.addConfigTextFieldEntry(x + 22, y, resetX, width - 44, height, config, type);
             this.addButton(new WorkspaceButton(x, y, 20, 20, "-", WorkspaceButton.Style.NORMAL),
-                    (button, mouse) -> { if (mouse == 0) step(this.textField, number, -1); });
+                    (IButtonActionListener) (button, mouse) -> { if (mouse == 0) step(this.textField, number, -1); });
             this.addButton(new WorkspaceButton(x + width - 22, y, 20, 20, "+", WorkspaceButton.Style.NORMAL),
-                    (button, mouse) -> { if (mouse == 0) step(this.textField, number, 1); });
+                    (IButtonActionListener) (button, mouse) -> { if (mouse == 0) step(this.textField, number, 1); });
         }
 
         private static <T extends GuiTextFieldGeneric> void step(TextFieldWrapper<T> field, IConfigInteger number, int by) {
@@ -194,25 +206,46 @@ final class WorkspaceConfigList extends WidgetListConfigOptions {
         }
 
         @Override
+        //#if MC >= 260400
+        //$$ public WidgetLabel addLabel(int x, int y, int width, int height, int color, String... lines) {
+        //#else
         public void addLabel(int x, int y, int width, int height, int color, String... lines) {
+        //#endif
             boolean heading = this.wrapper != null && this.wrapper.getType() == ConfigOptionWrapper.Type.LABEL;
             int available = heading ? this.getWidth() - 8 : width;
             String[] clipped = new String[lines.length];
             for (int i = 0; i < lines.length; i++) clipped[i] = ConfigUi.fitText(lines[i], available, this::getStringWidth);
+            //#if MC >= 260400
+            //$$ return super.addLabel(x, y, available, height, heading ? 0xFFF0EFF2 : color, clipped);
+            //#else
             super.addLabel(x, y, available, height, heading ? 0xFFF0EFF2 : color, clipped);
+            //#endif
         }
 
         @Override
+        //#if MC >= 260400
+        //$$ public void render(GuiContext ctx, boolean selected) {
+        //#else
         public void render(GuiContext ctx, int mouseX, int mouseY, boolean selected) {
+        //#endif
             if (this.wrapper.getType() == ConfigOptionWrapper.Type.LABEL) {
                 RenderUtils.drawRect(ctx, this.getX(), this.getY() + this.getHeight() - 2,
                         this.getWidth() - 4, 1, 0xFF47474E);
             }
+            //#if MC >= 260400
+            //$$ super.render(ctx, selected);
+            //#else
             super.render(ctx, mouseX, mouseY, selected);
+            //#endif
         }
 
         @Override
+        //#if MC >= 260400
+        //$$ protected void drawSubWidgets(GuiContext ctx) {
+        //$$     int mouseX = ctx.mouseX(), mouseY = ctx.mouseY();
+        //#else
         protected void drawSubWidgets(GuiContext ctx, int mouseX, int mouseY) {
+        //#endif
             this.hoveredSubWidget = null;
             for (WidgetBase widget : this.subWidgets) {
                 boolean button = widget instanceof ButtonBase;
@@ -232,7 +265,11 @@ final class WorkspaceConfigList extends WidgetListConfigOptions {
                         option.setRenderDefaultBackground(false);
                         WorkspaceButton.drawFace(ctx, option, option.isMouseOver(mouseX, mouseY), 0xFF38383E);
                     }
+                    //#if MC >= 260400
+                    //$$ widget.render(ctx, false);
+                    //#else
                     widget.render(ctx, mouseX, mouseY, false);
+                    //#endif
                 } finally {
                     if (button) ctx.popScissor();
                 }
@@ -241,7 +278,12 @@ final class WorkspaceConfigList extends WidgetListConfigOptions {
         }
 
         @Override
+        //#if MC >= 260400
+        //$$ public void postRenderHovered(GuiContext ctx, boolean selected) {
+        //$$     int mouseX = ctx.mouseX(), mouseY = ctx.mouseY();
+        //#else
         public void postRenderHovered(GuiContext ctx, int mouseX, int mouseY, boolean selected) {
+        //#endif
             IConfigBase config = this.wrapper.getConfig();
             for (WidgetBase widget : this.subWidgets) {
                 if (!(widget instanceof ButtonBase button) || !button.isMouseOver(mouseX, mouseY)) continue;
@@ -255,12 +297,21 @@ final class WorkspaceConfigList extends WidgetListConfigOptions {
                     List<String> hover = new ArrayList<>();
                     hover.add(fullValue);
                     hover.addAll(button.getHoverStrings());
-                    new WidgetHoverInfo(button.getX(), button.getY(), button.getWidth(), button.getHeight(),
-                            String.join("\n", hover)).postRenderHovered(ctx, mouseX, mouseY, selected);
+                    var tooltip = new WidgetHoverInfo(button.getX(), button.getY(), button.getWidth(), button.getHeight(),
+                            String.join("\n", hover));
+                    //#if MC >= 260400
+                    //$$ tooltip.postRenderHovered(ctx, selected);
+                    //#else
+                    tooltip.postRenderHovered(ctx, mouseX, mouseY, selected);
+                    //#endif
                     return;
                 }
             }
+            //#if MC >= 260400
+            //$$ super.postRenderHovered(ctx, selected);
+            //#else
             super.postRenderHovered(ctx, mouseX, mouseY, selected);
+            //#endif
         }
     }
 }

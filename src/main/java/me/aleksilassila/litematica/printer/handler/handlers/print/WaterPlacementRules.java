@@ -102,7 +102,11 @@ final class WaterPlacementRules {
 
     private static boolean isWaterSource(BlockState state) {
         var fluid = state.getFluidState();
+        //#if MC >= 260400
+        //$$ return fluid.isSourceOfType(Fluids.WATER);
+        //#else
         return fluid.isSource() && fluid.getType().isSame(Fluids.WATER);
+        //#endif
     }
 
     static boolean isCandidate(SchematicBlockContext context) {

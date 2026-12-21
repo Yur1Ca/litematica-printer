@@ -103,7 +103,7 @@ class SlabAndRodPlacementTest {
                 var hit = new BlockHitResult(LitematicaUtils.usePrecisionPlacement(POS, goal),
                         side.getOpposite(), POS.relative(side), false);
                 var placement = new BlockPlaceContext(f.level, f.client.player, InteractionHand.MAIN_HAND,
-                        goal.getBlock().asItem().getDefaultInstance(), hit);
+                        goal.getBlock().asItem().getDefaultInstance(), hit) {};
                 assertEquals(POS, placement.getClickedPos());
             } finally {
                 setting.setOptionListValue(previous);

@@ -113,7 +113,7 @@ public final class FluidContainment {
         Fluid fluid = goal.getFluidState().getType();
         Region selected = null, discovering = null;
         for (Region r : regions) {
-            if (!fluid.isSame(r.fluid)) continue;
+            if (!sameFluid(fluid, r.fluid)) continue;
             if (r.reached.contains(origin)) { selected = r; break; }
             if (r.retryAt == Long.MAX_VALUE && !r.frontier.isEmpty()) discovering = r;
         }
@@ -158,7 +158,7 @@ public final class FluidContainment {
                 if (!r.expected.containsKey(neighbor)
                         && !observe(r, neighbor, planned, actual, readable, pending, stamp)) return;
                 var fluid = r.expected.get(neighbor).getFluidState();
-                if (!fluid.isEmpty() && r.fluid.isSame(fluid.getType()) && r.reached.add(neighbor)) {
+                if (!fluid.isEmpty() && sameFluid(r.fluid, fluid.getType()) && r.reached.add(neighbor)) {
                     r.frontier.addLast(neighbor);
                 }
             }
@@ -185,8 +185,8 @@ public final class FluidContainment {
         BlockState current = actual.apply(pos);
         var existingFluid = current.getFluidState();
         var plannedFluid = expected.getFluidState();
-        boolean samePlanned = !plannedFluid.isEmpty() && r.fluid.isSame(plannedFluid.getType());
-        boolean compatible = existingFluid.isEmpty() || r.fluid.isSame(existingFluid.getType());
+        boolean samePlanned = !plannedFluid.isEmpty() && sameFluid(r.fluid, plannedFluid.getType());
+        boolean compatible = existingFluid.isEmpty() || sameFluid(r.fluid, existingFluid.getType());
         // Pure fluid cells may be filled later. A waterlogged solid must already
         // exist (dry is sufficient), and its placement must be confirmed.
         boolean ordinaryFluid = samePlanned && expected.getBlock() instanceof LiquidBlock;
@@ -221,8 +221,17 @@ public final class FluidContainment {
     private boolean canReuseWall(BlockState state, BlockPos pos, Fluid fluid, Predicate<BlockPos> pending) {
         return !state.isAir() && !state.canBeReplaced() && !pending.test(pos)
                 && !(state.getBlock() instanceof FallingBlock) && !(state.getBlock() instanceof IceBlock)
-                && !state.is(BlockTags.LEAVES) && !(fluid.isSame(Fluids.LAVA) && state.ignitedByLava())
+                && !state.is(BlockTags.LEAVES) && !(sameFluid(fluid, Fluids.LAVA) && state.ignitedByLava())
                 && !(breakExtra && LitematicaUtils.isSchematicBlock(pos));
+    }
+
+    private static boolean sameFluid(Fluid first, Fluid second) {
+        //#if MC >= 260400
+        // Source and flowing states share a single fluid type from 26.4 onward.
+        //$$ return first == second;
+        //#else
+        return first.isSame(second);
+        //#endif
     }
 
     private static BlockPos take(Set<BlockPos> set) {

@@ -54,9 +54,15 @@ final class MaterialListTestLoader extends ClassLoader {
         }
     }
 
+    //#if MC >= 260400
+    //$$ static final String HOVER_METHOD = "renderHoveredBlockInfo";
+    //#else
+    static final String HOVER_METHOD = "postRenderHovered";
+    //#endif
+
     /** Keep the dependency's hover count arithmetic, excluding rendering and window initialization. */
     private static void keepHoverCountCalculation(ClassNode target) {
-        var hover = target.methods.stream().filter(m -> m.name.equals("postRenderHovered")).findFirst().orElseThrow();
+        var hover = target.methods.stream().filter(m -> m.name.equals(HOVER_METHOD)).findFirst().orElseThrow();
         var calls = new ArrayList<MethodInsnNode>();
         MethodInsnNode multiplier = null;
         for (var instruction : hover.instructions) {
@@ -78,7 +84,7 @@ final class MaterialListTestLoader extends ClassLoader {
         for (var instruction : hover.instructions) {
             if (instruction instanceof LabelNode label) labels.put(label, new LabelNode());
         }
-        var counts = new MethodNode(Opcodes.ACC_PUBLIC, "postRenderHovered", "()[I", null, null);
+        var counts = new MethodNode(Opcodes.ACC_PUBLIC, hover.name, "()[I", null, null);
         for (var instruction = start; instruction != end; instruction = instruction.getNext()) {
             if (instruction == null) throw new AssertionError("Unbounded hover count slice");
             if (!(instruction instanceof FrameNode) && !(instruction instanceof LineNumberNode)) {

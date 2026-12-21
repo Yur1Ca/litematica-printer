@@ -203,14 +203,14 @@ public class ConfigUi extends GuiConfigsBase {
         int y = this.layout.footerY();
         int buttonWidth = Math.min(124, (this.width - 88) / 2);
         String entry = text(this.fullConfigList ? "workspace" : "full_list");
-        this.addButton(new WorkspaceButton(8, y, buttonWidth, 20, entry, WorkspaceButton.Style.NORMAL), (button, mouseButton) -> {
+        this.addButton(new WorkspaceButton(8, y, buttonWidth, 20, entry, WorkspaceButton.Style.NORMAL), (IButtonActionListener) (button, mouseButton) -> {
             this.flushPendingSettings();
             this.fullConfigList = !this.fullConfigList;
             if (!this.fullConfigList) this.page = WorkspacePage.WORKBENCH;
             this.reset();
         });
         this.addButton(new WorkspaceButton(this.width - 76, y, 68, 20, text("done"), WorkspaceButton.Style.SELECTED),
-                (button, mouseButton) -> this.closeGui(true));
+                (IButtonActionListener) (button, mouseButton) -> this.closeGui(true));
     }
 
     private WorkspaceLayout fullListLayout() {
@@ -243,7 +243,11 @@ public class ConfigUi extends GuiConfigsBase {
     }
 
     @Override
+    //#if MC >= 260400
+    //$$ protected void drawScreenBackground(GuiContext ctx) {
+    //#else
     protected void drawScreenBackground(GuiContext ctx, int mouseX, int mouseY) {
+    //#endif
         // A shortcut may contain several keystrokes. Never tear down its editor between them.
         if (this.initialized && this.activeKeybindButton == null
                 && this.visibilitySignature != this.currentVisibilitySignature()) this.initGui();
@@ -256,7 +260,11 @@ public class ConfigUi extends GuiConfigsBase {
     }
 
     @Override
+    //#if MC >= 260400
+    //$$ protected void drawTitle(GuiContext ctx) {
+    //#else
     protected void drawTitle(GuiContext ctx, int mouseX, int mouseY, float partialTicks) {
+    //#endif
         int titleWidth = this.fullConfigList || this.layout == null ? this.width - 16 : this.layout.searchX() - 14;
         this.drawString(ctx, fitText(Reference.GUI_TITLE, titleWidth, this::getStringWidth), 8, 9, 0xFFF0EFF2);
         int noticeWidth = this.modSwitchWidget == null ? this.width - 16 : this.width - 176;
@@ -265,7 +273,11 @@ public class ConfigUi extends GuiConfigsBase {
     }
 
     @Override
+    //#if MC >= 260400
+    //$$ public void drawContents(GuiContext ctx) {
+    //#else
     public void drawContents(GuiContext ctx, int mouseX, int mouseY, float partialTicks) {
+    //#endif
         if (this.layout != null && !this.fullConfigList) {
             WidgetListConfigOptions list = this.getListWidget();
             boolean searching = list != null && list.getSearchBarWidget() != null && list.getSearchBarWidget().hasFilter();
@@ -289,7 +301,11 @@ public class ConfigUi extends GuiConfigsBase {
                         end - x - 4, this::getStringWidth), x, y + 13, 0xFFB3B3BA);
             }
         }
+        //#if MC >= 260400
+        //$$ super.drawContents(ctx);
+        //#else
         super.drawContents(ctx, mouseX, mouseY, partialTicks);
+        //#endif
     }
 
     private int currentVisibilitySignature() {

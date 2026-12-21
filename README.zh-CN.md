@@ -23,6 +23,7 @@ Litematica Printer — Hana 是一个客户端 Fabric 模组，为 Litematica �
 - 26.1.x
 - 26.2
 - 26.3
+- 26.4 / 26.4.1
 
 [`old` 分支](https://github.com/Yur1Ca/litematica-printer/tree/old)保留拆分前的完整项目快照及旧版 Minecraft 支持，已归档并停止维护。历史验证报告中的版本矩阵以报告当时的项目状态为准。
 

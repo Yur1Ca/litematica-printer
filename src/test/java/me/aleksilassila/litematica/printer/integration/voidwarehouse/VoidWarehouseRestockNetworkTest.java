@@ -54,9 +54,9 @@ class VoidWarehouseRestockNetworkTest {
     @Test
     void clientAloneRegistersAnEncodableTakePayloadAndInitializationIsIdempotent() throws Exception {
         var registry = (PayloadTypeRegistryImpl<RegistryFriendlyByteBuf>) PayloadTypeRegistry.serverboundPlay();
-        assertNull(registry.get(PrinterTakePayload.TYPE), "No server mod initializes this test process");
+        assertNull(PayloadRegistryLookup.get(registry, PrinterTakePayload.TYPE), "No server mod initializes this test process");
         VoidWarehouseRestockNetwork.init();
-        var registered = registry.get(PrinterTakePayload.TYPE);
+        var registered = PayloadRegistryLookup.get(registry, PrinterTakePayload.TYPE);
         assertNotNull(registered, "Remote channel support does not register the client's encoder");
         var payload = new PrinterTakePayload(42, List.of("minecraft:stone", "minecraft:cobblestone"));
         var buffer = new RegistryFriendlyByteBuf(Unpooled.buffer(), RegistryAccess.EMPTY);
@@ -68,12 +68,12 @@ class VoidWarehouseRestockNetworkTest {
             buffer.release();
         }
         assertDoesNotThrow(VoidWarehouseRestockNetwork::init);
-        assertSame(registered, registry.get(PrinterTakePayload.TYPE));
+        assertSame(registered, PayloadRegistryLookup.get(registry, PrinterTakePayload.TYPE));
         // An integrated server can have registered both payload types before client init.
         var initialized = VoidWarehouseRestockNetwork.class.getDeclaredField("initialized");
         initialized.setAccessible(true);
         initialized.setBoolean(null, false);
         assertDoesNotThrow(VoidWarehouseRestockNetwork::init);
-        assertSame(registered, registry.get(PrinterTakePayload.TYPE));
+        assertSame(registered, PayloadRegistryLookup.get(registry, PrinterTakePayload.TYPE));
     }
 }

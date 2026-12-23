@@ -183,9 +183,9 @@ final class WorkspaceConfigList extends WidgetListConfigOptions {
             // Leave the native slider toggle, reset, validation and pending-edit listener in place.
             super.addConfigTextFieldEntry(x + 22, y, resetX, width - 44, height, config, type);
             this.addButton(new WorkspaceButton(x, y, 20, 20, "-", WorkspaceButton.Style.NORMAL),
-                    (WorkspaceButton.Action) (button, mouse) -> { if (mouse == 0) step(this.textField, number, -1); });
+                    (WorkspaceButton.Action) (button, mouse) -> { if (mouse == InputConstants.MOUSE_BUTTON_LEFT) step(this.textField, number, -1); });
             this.addButton(new WorkspaceButton(x + width - 22, y, 20, 20, "+", WorkspaceButton.Style.NORMAL),
-                    (WorkspaceButton.Action) (button, mouse) -> { if (mouse == 0) step(this.textField, number, 1); });
+                    (WorkspaceButton.Action) (button, mouse) -> { if (mouse == InputConstants.MOUSE_BUTTON_LEFT) step(this.textField, number, 1); });
         }
 
         private static <T extends GuiTextFieldGeneric> void step(TextFieldWrapper<T> field, IConfigInteger number, int by) {

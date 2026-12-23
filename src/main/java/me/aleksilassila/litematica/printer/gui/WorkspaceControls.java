@@ -1,5 +1,6 @@
 package me.aleksilassila.litematica.printer.gui;
 
+import com.mojang.blaze3d.platform.InputConstants;
 import fi.dy.masa.malilib.render.GuiContext;
 import fi.dy.masa.malilib.render.RenderUtils;
 import me.aleksilassila.litematica.printer.config.Configs;
@@ -28,7 +29,7 @@ final class WorkspaceControls {
         String label = screen.getStringWidth(hint) <= layout.switchWidth() - 8 ? hint : status;
         screen.addButton(new WorkspaceButton(layout.right() - layout.switchWidth(), 4, layout.switchWidth(), 18,
                 label, running ? SELECTED : NORMAL, hint), (WorkspaceButton.Action) (b, mouse) -> {
-            if (mouse == 0) screen.changeWorkspaceSetting(Configs.Core.WORK_SWITCH::toggleBooleanValue, false);
+            if (mouse == InputConstants.MOUSE_BUTTON_LEFT) screen.changeWorkspaceSetting(Configs.Core.WORK_SWITCH::toggleBooleanValue, false);
         });
         if (page != WorkspacePage.WORKBENCH) return;
         int x = layout.typeX();
@@ -36,7 +37,7 @@ final class WorkspaceControls {
             boolean active = Configs.Core.WORK_MODE.getOptionListValue() == type;
             screen.addButton(new WorkspaceButton(x, layout.headingY(), layout.typeWidth(), 18,
                     type.getDisplayName(), active ? SELECTED : NORMAL), (WorkspaceButton.Action) (b, mouse) -> {
-                if (mouse == 0 && Configs.Core.WORK_MODE.getOptionListValue() != type) {
+                if (mouse == InputConstants.MOUSE_BUTTON_LEFT && Configs.Core.WORK_MODE.getOptionListValue() != type) {
                     screen.changeWorkspaceSetting(() -> Configs.Core.WORK_MODE.setOptionListValue(type), true);
                 }
             });
@@ -55,7 +56,7 @@ final class WorkspaceControls {
             int y = layout.headingY() + 22 + mode.ordinal() / columns * 21;
             screen.addButton(new WorkspaceButton(left, y, right - left, 18, mode.page.title(),
                     mode.active() ? SELECTED : NORMAL, mode.page.title(), mode.page.description()), (WorkspaceButton.Action) (b, mouse) -> {
-                if (mouse == 0 && (WorkspaceMode.multi() || !mode.active())) screen.changeWorkspaceSetting(mode::select, true);
+                if (mouse == InputConstants.MOUSE_BUTTON_LEFT && (WorkspaceMode.multi() || !mode.active())) screen.changeWorkspaceSetting(mode::select, true);
             });
         }
     }

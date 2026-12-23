@@ -121,30 +121,57 @@ class WorkspaceConfigModelTest {
         }
     }
 
-    @Test void miningExposesGlobalRestrictionsThatCanBlockMining() {
+    @Test void workbenchAndPagesKeepPrintAndMiningFiltersSeparate() {
         var oldMode = Configs.Core.WORK_MODE.getOptionListValue();
         var oldType = Configs.Core.WORK_MODE_TYPE.getOptionListValue();
         var oldLimiter = Configs.Break.BREAK_LIMITER.getOptionListValue();
         var oldLimit = Configs.Break.BREAK_LIMIT.getOptionListValue();
+        var oldMineLimiter = Configs.Mine.EXCAVATE_LIMITER.getOptionListValue();
+        var oldMineLimit = Configs.Mine.EXCAVATE_LIMIT.getOptionListValue();
+        boolean oldPrint = Configs.Core.PRINT.getBooleanValue();
+        boolean oldMine = Configs.Core.MINE.getBooleanValue();
         try {
             Configs.Core.WORK_MODE.setOptionListValue(WorkingModeType.SINGLE);
             Configs.Core.WORK_MODE_TYPE.setOptionListValue(PrintModeType.MINE);
             Configs.Break.BREAK_LIMITER.setOptionListValue(ExcavateListMode.CUSTOM);
             Configs.Break.BREAK_LIMIT.setOptionListValue(UsageRestriction.ListType.BLACKLIST);
+            Configs.Mine.EXCAVATE_LIMITER.setOptionListValue(ExcavateListMode.CUSTOM);
+            Configs.Mine.EXCAVATE_LIMIT.setOptionListValue(UsageRestriction.ListType.BLACKLIST);
+            var printRules = List.of(Configs.Break.BREAK_LIMITER, Configs.Break.BREAK_LIMIT, Configs.Break.BREAK_BLACKLIST);
+            var mineRules = List.of(Configs.Mine.EXCAVATE_LIMITER, Configs.Mine.EXCAVATE_LIMIT, Configs.Mine.EXCAVATE_BLACKLIST);
             for (WorkspacePage page : List.of(WorkspacePage.WORKBENCH, WorkspacePage.MINE)) {
-                assertTrue(configs(page).containsAll(List.of(Configs.Break.BREAK_LIMITER,
-                        Configs.Break.BREAK_LIMIT, Configs.Break.BREAK_BLACKLIST)));
+                assertTrue(configs(page).containsAll(mineRules));
+                assertTrue(configs(page).stream().noneMatch(printRules::contains));
+                assertTrue(configs(page).contains(Configs.Break.BREAK_AUTO_TOOL));
             }
+            assertTrue(configs(WorkspacePage.COMMON).stream().noneMatch(printRules::contains));
+            assertTrue(configs(WorkspacePage.COMMON).contains(Configs.Break.BREAK_AUTO_TOOL));
+            Configs.Core.WORK_MODE_TYPE.setOptionListValue(PrintModeType.PRINTER);
+            for (WorkspacePage page : List.of(WorkspacePage.WORKBENCH, WorkspacePage.PRINT)) {
+                assertTrue(configs(page).containsAll(printRules));
+                assertTrue(configs(page).stream().noneMatch(mineRules::contains));
+            }
+            Configs.Core.WORK_MODE.setOptionListValue(WorkingModeType.MULTI);
+            Configs.Core.PRINT.setBooleanValue(true);
+            Configs.Core.MINE.setBooleanValue(true);
             Configs.Break.BREAK_LIMIT.setOptionListValue(UsageRestriction.ListType.WHITELIST);
-            for (WorkspacePage page : List.of(WorkspacePage.WORKBENCH, WorkspacePage.MINE)) {
-                assertTrue(configs(page).contains(Configs.Break.BREAK_WHITELIST));
-                assertFalse(configs(page).contains(Configs.Break.BREAK_BLACKLIST));
-            }
+            var both = configs(WorkspacePage.WORKBENCH);
+            assertTrue(both.containsAll(mineRules));
+            assertTrue(both.contains(Configs.Break.BREAK_WHITELIST));
+            assertFalse(both.contains(Configs.Break.BREAK_BLACKLIST));
+            assertEquals(both.size(), new LinkedHashSet<>(both).size());
+            assertFalse(configs(WorkspacePage.MINE).contains(Configs.Break.BREAK_WHITELIST));
+            assertTrue(WorkspaceConfigModel.allVisibleConfigs().contains(Configs.Break.BREAK_WHITELIST));
+            assertTrue(ConfigUi.Tab.BREAK.getConfigs().containsAll(printRules));
         } finally {
             Configs.Core.WORK_MODE.setOptionListValue(oldMode);
             Configs.Core.WORK_MODE_TYPE.setOptionListValue(oldType);
             Configs.Break.BREAK_LIMITER.setOptionListValue(oldLimiter);
             Configs.Break.BREAK_LIMIT.setOptionListValue(oldLimit);
+            Configs.Mine.EXCAVATE_LIMITER.setOptionListValue(oldMineLimiter);
+            Configs.Mine.EXCAVATE_LIMIT.setOptionListValue(oldMineLimit);
+            Configs.Core.PRINT.setBooleanValue(oldPrint);
+            Configs.Core.MINE.setBooleanValue(oldMine);
         }
     }
 

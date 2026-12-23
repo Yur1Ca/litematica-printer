@@ -13,6 +13,13 @@ import java.util.Set;
 
 /** Presentation only: every entry is the original, live configuration object. */
 public final class WorkspaceConfigModel {
+    // The legacy Break tab also contains filters used only by print auto-breaking.
+    private static final List<IConfigBase> PRINT_BREAK_RULES = List.of(
+            Configs.Break.BREAK_LIMITER, Configs.Break.BREAK_LIMIT,
+            Configs.Break.BREAK_WHITELIST, Configs.Break.BREAK_BLACKLIST);
+    private static final List<IConfigBase> SHARED_BREAK_OPTIONS = Configs.Break.OPTIONS.stream()
+            .filter(config -> !PRINT_BREAK_RULES.contains(config)).toList();
+
     private WorkspaceConfigModel() {
     }
 
@@ -38,7 +45,7 @@ public final class WorkspaceConfigModel {
             case COMMON -> {
                 groups.add("core", Configs.Core.OPTIONS);
                 groups.add("placement", Configs.Placement.OPTIONS);
-                groups.add("breaking", Configs.Break.OPTIONS);
+                groups.add("breaking", SHARED_BREAK_OPTIONS);
             }
             case MATERIALS -> groups.add("materials", Configs.Special.OPTIONS);
             case HIGHLIGHT -> groups.add("highlight", Configs.Highlight.OPTIONS);
@@ -83,6 +90,7 @@ public final class WorkspaceConfigModel {
         groups.add("repair", Configs.Print.PRINT_SKIP, Configs.Print.PRINT_SKIP_LIST,
                 Configs.Print.BREAK_WRONG_BLOCK, Configs.Print.BREAK_EXTRA_BLOCK, Configs.Print.REPAIR_RAIL_SHAPE,
                 Configs.Print.PRINT_IRON_TRAPDOOR_DEBUG_STICK);
+        groups.add("print_breaking", PRINT_BREAK_RULES);
         groups.add("reserve", Configs.Print.PRINT_RESERVE_ITEMS,
                 Configs.Print.PRINT_RESERVE_PER_STACK, Configs.Print.PRINT_RESERVE_ITEM_COUNT);
         groups.add("placement", Configs.Placement.OPTIONS);
@@ -94,7 +102,7 @@ public final class WorkspaceConfigModel {
             case MINE -> {
                 groups.add("mine_range", Configs.Mine.MINE_SELECTION_TYPE);
                 groups.add("mining", Configs.Mine.OPTIONS);
-                groups.add("breaking", Configs.Break.OPTIONS);
+                groups.add("breaking", SHARED_BREAK_OPTIONS);
             }
             case FILL -> {
                 groups.add("filling", Configs.Fill.OPTIONS);

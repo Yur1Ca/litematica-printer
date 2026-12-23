@@ -256,8 +256,8 @@ class WorkspaceUiTest {
             ui.width = 320;
             ui.height = 240;
             ui.initGui();
-            assertTrue(ui.onMouseClicked(new MouseButtonEvent(20, 50, new MouseButtonInfo(0, 0)), false));
-            assertTrue(ui.onMouseClicked(new MouseButtonEvent(20, 90, new MouseButtonInfo(0, 0)), false));
+            assertTrue(ui.onMouseClicked(new MouseButtonEvent(20, 50, new MouseButtonInfo(InputConstants.MOUSE_BUTTON_LEFT, 0)), false));
+            assertTrue(ui.onMouseClicked(new MouseButtonEvent(20, 90, new MouseButtonInfo(InputConstants.MOUSE_BUTTON_LEFT, 0)), false));
             assertEquals(WorkspacePage.PRINT, field(ui, "page"));
             assertSame(mode, Configs.Core.WORK_MODE_TYPE.getOptionListValue());
         });
@@ -272,7 +272,7 @@ class WorkspaceUiTest {
                 int x = search.getXWrapper() + 8;
                 int y = search.getYWrapper() + 7;
                 assertTrue(y < ui.workspaceLayout().headingY());
-                assertTrue(ui.onMouseClicked(new MouseButtonEvent(x, y, new MouseButtonInfo(0, 0)), false));
+                assertTrue(ui.onMouseClicked(new MouseButtonEvent(x, y, new MouseButtonInfo(InputConstants.MOUSE_BUTTON_LEFT, 0)), false));
                 assertTrue(search.isFocusedWrapper());
                 list.setSearchText("placeCooldown");
                 press(buttons(ui).stream().filter(b -> b.getY() < 42).findFirst().orElseThrow());
@@ -381,7 +381,7 @@ class WorkspaceUiTest {
 
     private static void press(ButtonGeneric button) throws Exception {
         // Dispatch the real MaLiLib listener without the client sound engine.
-        ((IButtonActionListener) field(button, "actionListener")).actionPerformedWithButton(button, 0);
+        ((IButtonActionListener) field(button, "actionListener")).actionPerformedWithButton(button, InputConstants.MOUSE_BUTTON_LEFT);
     }
 
     @Test void changingPagesAndRefreshingRetainPendingNumericEdits() throws Exception {

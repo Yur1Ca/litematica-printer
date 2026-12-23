@@ -1,9 +1,11 @@
 package me.aleksilassila.litematica.printer.utils;
 
+import fi.dy.masa.litematica.world.SchematicWorldHandler;
 import fi.dy.masa.malilib.config.IConfigOptionListEntry;
 import fi.dy.masa.malilib.util.restrictions.UsageRestriction;
 import me.aleksilassila.litematica.printer.config.Configs;
 import me.aleksilassila.litematica.printer.enums.ExcavateListMode;
+import me.aleksilassila.litematica.printer.feature.print.PrintPlanner;
 import me.aleksilassila.litematica.printer.mixin_extension.BlockBreakResult;
 import me.aleksilassila.litematica.printer.mixin_extension.MultiPlayerGameModeExtension;
 import me.aleksilassila.litematica.printer.interaction.MiningInteractionPort;
@@ -22,6 +24,7 @@ import net.minecraft.world.InteractionResult;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.LiquidBlock;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.phys.BlockHitResult;
 import org.jetbrains.annotations.Nullable;
 
@@ -110,7 +113,28 @@ public final class InteractionUtils implements RuntimeComponent {
 
     public void add(SchematicBlockContext ctx) {
         if (ctx == null) return;
-        this.add(ctx.blockPos);
+        // The queue may wait for a hand lease or a tool switch. Never transfer an
+        // earlier break decision to a replacement at the same coordinates.
+        BlockPos pos = ctx.blockPos.immutable();
+        this.add(pos, () -> stillNeedsPrintBreak(ctx, pos), () -> { });
+    }
+
+    private static boolean stillNeedsPrintBreak(SchematicBlockContext ctx, BlockPos pos) {
+        BlockState goal = ctx.requiredState;
+        var enabled = goal.isAir() ? Configs.Print.BREAK_EXTRA_BLOCK
+                : goal.is(ctx.currentState.getBlock()) ? Configs.Print.BREAK_WRONG_STATE_BLOCK
+                : Configs.Print.BREAK_WRONG_BLOCK;
+        if (!enabled.getBooleanValue() || ctx.client.level != ctx.level
+                || SchematicWorldHandler.getSchematicWorld() != ctx.schematic
+                || !ctx.level.hasChunk(pos.getX() >> 4, pos.getZ() >> 4)
+                || !ctx.repairAllowed.test(pos)
+                || !ctx.schematic.getBlockState(pos).equals(goal)
+                || !ctx.level.getBlockState(pos).equals(ctx.currentState)) return false;
+        if (Configs.Print.SKIP_WATERLOGGED_BLOCK.getBooleanValue()
+                && goal.hasProperty(BlockStateProperties.WATERLOGGED)
+                && goal.getValue(BlockStateProperties.WATERLOGGED)) return false;
+        return !Configs.Print.PRINT_SKIP.getBooleanValue() || !PrintPlanner.skipRequiredState(
+                goal, true, Configs.Print.PRINT_SKIP_LIST.getStrings().toArray(String[]::new));
     }
 
     public void preprocess() {

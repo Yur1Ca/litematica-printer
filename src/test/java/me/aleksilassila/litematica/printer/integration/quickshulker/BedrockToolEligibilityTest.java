@@ -177,8 +177,7 @@ class BedrockToolEligibilityTest {
             client.player = player;
             client.level = level;
             // Initialize cached clients against the previous singleton, then restore them on close.
-            for (var type : List.of(BedrockInventory.class, BedrockBreaker.class, InventoryUtils.class,
-                    PlayerUtils.class, NetworkUtils.class)) {
+            for (var type : List.of(BedrockBreaker.class, InventoryUtils.class)) {
                 Class.forName(type.getName(), true, type.getClassLoader());
                 for (var field : type.getDeclaredFields()) {
                     if (field.getType() != Minecraft.class || !java.lang.reflect.Modifier.isStatic(field.getModifiers())) continue;

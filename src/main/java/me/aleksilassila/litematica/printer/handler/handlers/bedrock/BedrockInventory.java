@@ -26,17 +26,16 @@ import net.minecraft.world.level.block.state.BlockState;
 import java.util.Optional;
 
 public final class BedrockInventory {
-    private static final Minecraft CLIENT = Minecraft.getInstance();
-
     private BedrockInventory() {
     }
 
     public static String warningMessage() {
-        LocalPlayer player = CLIENT.player;
-        if (player == null || CLIENT.gameMode == null) {
+        Minecraft client = Minecraft.getInstance();
+        LocalPlayer player = client.player;
+        if (player == null || client.gameMode == null) {
             return "bedrockminer.fail.missing.survival";
         }
-        if (CLIENT.gameMode.getPlayerMode().isCreative()) {
+        if (client.gameMode.getPlayerMode().isCreative()) {
             return "bedrockminer.fail.missing.survival";
         }
         if (count(Items.PISTON) < 2) {
@@ -55,16 +54,16 @@ public final class BedrockInventory {
     }
 
     public static boolean switchToItem(Item item) {
-        LocalPlayer player = CLIENT.player;
+        LocalPlayer player = Minecraft.getInstance().player;
         return player != null && InventoryUtils.switchToItems(player, new Item[]{item}, MaterialRequest.Source.BEDROCK);
     }
 
     public static boolean switchToOffhand(Item item) {
-        return InventoryUtils.setItemToOffhand(new ItemStack(item), CLIENT);
+        return InventoryUtils.setItemToOffhand(new ItemStack(item), Minecraft.getInstance());
     }
 
     static boolean materialRequiresInventorySwap(Item item) {
-        LocalPlayer player = CLIENT.player;
+        LocalPlayer player = Minecraft.getInstance().player;
         if (player == null || item == null) return false;
         if (player.getMainHandItem().is(item)
                 && VoidWarehouseTriggerItem.isUsableAsMaterial(player.getMainHandItem())) return false;
@@ -79,7 +78,7 @@ public final class BedrockInventory {
     }
 
     static boolean toolRequiresInventorySwap(BlockState state, boolean cleanup) {
-        LocalPlayer player = CLIENT.player;
+        LocalPlayer player = Minecraft.getInstance().player;
         if (player == null || state == null || state.isAir()) return false;
         ItemStack best = cleanup ? findBestCleanupBreakingStack(player, state) : findBestBreakingStack(player, state);
         return !best.isEmpty() && !ItemStack.isSameItemSameComponents(best, player.getMainHandItem())
@@ -87,7 +86,7 @@ public final class BedrockInventory {
     }
 
     public static boolean switchToBestTool(BlockState blockState) {
-        LocalPlayer player = CLIENT.player;
+        LocalPlayer player = Minecraft.getInstance().player;
         if (player == null || blockState == null || blockState.isAir()) {
             return false;
         }
@@ -97,7 +96,7 @@ public final class BedrockInventory {
     }
 
     public static boolean switchToCleanupTool(BlockState blockState) {
-        LocalPlayer player = CLIENT.player;
+        LocalPlayer player = Minecraft.getInstance().player;
         if (player == null || blockState == null || blockState.isAir()) {
             return false;
         }
@@ -111,7 +110,7 @@ public final class BedrockInventory {
     }
 
     private static int count(Item item) {
-        LocalPlayer player = CLIENT.player;
+        LocalPlayer player = Minecraft.getInstance().player;
         return player == null ? 0 : player.getInventory().countItem(item);
     }
 
@@ -167,7 +166,7 @@ public final class BedrockInventory {
             return true;
         }
         boolean inventorySwap = !Inventory.isHotbarSlot(player.getInventory().findSlotMatchingItem(bestStack));
-        boolean selected = InventoryUtils.setPickedItemToHand(bestStack, CLIENT);
+        boolean selected = InventoryUtils.setPickedItemToHand(bestStack, Minecraft.getInstance());
         if (selected && inventorySwap) {
             // ToolSwitchService is entered after this selection. Register a real
             // inventory SWAP here so it cannot mistake the predicted hand for a

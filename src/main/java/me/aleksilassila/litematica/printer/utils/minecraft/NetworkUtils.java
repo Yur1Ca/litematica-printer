@@ -15,7 +15,6 @@ import java.util.List;
 
 public class NetworkUtils {
 
-    private static final Minecraft client = Minecraft.getInstance();
     private static final ThreadLocal<Boolean> BYPASS_QUEUED_LOOK_OVERRIDE = ThreadLocal.withInitial(() -> false);
     private static final ThreadLocal<UseItemOnSend> ACTIVE_USE_ITEM_ON = new ThreadLocal<>();
     private static PlayerLook scopedLookOverride;
@@ -92,7 +91,7 @@ public class NetworkUtils {
     }
 
     public static void sendPacket(Packet<?> packet) {
-        ClientPacketListener connection = client.getConnection();
+        ClientPacketListener connection = Minecraft.getInstance().getConnection();
         if (connection != null) {
             connection.send(packet);
         }
@@ -104,17 +103,17 @@ public class NetworkUtils {
     }
 
     public static Packet<ServerGamePacketListener> createPacket(PredictiveAction packetCreator) {
-        return client.level instanceof SequenceExtension sequenceExtension
+        return Minecraft.getInstance().level instanceof SequenceExtension sequenceExtension
                 ? sequenceExtension.litematica_printer3$predict(packetCreator) : null;
     }
 
     public static boolean canSendPacketBatch() {
-        var listener = client.getConnection();
+        var listener = Minecraft.getInstance().getConnection();
         return listener != null && listener.getConnection() instanceof PacketBatchConnection;
     }
 
     public static boolean sendPacketBatch(List<Packet<?>> packets) {
-        var listener = client.getConnection();
+        var listener = Minecraft.getInstance().getConnection();
         return listener != null && listener.getConnection() instanceof PacketBatchConnection batch
                 && batch.litematica_printer$sendBatch(packets);
     }

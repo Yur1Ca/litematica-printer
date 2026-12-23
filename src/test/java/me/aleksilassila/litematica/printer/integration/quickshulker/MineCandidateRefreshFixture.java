@@ -27,7 +27,6 @@ import me.aleksilassila.litematica.printer.integration.tweakeroo.TweakerooAdapte
 import me.aleksilassila.litematica.printer.integration.litematica.LitematicaAdapter;
 import me.aleksilassila.litematica.printer.utils.ConfigUtils;
 import me.aleksilassila.litematica.printer.utils.InventoryUtils;
-import me.aleksilassila.litematica.printer.utils.minecraft.PlayerUtils;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Holder;
@@ -70,7 +69,6 @@ final class MineCandidateRefreshFixture implements AutoCloseable {
     private static final Method TOOL = method(TARGET, "bestToolItem");
 
     private final Object oldConfigClient = MiningInteractionRegressionTest.get(null, ConfigUtils.class, "client");
-    private final Object oldPlayerClient = MiningInteractionRegressionTest.get(null, PlayerUtils.class, "client");
     private final DataManager data = (DataManager) method(DataManager.class, "getInstance").invoke(null);
     private final SelectionManager selectionManager = DataManager.getSelectionManager();
     private final Object oldArea = MiningInteractionRegressionTest.get(data, DataManager.class, "areaSimple");
@@ -94,7 +92,6 @@ final class MineCandidateRefreshFixture implements AutoCloseable {
 
     MineCandidateRefreshFixture(boolean creative) throws Exception {
         MiningInteractionRegressionTest.set(null, ConfigUtils.class, "client", mining.client);
-        MiningInteractionRegressionTest.set(null, PlayerUtils.class, "client", mining.client);
         Configs.Core.CHECK_PLAYER_INTERACTION_RANGE.setBooleanValue(false);
         Configs.Core.WORK_RANGE.setIntegerValue(64);
         Configs.Core.ITERATOR_SHAPE.setOptionListValue(RadiusShapeType.SPHERE);
@@ -244,7 +241,6 @@ final class MineCandidateRefreshFixture implements AutoCloseable {
 
     @Override public void close() throws Exception {
         MiningInteractionRegressionTest.set(null, ConfigUtils.class, "client", oldConfigClient);
-        MiningInteractionRegressionTest.set(null, PlayerUtils.class, "client", oldPlayerClient);
         MiningInteractionRegressionTest.set(data, DataManager.class, "areaSimple", oldArea);
         MiningInteractionRegressionTest.set(selectionManager, SelectionManager.class, "mode", oldSelectionMode);
         Configs.Mine.MINE_SELECTION_TYPE.setOptionListValue(oldSelectionType);

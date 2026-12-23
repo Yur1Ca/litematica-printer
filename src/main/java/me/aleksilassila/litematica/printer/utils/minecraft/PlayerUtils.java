@@ -22,21 +22,18 @@ import java.util.Objects;
 import java.util.Optional;
 
 public class PlayerUtils {
-    private static final Minecraft client = Minecraft.getInstance();
-
     public static Abilities getAbilities(LocalPlayer playerEntity) {
         return playerEntity.getAbilities();
     }
 
     public static double getPlayerBlockInteractionRange(double defaultRange) {
-        if (client.player != null) {
-            return client.player.blockInteractionRange();
-        }
-        return defaultRange;
+        LocalPlayer player = Minecraft.getInstance().player;
+        return player != null ? player.blockInteractionRange() : defaultRange;
     }
 
     public static double getPlayerBlockInteractionRange() {
-        boolean creative = client.gameMode != null && client.gameMode.getPlayerMode().isCreative();
+        var gameMode = Minecraft.getInstance().gameMode;
+        boolean creative = gameMode != null && gameMode.getPlayerMode().isCreative();
         return getPlayerBlockInteractionRange(creative ? 5.0F : 4.5F);
     }
 
@@ -56,14 +53,14 @@ public class PlayerUtils {
 
     // 球面（欧几里得距离）
     public static boolean isWithinWorkInteractedEuclideanRange(BlockPos blockPos, double range) {
-        LocalPlayer player = client.player;
+        LocalPlayer player = Minecraft.getInstance().player;
         if (player == null || blockPos == null) return false;
         return player.getEyePosition().distanceToSqr(Vec3.atCenterOf(blockPos)) <= range * range;
     }
 
     // 八面体（曼哈顿距离）
     public static boolean isWithinWorkInteractedManhattanRange(BlockPos blockPos, double range) {
-        LocalPlayer player = client.player;
+        LocalPlayer player = Minecraft.getInstance().player;
         if (player == null || blockPos == null) return false;
         BlockPos center = player.blockPosition();
         int dx = Math.abs(blockPos.getX() - center.getX());
@@ -74,7 +71,7 @@ public class PlayerUtils {
 
     // 立方体（CUBE）：以玩家方块位置为中心
     public static boolean isWithinWorkInteractedCubeRange(BlockPos blockPos, double range) {
-        LocalPlayer player = client.player;
+        LocalPlayer player = Minecraft.getInstance().player;
         if (player == null || blockPos == null) return false;
         BlockPos center = player.blockPosition();
         int dx = Math.abs(blockPos.getX() - center.getX());

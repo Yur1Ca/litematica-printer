@@ -16,7 +16,6 @@ import me.aleksilassila.litematica.printer.utils.CooldownUtils;
 import me.aleksilassila.litematica.printer.utils.InteractionUtils;
 import me.aleksilassila.litematica.printer.utils.InventoryUtils;
 import me.aleksilassila.litematica.printer.utils.minecraft.NetworkUtils;
-import me.aleksilassila.litematica.printer.utils.minecraft.PlayerUtils;
 import me.aleksilassila.litematica.printer.utils.minecraft.PacketBatchConnection;
 import me.aleksilassila.litematica.printer.integration.quickshulker.InventoryRecoveryFence;
 import net.minecraft.SharedConstants;
@@ -492,8 +491,7 @@ class BedrockPlacementRegressionTest {
             client.level = level;
             client.player = player;
             client.gameMode = mode;
-            for (var type : List.of(BedrockInventory.class, BedrockBreaker.class, InventoryUtils.class, InteractionUtils.class,
-                    ConfigUtils.class, PlayerUtils.class, NetworkUtils.class)) {
+            for (var type : List.of(BedrockBreaker.class, InventoryUtils.class, InteractionUtils.class, ConfigUtils.class)) {
                 Class.forName(type.getName(), true, type.getClassLoader());
                 for (var field : type.getDeclaredFields()) {
                     if (field.getType() != Minecraft.class || !java.lang.reflect.Modifier.isStatic(field.getModifiers())) continue;

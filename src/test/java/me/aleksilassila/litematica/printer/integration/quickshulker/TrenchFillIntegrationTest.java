@@ -275,8 +275,6 @@ class TrenchFillIntegrationTest {
         final IConfigOptionListEntry oldSelectionType = Configs.Mine.MINE_SELECTION_TYPE.getOptionListValue();
         final Object oldClient = get(null, Minecraft.class, "instance");
         final Object oldRuntime = get(null, RuntimeAccess.class, "current");
-        final java.lang.reflect.Field playerUtilsClient;
-        final Object oldPlayerUtilsClient;
         final java.lang.reflect.Field inventoryUtilsClient;
         final Object oldInventoryUtilsClient;
         final Minecraft client = allocate(Minecraft.class);
@@ -314,14 +312,10 @@ class TrenchFillIntegrationTest {
             level.targetState = Blocks.LAVA.defaultBlockState();
             client.player = player;
             client.level = level;
-            playerUtilsClient = PlayerUtils.class.getDeclaredField("client");
-            playerUtilsClient.setAccessible(true);
-            oldPlayerUtilsClient = playerUtilsClient.get(null);
             inventoryUtilsClient = InventoryUtils.class.getDeclaredField("client");
             inventoryUtilsClient.setAccessible(true);
             oldInventoryUtilsClient = inventoryUtilsClient.get(null);
             set(null, Minecraft.class, "instance", client);
-            UnsafeTestAccess.setStaticReference(playerUtilsClient, client);
             UnsafeTestAccess.setStaticReference(inventoryUtilsClient, client);
             switchGuard = new InventorySwitchGuard(client, () -> level.tick);
             var runtime = allocate(PrinterRuntime.class);
@@ -436,7 +430,8 @@ class TrenchFillIntegrationTest {
         }
 
         boolean execute(BlockPos pos, AtomicReference<Boolean> skip) throws Exception {
-            assertSame(client, playerUtilsClient.get(null), "The range helper must use this fixture's client");
+            assertSame(client, Minecraft.getInstance(), "The range helper must use this fixture's client");
+            assertTrue(PlayerUtils.isWithinWorkInteractedEuclideanRange(BlockPos.ZERO, 2.0));
             var method = MineHandler.class.getDeclaredMethod("executeTrenchFill", BlockPos.class, AtomicReference.class);
             method.setAccessible(true);
             method.invoke(handler, pos, skip);
@@ -529,7 +524,6 @@ class TrenchFillIntegrationTest {
             set(data, DataManager.class, "areaSimple", oldArea);
             set(selections, SelectionManager.class, "mode", oldSelectionMode);
             UnsafeTestAccess.setStaticReference(inventoryUtilsClient, oldInventoryUtilsClient);
-            UnsafeTestAccess.setStaticReference(playerUtilsClient, oldPlayerUtilsClient);
             set(null, Minecraft.class, "instance", oldClient);
             set(null, RuntimeAccess.class, "current", oldRuntime);
         }

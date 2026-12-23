@@ -19,13 +19,21 @@ public abstract class MixinWidgetMaterialListEntry {
     @Shadow @Final private MaterialListEntry entry;
     @Shadow @Final private MaterialListBase materialList;
 
+    //#if MC >= 260400
+    //$$ @Redirect(method = {"render", "renderHoveredBlockInfo"}, at = @At(value = "INVOKE",
+    //#else
     @Redirect(method = {"render", "postRenderHovered"}, at = @At(value = "INVOKE",
+    //#endif
             target = "Lfi/dy/masa/litematica/materials/MaterialListBase;getMultiplier()I"), remap = false)
     private int litematicaPrinter$useCollectionGap(MaterialListBase list) {
         return VoidWarehouseMaterialCache.get().isReady() ? 1 : list.getMultiplier();
     }
 
+    //#if MC >= 260400
+    //$$ @Redirect(method = {"render", "renderHoveredBlockInfo"}, at = @At(value = "INVOKE",
+    //#else
     @Redirect(method = {"render", "postRenderHovered"}, at = @At(value = "INVOKE",
+    //#endif
             target = "Lfi/dy/masa/litematica/materials/MaterialListEntry;getCountTotal()I"), remap = false)
     private int litematicaPrinter$scaledTotal(MaterialListEntry entry) {
         return VoidWarehouseMaterialCache.get().isReady()
@@ -33,7 +41,11 @@ public abstract class MixinWidgetMaterialListEntry {
                 : entry.getCountTotal();
     }
 
+    //#if MC >= 260400
+    //$$ @Redirect(method = {"render", "renderHoveredBlockInfo"}, at = @At(value = "INVOKE",
+    //#else
     @Redirect(method = {"render", "postRenderHovered"}, at = @At(value = "INVOKE",
+    //#endif
             target = "Lfi/dy/masa/litematica/materials/MaterialListEntry;getCountMissing()I"), remap = false)
     private int litematicaPrinter$collectionGap(MaterialListEntry entry) {
         return VoidWarehouseMaterialCache.get().isReady()

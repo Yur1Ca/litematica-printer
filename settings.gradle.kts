@@ -22,7 +22,7 @@ plugins {
 }
 
 val versions = listOf(
-    "1.21.11", "26.1", "26.2", "26.3"
+    "1.21.11", "26.1", "26.2", "26.3", "26.4"
 )
 val mainProjectVersion = file("versions/mainProject").readText().trim()
 require(mainProjectVersion in versions) {
@@ -31,7 +31,8 @@ require(mainProjectVersion in versions) {
 val preprocessParentChain = mapOf(
     "1.21.11" to "26.1",
     "26.2" to "26.1",
-    "26.3" to "26.2"
+    "26.3" to "26.2",
+    "26.4" to "26.3"
 )
 
 fun expandWithPreprocessParents(requested: List<String>): List<String> {

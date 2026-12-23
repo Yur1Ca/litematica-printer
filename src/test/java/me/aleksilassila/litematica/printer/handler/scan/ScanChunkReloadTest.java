@@ -79,7 +79,11 @@ class ScanChunkReloadTest {
 
     private static final class FluidLevel extends ClientLevel {
         private FluidChunkCache chunks;
+        //#if MC >= 260400
+        //$$ private FluidLevel() { super(null, null, null, null, 0, 0, null, 0); }
+        //#else
         private FluidLevel() { super(null, null, null, null, 0, 0, null, false, 0L, 0); }
+        //#endif
         @Override public ClientChunkCache getChunkSource() { return this.chunks; }
         @Override public int getMinY() { return -64; }
     }

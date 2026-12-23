@@ -130,7 +130,11 @@ public final class BucketPlacement {
 
     static boolean acceptsWater(@Nullable LocalPlayer player, BlockGetter level, BlockPos target, BlockState current) {
         return current.getBlock() instanceof LiquidBlockContainer container
+                //#if MC >= 260400
+                //$$ && container.canPlaceLiquid(player, level, target, current, Fluids.WATER.getSource());
+                //#else
                 && container.canPlaceLiquid(player, level, target, current, Fluids.WATER);
+                //#endif
     }
 
     public static boolean canPour(@Nullable LocalPlayer player, @Nullable ClientLevel level,

@@ -1,7 +1,11 @@
 package me.aleksilassila.litematica.printer.mixin.printer.litematica;
 
 import com.llamalad7.mixinextras.sugar.Local;
+//#if MC >= 260400
+//$$ import fi.dy.masa.litematica.render.schematic.cache.ChunkCacheSchematic;
+//#else
 import fi.dy.masa.litematica.render.schematic.ChunkCacheSchematic;
+//#endif
 import fi.dy.masa.litematica.render.schematic.ChunkRendererSchematicVbo;
 import me.aleksilassila.litematica.printer.config.Configs;
 import me.aleksilassila.litematica.printer.mixin_extension.InventoryAvailabilityRenderExtension;

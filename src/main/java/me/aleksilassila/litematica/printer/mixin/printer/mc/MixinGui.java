@@ -20,7 +20,9 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
+//#if MC < 260400
 import net.minecraft.client.DeltaTracker;
+//#endif
 
 
 //#if MC >= 260200
@@ -36,7 +38,11 @@ public abstract class MixinGui {
     //$$ @Inject(method = "render", at = @At("TAIL"))
     //#endif
 
+    //#if MC >= 260400
+    //$$ private void hookRenderHud(GuiGraphicsExtractor guiGraphics, CallbackInfo ci) {
+    //#else
     private void hookRenderHud(GuiGraphicsExtractor guiGraphics, DeltaTracker deltaTracker, CallbackInfo ci) {
+    //#endif
         Minecraft mc = Minecraft.getInstance();
         if (mc.player == null || mc.level == null) return;
         boolean printerHud = !mc.player.isSpectator() && HudVisibilityPolicy.shouldRender(

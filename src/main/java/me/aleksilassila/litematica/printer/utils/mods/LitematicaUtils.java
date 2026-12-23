@@ -53,7 +53,11 @@ public class LitematicaUtils {
         if (!Configs.Print.EASY_PLACE_PROTOCOL.getBooleanValue()
                 || PlacementHandler.getEffectiveProtocolVersion() != EasyPlaceProtocol.V3) return false;
         if (Minecraft.getInstance().getSingleplayerServer() != null) return singleplayerDecoderEnabled();
+        //#if MC >= 260400
+        //$$ return DataManager.getInstance().hasServuxServer() || EntityDataManager.getInstance().hasServuxServer();
+        //#else
         return DataManager.hasServuxServer() || EntityDataManager.getInstance().hasServuxServer();
+        //#endif
     }
 
     private static boolean singleplayerDecoderEnabled() {

@@ -9,7 +9,18 @@ import net.minecraft.server.Bootstrap;
 import net.minecraft.sounds.SoundEvent;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.level.block.Blocks;
+//#if MC >= 260400
+//$$ import com.mojang.serialization.Lifecycle;
+//$$ import net.minecraft.core.MappedRegistry;
+//$$ import net.minecraft.core.Registry;
+//$$ import net.minecraft.core.RegistryAccess;
+//$$ import net.minecraft.core.registries.Registries;
+//$$ import net.minecraft.sounds.SoundEvents;
+//$$ import net.minecraft.world.level.block.sounds.BlockSoundSet;
+//$$ import net.minecraft.world.level.block.sounds.BlockSoundSets;
+//#else
 import net.minecraft.world.level.block.SoundType;
+//#endif
 import net.minecraft.world.level.block.state.BlockState;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
@@ -70,12 +81,21 @@ class VoidWarehousePlacementSoundTest {
 
         assertEquals(1, level.sounds.size());
         var played = level.sounds.getFirst();
+        //#if MC >= 260400
+        //$$ var type = level.placedState.getSounds(level);
+        //$$ assertEquals(TARGET, played.pos());
+        //$$ assertEquals(type.placeSound().orElseThrow().value(), played.sound());
+        //$$ assertEquals(SoundSource.BLOCKS, played.source());
+        //$$ assertEquals((type.volume() + 1.0F) / 2.0F, played.volume());
+        //$$ assertEquals(type.pitch() * 0.8F, played.pitch());
+        //#else
         SoundType type = level.placedState.getSoundType();
         assertEquals(TARGET, played.pos());
         assertEquals(type.getPlaceSound(), played.sound());
         assertEquals(SoundSource.BLOCKS, played.source());
         assertEquals((type.getVolume() + 1.0F) / 2.0F, played.volume());
         assertEquals(type.getPitch() * 0.8F, played.pitch());
+        //#endif
         assertFalse(played.distanceDelay());
     }
 
@@ -87,8 +107,13 @@ class VoidWarehousePlacementSoundTest {
         result(nonce, PrinterPlaceResultPayload.OK);
 
         assertEquals(1, level.sounds.size());
+        //#if MC >= 260400
+        //$$ assertEquals(level.placedState.getSounds(level).placeSound().orElseThrow().value(), level.sounds.getFirst().sound());
+        //$$ assertNotEquals(Blocks.STONE.defaultBlockState().getSounds(level).placeSound().orElseThrow().value(), level.sounds.getFirst().sound());
+        //#else
         assertEquals(level.placedState.getSoundType().getPlaceSound(), level.sounds.getFirst().sound());
         assertNotEquals(Blocks.STONE.defaultBlockState().getSoundType().getPlaceSound(), level.sounds.getFirst().sound());
+        //#endif
     }
 
     @ParameterizedTest
@@ -171,12 +196,28 @@ class VoidWarehousePlacementSoundTest {
                        boolean distanceDelay) { }
 
     static class RecordingLevel extends ClientLevel {
+        //#if MC >= 260400
+        //$$ private static final RegistryAccess SOUND_REGISTRY = createSoundRegistry();
+        //$$
+        //$$ private static RegistryAccess createSoundRegistry() {
+        //$$     var registry = new MappedRegistry<>(Registries.BLOCK_SOUND_SET, Lifecycle.stable());
+        //$$     Registry.register(registry, BlockSoundSets.WOOD, new BlockSoundSet(SoundEvents.WOOD));
+        //$$     Registry.register(registry, BlockSoundSets.STONE, new BlockSoundSet(SoundEvents.STONE));
+        //$$     return new RegistryAccess.ImmutableRegistryAccess(List.of(registry.freeze()));
+        //$$ }
+        //$$
+        //$$ @Override public RegistryAccess registryAccess() { return SOUND_REGISTRY; }
+        //#endif
         BlockState placedState;
         List<PlayedSound> sounds;
         Runnable onSound;
         int stateReads;
 
+        //#if MC >= 260400
+        //$$ RecordingLevel() { super(null, null, null, null, 0, 0, null, 0); }
+        //#else
         RecordingLevel() { super(null, null, null, null, 0, 0, null, false, 0L, 0); }
+        //#endif
 
         @Override public BlockState getBlockState(BlockPos pos) {
             assertEquals(TARGET, pos);

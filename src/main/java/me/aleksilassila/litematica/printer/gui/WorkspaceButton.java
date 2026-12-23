@@ -1,12 +1,34 @@
 package me.aleksilassila.litematica.printer.gui;
 
+import fi.dy.masa.malilib.gui.button.ButtonBase;
 import fi.dy.masa.malilib.gui.button.ButtonGeneric;
+//#if MC >= 260400
+//$$ import fi.dy.masa.malilib.gui.button.IButtonActionHandler;
+//#else
+import fi.dy.masa.malilib.gui.button.IButtonActionListener;
+//#endif
 import fi.dy.masa.malilib.render.GuiContext;
 import fi.dy.masa.malilib.render.RenderUtils;
 
 /** Text-only MaLiLib buttons. The screen owns the navigation selection background. */
 final class WorkspaceButton extends ButtonGeneric {
     enum Style { NAVIGATION, NORMAL, SELECTED, RESET }
+
+    // MaLiLib 0.31 expects the handler to report that the click was consumed.
+    @FunctionalInterface
+    //#if MC >= 260400
+    //$$ interface Action extends IButtonActionHandler {
+    //$$     void actionPerformedWithButton(ButtonBase button, int mouseButton);
+    //$$
+    //$$     @Override
+    //$$     default boolean handleAction(ButtonBase button, int mouseButton) {
+    //$$         actionPerformedWithButton(button, mouseButton);
+    //$$         return true;
+    //$$     }
+    //$$ }
+    //#else
+    interface Action extends IButtonActionListener {}
+    //#endif
 
     private final Style style;
 
@@ -25,7 +47,12 @@ final class WorkspaceButton extends ButtonGeneric {
     }
 
     @Override
+    //#if MC >= 260400
+    //$$ public void render(GuiContext ctx, boolean selected) {
+    //$$     int mouseX = ctx.mouseX(), mouseY = ctx.mouseY();
+    //#else
     public void render(GuiContext ctx, int mouseX, int mouseY, boolean selected) {
+    //#endif
         this.hovered = this.isMouseOver(mouseX, mouseY);
         if (!this.visible || (!this.enabled && this.style == Style.RESET)) return;
         int y = this.getY() + (this.getHeight() - 8) / 2;

@@ -3,11 +3,10 @@ package me.aleksilassila.litematica.printer.gui;
 import net.minecraft.client.gui.screens.Screen;
 import fi.dy.masa.malilib.gui.GuiBase;
 import fi.dy.masa.malilib.gui.button.ButtonBase;
-import fi.dy.masa.malilib.gui.button.IButtonActionListener;
 
 import java.util.Objects;
 
-public record ButtonListenerChangeMenu(ButtonType type, Screen parent) implements IButtonActionListener {
+public record ButtonListenerChangeMenu(ButtonType type, Screen parent) implements WorkspaceButton.Action {
 
     @Override
     public void actionPerformedWithButton(final ButtonBase arg0, final int arg1) {

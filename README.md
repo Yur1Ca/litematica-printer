@@ -5,26 +5,32 @@
 [![Modrinth](https://img.shields.io/modrinth/dt/nriQwbvD?logo=modrinth&label=Modrinth)](https://modrinth.com/mod/litematica-printer-hana)
 [![License](https://img.shields.io/github/license/Yur1Ca/litematica-printer)](LICENSE.md)
 
-Litematica Printer — Hana is a client-side Fabric mod that adds automated schematic building to Litematica. It restores a schematic by placing the correct blocks around the player and also provides filling, fluid removal, mining, bedrock breaking, inventory assistance, and related utilities.
+**Litematica Printer — Hana** is a client-side Fabric mod for Litematica. Load a schematic, gather the materials, and walk through your build. The printer places blocks within reach to match the schematic.
 
-This repository is an independently maintained continuation of earlier Litematica Printer forks, with a rewritten bedrock-breaking workflow, scanner and iterator improvements, and additional building features.
+The Workbench also lets you switch to mining, filling, covering, fluid removal, or bedrock breaking. For larger builds, use the material list to check what you need and restock from shulker boxes or a server's Void Warehouse.
 
-## Download and release channels
+This independently maintained fork builds on earlier Litematica Printer projects. It includes a rewritten bedrock-breaking workflow and ongoing improvements to schematic scanning and block placement.
 
-- [Modrinth](https://modrinth.com/mod/litematica-printer-hana) provides the multi-version Wrapper JAR and is recommended when launcher or Mod Menu update detection is desired.
-- New versions use **RC** tags. On Modrinth, look for versions such as `Hana-RC3` under **Release**.
-- Forgejo releases include the Wrapper and standalone JARs for each Minecraft version. Older versions remain available on [GitHub Releases](https://github.com/Yur1Ca/litematica-printer/releases).
+## Download and installation
+
+- [Modrinth](https://modrinth.com/mod/litematica-printer-hana) offers the universal JAR. Use it for installation and updates through your launcher.
+- [GitHub Releases](https://github.com/Yur1Ca/litematica-printer/releases) offers both the universal JAR and standalone JARs for specific Minecraft versions. Releases use numbered `RC` tags.
+
+For manual installation, place one printer JAR and the required dependencies listed below in your instance's `mods` folder. Choose either the universal JAR or the standalone JAR for your Minecraft version.
 
 ## Supported Minecraft versions
 
-The `master` branch supports the following Minecraft versions.
+The `master` branch supports the following Minecraft versions on **Fabric**. Check the compatibility list for the release you download.
 
 - 1.21.11
-- 26.1.x
+- 26.1, 26.1.1, 26.1.2
 - 26.2
 - 26.3
+- 26.4, 26.4.1
 
-The [`old` branch](https://github.com/Yur1Ca/litematica-printer/tree/old) preserves the complete project snapshot from before this split, including its earlier Minecraft version support. It is archived and no longer maintained. Historical validation reports describe the version matrix at the time they were written.
+Need support for another Minecraft version? Open a feature request (功能建议) in [GitHub Issues](https://github.com/Yur1Ca/litematica-printer/issues/new/choose) and include the Minecraft version you need. **We're currently considering requests for Fabric only. Ports to Forge, NeoForge, and other mod loaders are outside our current plans.**
+
+The archived [`old` branch](https://github.com/Yur1Ca/litematica-printer/tree/old) preserves the code for earlier versions and is no longer maintained.
 
 ## Requirements
 
@@ -44,6 +50,17 @@ Optional integrations:
 
 Dependency versions must match the Minecraft version being launched.
 
+## Quick start
+
+1. Load a schematic in Litematica and gather the materials you need.
+2. Press the default shortcut `Z + Y` to open settings. On the **Workbench**, select **Single Mode** and **Printing**.
+3. Move close to the schematic and press `Caps Lock` to start. Walk through the build to bring more blocks within reach.
+4. Press `Caps Lock` again to stop.
+
+Use the **Workbench** to choose what runs. In **Single Mode**, click a task to switch to it. In **Multi Mode**, toggle each task independently. Use the sidebar to adjust settings for each task. On narrow screens, a drop-down menu replaces the sidebar.
+
+Search by name or pinyin at the top of the screen, or select **All settings** in the lower left. Hover over an option to read its description.
+
 ## Features
 
 ### Printing and performance
@@ -54,12 +71,14 @@ Dependency versions must match the Minecraft version being launched.
 - Placement progress and missing-material HUDs.
 - Server-lag and round-trip-time safeguards for mixed-material printing.
 - Safer handling for directional and state-sensitive blocks.
+- Before starting or resuming a queued block removal, the printer checks the schematic and the world again. If another player has already fixed the block, the printer cancels that removal.
 
 ### Building tools
 
 - Fill within the active schematic or selection area.
 - Drain water and lava source blocks.
 - Mine blocks within the selected area.
+- Use Covering mode to spawn-proof surfaces in the selected area.
 - Independent handling of extra blocks and wrong-state blocks.
 - Bedrock-breaking mode with an allowlist.
 - Waterlogged block placement and ice-breaking water placement.
@@ -83,15 +102,6 @@ Dependency versions must match the Minecraft version being launched.
 - Material switching safeguards intended to prevent placement with the previous hotbar item.
 
 The printer also contains special placement logic for many vanilla blocks, including stairs, doors, trapdoors, hoppers, chests, levers, redstone wire, vines, hanging plants, grindstones, crafters, flower clusters, and other directional blocks.
-
-## Basic usage
-
-1. Load a schematic in the world with Litematica.
-2. Move within interaction range of the schematic blocks.
-3. Press `Caps Lock` to enable the printer.
-4. Adjust printer settings in the configuration screen when required by the server.
-
-Most options include tooltips in the configuration interface. There is not yet an official full tutorial.
 
 ## Known unsupported content
 
@@ -137,7 +147,7 @@ Logging is off by default. Repeated events of the same kind are sampled, so a lo
 ## Support and contributing
 
 - Use [GitHub Discussions](https://github.com/Yur1Ca/litematica-printer/discussions) for installation help, configuration questions, compatibility discussions, and general feedback.
-- Use [GitHub Issues](https://github.com/Yur1Ca/litematica-printer/issues/new/choose) only for reproducible bugs, block support problems, and concrete feature requests.
+- Use [GitHub Issues](https://github.com/Yur1Ca/litematica-printer/issues/new/choose) for reproducible bugs, block support problems, feature requests, and requests for additional Minecraft versions on Fabric.
 - Search existing Issues and Discussions before opening a new report.
 - Keep one independently reproducible problem per Issue and attach `latest.log`, crash reports, screenshots, or short recordings where relevant.
 
@@ -156,18 +166,21 @@ Build outputs:
 
 The first build downloads Minecraft and mod dependencies and may require a working connection to their Maven repositories.
 
-Forgejo skips ordinary pushes. Pull requests that affect the build or source on `master` run tests for all versions. Manual runs of `build` package all versions and default to `full`. Choose `main` to run tests only for the version in `versions/mainProject`. These builds upload workflow artifacts only. The `gradle-profile` artifact is available when Gradle produces a timing report.
+GitHub Actions builds the mod when its source changes on `master`. Pushes and pull requests produce build artifacts only. When a maintainer publishes a numbered RC on GitHub, the workflow attaches the universal and standalone JARs to the release. The workflow also publishes the universal JAR to Modrinth unless the release is marked as a pre-release.
 
-To publish, manually run the Forgejo `release` workflow on `master`. Enter `RC` followed by a positive integer in `target_release_tag`. For example, `RC3` produces `Litematica-Printer-Hana-RC3.jar` and the Modrinth version `Hana-RC3`. After all checks pass, the workflow uploads the Wrapper and standalone JARs to Forgejo. Only this workflow publishes the Wrapper to Modrinth.
+## Contributors and acknowledgements
 
-## Acknowledgements
+- [@kripypastishka](https://github.com/kripypastishka) improved leaf placement, bucket use, and Nether portal ignition. They also added safeguards against breaking blocks that players have already fixed, optimized the scan retry queue, and completed the Russian translation.
+- [bunny_i](https://github.com/bunnyi116) provided extensive support and contributed to the project.
 
-- [bunny_i](https://github.com/bunnyi116) for broad support and contributions to the project.
+Thanks to the following projects for the foundations and integrations used in this mod.
+
 - [aleksilassila/litematica-printer](https://github.com/aleksilassila/litematica-printer) for the original project.
 - [zhaixianyu/litematica-printer](https://github.com/zhaixianyu/litematica-printer) for earlier fixes and features.
 - [MoRanpcy/quickshulker](https://github.com/MoRanpcy/quickshulker) for Quick Shulker integration.
 - [bunnyi116/fabric-bedrock-miner](https://github.com/bunnyi116/fabric-bedrock-miner) for the bedrock-breaking foundation.
-- Everyone who tests, reports issues, contributes code, or supports the project.
+
+Thank you to everyone who tests the mod, reports issues, contributes code, or supports the project.
 
 ## License
 

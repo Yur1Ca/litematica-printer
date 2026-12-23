@@ -5,26 +5,32 @@
 [![Modrinth](https://img.shields.io/modrinth/dt/nriQwbvD?logo=modrinth&label=Modrinth)](https://modrinth.com/mod/litematica-printer-hana)
 [![License](https://img.shields.io/github/license/Yur1Ca/litematica-printer)](LICENSE.md)
 
-Litematica Printer — Hana 是一个客户端 Fabric 模组，为 Litematica 添加自动还原投影的能力。它会在玩家周围自动放置正确的方块，并提供填充、排流体、挖掘、破基岩、物品管理等辅助功能。
+**Litematica Printer — Hana** 是一款配合 Litematica 使用的 Fabric 客户端模组。加载投影、备好材料后，沿着建筑移动，打印机会按投影自动放置交互范围内的方块。
 
-这是在多个 Litematica Printer 分支基础上继续维护的独立版本，包含重写的破基岩流程、扫描器与迭代器优化，以及更多建造功能。
+除了打印，你还可以在工作台切换到挖掘、填充、铺盖、排流体或破基岩模式。建造大型工程时，可以通过材料清单查看缺料情况，配合潜影盒取料或服务端虚空仓库补货。
 
-## 下载与发布通道
+本项目基于多个 Litematica Printer 分支独立维护，重写了破基岩流程，并持续改进投影扫描和方块放置逻辑。
 
-- [Modrinth](https://modrinth.com/mod/litematica-printer-hana) 提供多版本 Wrapper JAR。需要启动器或 Mod Menu 识别更新时，推荐从这里安装。
-- 新版本统一使用 **RC** 标签，在 Modrinth 的 **Release** 通道发布，版本名如 `Hana-RC3`。
-- Forgejo 的发布页提供 Wrapper 和各 Minecraft 版本的独立 JAR。[GitHub Releases](https://github.com/Yur1Ca/litematica-printer/releases) 保留历史版本。
+## 下载与安装
+
+- [Modrinth](https://modrinth.com/mod/litematica-printer-hana) 提供多版本通用包，推荐通过启动器安装和更新。
+- [GitHub Releases](https://github.com/Yur1Ca/litematica-printer/releases) 提供通用包和按 Minecraft 版本区分的独立包。发布版本使用 `RC` 编号。
+
+手动安装时，在通用包和对应游戏版本的独立包中任选一个，与下方列出的必需模组一起放入游戏实例的 `mods` 文件夹。
 
 ## 支持的 Minecraft 版本
 
-`master` 分支支持以下 Minecraft 版本。
+`master` 分支支持在以下 Minecraft 版本上使用 **Fabric** 加载本模组。下载时请核对所选发布版本的兼容列表。
 
 - 1.21.11
-- 26.1.x
+- 26.1、26.1.1、26.1.2
 - 26.2
 - 26.3
+- 26.4、26.4.1
 
-[`old` 分支](https://github.com/Yur1Ca/litematica-printer/tree/old)保留拆分前的完整项目快照及旧版 Minecraft 支持，已归档并停止维护。历史验证报告中的版本矩阵以报告当时的项目状态为准。
+需要适配其他 Minecraft 版本？请在 [GitHub Issues](https://github.com/Yur1Ca/litematica-printer/issues/new/choose) 中选择「功能建议」，注明希望支持的游戏版本。**目前仅考虑 Fabric 的适配需求，暂不计划移植到 Forge、NeoForge 等其他模组加载器。**
+
+[`old` 分支](https://github.com/Yur1Ca/litematica-printer/tree/old)保留了早期版本的代码，现已归档，停止维护。
 
 ## 前置模组
 
@@ -44,6 +50,17 @@ Litematica Printer — Hana 是一个客户端 Fabric 模组，为 Litematica �
 
 所有前置模组都需要选择与当前 Minecraft 版本匹配的版本。
 
+## 快速上手
+
+1. 用 Litematica 加载投影，准备好所需材料。
+2. 按默认快捷键 `Z + Y` 打开设置，在「工作台」选择「单模式」和「打印」。
+3. 靠近投影，按 `Caps Lock` 开启工作总开关。沿投影移动，打印机会自动放置范围内的方块。
+4. 再按一次 `Caps Lock` 停止作业。
+
+**工作台**用于切换作业模式。单模式下点击按钮即可切换任务，多模式下可以分别开启或关闭各项任务。左侧分类用于查看和调整对应功能的设置，窗口较窄时可通过下拉菜单切换分类。
+
+查找具体选项时，可以在顶部搜索框输入名称或拼音，也可以点击左下角的「完整配置列表」。将鼠标悬停在选项上可查看说明。
+
 ## 功能
 
 ### 打印与性能
@@ -54,12 +71,14 @@ Litematica Printer — Hana 是一个客户端 Fabric 模组，为 Litematica �
 - 打印进度 HUD 与缺少材料 HUD。
 - 服务器卡顿防护与方块同步，减少混合材料打印错位。
 - 对方向和状态敏感方块提供更安全的放置处理。
+- 打印机在开始或继续拆除错误方块前会重新核对投影和现场。如果其他玩家已经修正了目标，打印机会取消该次拆除。
 
 ### 建造工具
 
 - 在活动投影或选区内填充。
 - 自动移除水源和岩浆源。
 - 在选区内自动挖掘。
+- 使用铺盖模式在选区内铺设防刷怪方块。
 - 分别控制多余方块和错误状态方块的处理。
 - 带白名单的独立破基岩模式。
 - 含水方块放置和破冰放水。
@@ -83,15 +102,6 @@ Litematica Printer — Hana 是一个客户端 Fabric 模组，为 Litematica �
 - 切换材料时锁定放置，尽量避免使用上一个快捷栏物品错放。
 
 打印机还包含大量原版方块的专用放置逻辑，包括楼梯、门、活版门、漏斗、箱子、拉杆、红石粉、藤蔓、垂落植物、砂轮、合成器和多种方向方块。
-
-## 基本使用
-
-1. 使用 Litematica 在世界中加载原理图。
-2. 移动到投影方块的交互范围内。
-3. 按 `Caps Lock` 开启打印机。
-4. 根据服务器情况在配置界面调整工作间隔和打印模式。
-
-大部分配置项都带有说明文本。目前还没有完整的官方视频教程。
 
 ## 暂不完整支持的内容
 
@@ -137,7 +147,7 @@ Litematica Printer — Hana 是一个客户端 Fabric 模组，为 Litematica �
 ## 反馈与交流
 
 - 安装帮助、配置问题、兼容性讨论和一般交流请使用 [GitHub Discussions](https://github.com/Yur1Ca/litematica-printer/discussions)。
-- 可稳定复现的 Bug、方块支持问题和明确的功能建议请使用 [GitHub Issues](https://github.com/Yur1Ca/litematica-printer/issues/new/choose)。
+- 可稳定复现的 Bug、方块支持问题、功能建议和 Fabric 版本适配需求请使用 [GitHub Issues](https://github.com/Yur1Ca/litematica-printer/issues/new/choose)。
 - 提交前请搜索已有 Issues 和 Discussions。
 - 每个 Issue 只提交一个可以独立复现的问题，并按情况附上 `latest.log`、崩溃报告、截图或短视频。
 
@@ -160,18 +170,21 @@ Litematica Printer — Hana 是一个客户端 Fabric 模组，为 Litematica �
 
 首次构建会下载 Minecraft 和模组依赖，需要能够正常访问对应 Maven 仓库。在中国大陆网络环境下，如果下载失败，请检查网络或代理配置。
 
-Forgejo 普通推送不触发构建。针对 `master` 且涉及源码或构建配置的 PR 会运行全版本测试。手动运行 `build` 时默认选择 `full`，可选 `main` 只测试 `versions/mainProject` 指定的主版本。两种模式都会打包所有版本，产物仅供工作流下载。Gradle 生成耗时报告时，工作流会一并上传 `gradle-profile`。
+GitHub Actions 会在 `master` 的模组源码变更时自动构建。普通推送和 PR 只生成构建产物。维护者在 GitHub 上发布带编号的 RC 版本后，工作流会将通用包和独立包附到对应的 Release。正式发布时，通用包还会同步到 Modrinth。
 
-发布时，在 Forgejo 的 `master` 分支手动运行 `release`，在 `target_release_tag` 中填写 `RC` 加正整数。例如，填写 `RC3` 会生成 `Litematica-Printer-Hana-RC3.jar`，对应的 Modrinth 版本为 `Hana-RC3`。完整验证通过后，工作流会将 Wrapper 和各版本独立 JAR 上传到 Forgejo 发布页。只有这个工作流会将 Wrapper 发布到 Modrinth。
+## 贡献者与致谢
 
-## 感谢
+- [@kripypastishka](https://github.com/kripypastishka) 改进了树叶放置、水桶使用和下界传送门点火逻辑，还为打印机添加了误挖保护，优化了扫描重试队列，并补全了俄语翻译。
+- [bunny_i](https://github.com/bunnyi116) 为项目提供了广泛的支持和贡献。
 
-- [bunny_i](https://github.com/bunnyi116)：为项目提供了广泛的支持和贡献。
+感谢以下项目为本模组提供的基础和联动支持。
+
 - [aleksilassila/litematica-printer](https://github.com/aleksilassila/litematica-printer)：原始项目。
 - [zhaixianyu/litematica-printer](https://github.com/zhaixianyu/litematica-printer)：早期修复与功能改进。
 - [MoRanpcy/quickshulker](https://github.com/MoRanpcy/quickshulker)：Quick Shulker 联动支持。
 - [bunnyi116/fabric-bedrock-miner](https://github.com/bunnyi116/fabric-bedrock-miner)：破基岩功能基础。
-- 所有参与测试、反馈问题、贡献代码和支持项目的人。
+
+也感谢所有参与测试、反馈问题、贡献代码和支持项目的朋友。
 
 ## 许可证
 

@@ -8,7 +8,11 @@ import me.aleksilassila.litematica.printer.utils.minecraft.BlockStateUtils;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.BlockPos;
+//#if MC >= 260400
+//$$ import net.minecraft.world.level.material.Fluids;
+//#else
 import net.minecraft.tags.FluidTags;
+//#endif
 import net.minecraft.world.level.block.*;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
@@ -71,7 +75,11 @@ public abstract class Guide extends BlockStateUtils {
         // Vanilla aquatic plants accept full water, including a full falling stream.
         if (BlockStateUtils.requiresWaterToPlace(requiredBlock)) {
             var fluid = level.getBlockState(blockPos).getFluidState();
+            //#if MC >= 260400
+            //$$ if (fluid.getType() != Fluids.WATER || fluid.getAmount() != 8) {
+            //#else
             if (!fluid.is(FluidTags.WATER) || fluid.getAmount() != 8) {
+            //#endif
                 return Result.PASS;
             }
         }

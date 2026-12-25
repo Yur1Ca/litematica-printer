@@ -84,17 +84,20 @@ public class LitematicaUtils {
                     hitPos = hitPos.add(0, 0.625, 0);
                 }
                 //#if MC > 260100
-                //$$ return fi.dy.masa.litematica.util.EasyPlaceUtils.applyPlacementProtocolV3(pos, stateSchematic, hitPos);
+                //$$ Vec3 encoded = fi.dy.masa.litematica.util.EasyPlaceUtils.applyPlacementProtocolV3(pos, stateSchematic, hitPos);
                 //#else
-                return fi.dy.masa.litematica.util.WorldUtils.applyPlacementProtocolV3(pos, stateSchematic, hitPos);
+                Vec3 encoded = fi.dy.masa.litematica.util.WorldUtils.applyPlacementProtocolV3(pos, stateSchematic, hitPos);
                 //#endif
+                // 未编码任何属性时返回 null，避免用目标格角点覆盖支撑面的真实点击坐标。
+                return encoded == null || encoded.equals(hitPos) ? null : encoded;
             } else if (protocol == EasyPlaceProtocol.V2) {
                 // Carpet Accurate Block placements protocol support, plus slab support
                 //#if MC > 260100
-                //$$ return fi.dy.masa.litematica.util.EasyPlaceUtils.applyCarpetProtocolHitVec(pos, stateSchematic, hitPos);
+                //$$ Vec3 encoded = fi.dy.masa.litematica.util.EasyPlaceUtils.applyCarpetProtocolHitVec(pos, stateSchematic, hitPos);
                 //#else
-                return fi.dy.masa.litematica.util.WorldUtils.applyCarpetProtocolHitVec(pos, stateSchematic, hitPos);
+                Vec3 encoded = fi.dy.masa.litematica.util.WorldUtils.applyCarpetProtocolHitVec(pos, stateSchematic, hitPos);
                 //#endif
+                return encoded == null || encoded.equals(hitPos) ? null : encoded;
             }
         }
         return null;

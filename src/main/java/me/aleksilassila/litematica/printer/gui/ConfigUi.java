@@ -2,13 +2,16 @@ package me.aleksilassila.litematica.printer.gui;
 
 import com.google.common.collect.ImmutableList;
 import fi.dy.masa.malilib.config.IConfigBase;
+import fi.dy.masa.malilib.gui.GuiBase;
 import fi.dy.masa.malilib.gui.GuiConfigsBase;
 import fi.dy.masa.malilib.gui.button.ButtonBase;
 import fi.dy.masa.malilib.gui.button.ButtonGeneric;
 import fi.dy.masa.malilib.gui.widgets.WidgetDropDownList;
 import fi.dy.masa.malilib.gui.widgets.WidgetListConfigOptions;
 import fi.dy.masa.malilib.render.GuiContext;
+//#if MC < 260400
 import fi.dy.masa.malilib.render.RenderUtils;
+//#endif
 import me.aleksilassila.litematica.printer.I18n;
 import me.aleksilassila.litematica.printer.Reference;
 import me.aleksilassila.litematica.printer.config.ConfigMetadata;
@@ -250,10 +253,10 @@ public class ConfigUi extends GuiConfigsBase {
         // A shortcut may contain several keystrokes. Never tear down its editor between them.
         if (this.initialized && this.activeKeybindButton == null
                 && this.visibilitySignature != this.currentVisibilitySignature()) this.initGui();
-        RenderUtils.drawRect(ctx, 0, 0, this.width, this.height, 0xFA1E1E21);
-        RenderUtils.drawRect(ctx, 0, 0, this.width, 42, 0xFF161618);
+        fillRect(ctx, 0, 0, this.width, this.height, 0xFA1E1E21);
+        fillRect(ctx, 0, 0, this.width, 42, 0xFF161618);
         if (this.layout == null) return;
-        RenderUtils.drawRect(ctx, 0, this.layout.footerY() - 4, this.width, 32, 0xFF161618);
+        fillRect(ctx, 0, this.layout.footerY() - 4, this.width, 32, 0xFF161618);
         // MaLiLib draws buttons before drawContents. Keep opaque fills behind them.
         if (!this.fullConfigList) WorkspaceControls.drawSidebar(this, ctx, this.layout, this.page);
     }
@@ -265,9 +268,9 @@ public class ConfigUi extends GuiConfigsBase {
     protected void drawTitle(GuiContext ctx, int mouseX, int mouseY, float partialTicks) {
     //#endif
         int titleWidth = this.fullConfigList || this.layout == null ? this.width - 16 : this.layout.searchX() - 14;
-        this.drawString(ctx, fitText(Reference.GUI_TITLE, titleWidth, this::getStringWidth), 8, 9, 0xFFF0EFF2);
+        drawText(ctx, this, fitText(Reference.GUI_TITLE, titleWidth, this::getStringWidth), 8, 9, 0xFFF0EFF2);
         int noticeWidth = this.modSwitchWidget == null ? this.width - 16 : this.width - 176;
-        this.drawString(ctx, fitText(I18n.FREE_NOTICE.getName().getString(), noticeWidth, this::getStringWidth),
+        drawText(ctx, this, fitText(I18n.FREE_NOTICE.getName().getString(), noticeWidth, this::getStringWidth),
                 8, 27, 0xFFB3B3BA);
     }
 
@@ -291,12 +294,12 @@ public class ConfigUi extends GuiConfigsBase {
                         : Configs.Core.WORK_MODE_TYPE.getOptionListValue().getDisplayName();
                 String current = text("current_mode") + "  " + mode;
                 int left = end - this.getStringWidth(current);
-                if (left > x + this.getStringWidth(heading) + 8) this.drawString(ctx, current, left, y + 1, 0xFFB3B3BA);
+                if (left > x + this.getStringWidth(heading) + 8) drawText(ctx, this, current, left, y + 1, 0xFFB3B3BA);
             }
-            this.drawString(ctx, fitText(searching ? text("search_results") : heading, end - x - 4,
+            drawText(ctx, this, fitText(searching ? text("search_results") : heading, end - x - 4,
                     this::getStringWidth), x, y + (bench ? 5 : 1), 0xFFF0EFF2);
             if (!bench) {
-                this.drawString(ctx, fitText(searching ? text("search_scope") : this.page.description(),
+                drawText(ctx, this, fitText(searching ? text("search_scope") : this.page.description(),
                         end - x - 4, this::getStringWidth), x, y + 13, 0xFFB3B3BA);
             }
         }
@@ -315,6 +318,22 @@ public class ConfigUi extends GuiConfigsBase {
         if (!this.fullConfigList) signature = signature * 31 + Configs.Core.WORK_SWITCH.getKeybind().getKeys().hashCode();
         for (IConfigBase config : Configs.OPTIONS) signature = signature * 31 + (ConfigMetadata.isVisible(config) ? 1 : 0);
         return signature;
+    }
+
+    static void fillRect(GuiContext ctx, int x, int y, int width, int height, int color) {
+        //#if MC >= 260400
+        //$$ ctx.drawRect(x, y, width, height, color);
+        //#else
+        RenderUtils.drawRect(ctx, x, y, width, height, color);
+        //#endif
+    }
+
+    static void drawText(GuiContext ctx, GuiBase screen, String text, int x, int y, int color) {
+        //#if MC >= 260400
+        //$$ ctx.drawString(text, x, y, color, false);
+        //#else
+        screen.drawString(ctx, text, x, y, color);
+        //#endif
     }
 
     static String text(String key) {

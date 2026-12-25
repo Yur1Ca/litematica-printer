@@ -2,7 +2,11 @@ package me.aleksilassila.litematica.printer.utils.minecraft;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+//#if MC >= 260400
+//$$ import net.minecraft.world.level.material.Fluids;
+//#else
 import net.minecraft.tags.FluidTags;
+//#endif
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.*;
 import net.minecraft.world.level.block.state.BlockState;
@@ -121,7 +125,11 @@ public class BlockStateUtils extends BlockUtils {
 
     public static boolean hasSourceWaterFluid(BlockState blockState) {
         FluidState fluidState = blockState.getFluidState();
+        //#if MC >= 260400
+        //$$ return fluidState.isSourceOfType(Fluids.WATER);
+        //#else
         return fluidState.is(FluidTags.WATER) && fluidState.isSource();
+        //#endif
     }
 
     private static boolean isSourceWaterOrBubbleColumn(BlockState blockState) {

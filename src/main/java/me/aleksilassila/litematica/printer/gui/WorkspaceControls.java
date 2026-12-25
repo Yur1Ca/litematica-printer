@@ -2,7 +2,6 @@ package me.aleksilassila.litematica.printer.gui;
 
 import com.mojang.blaze3d.platform.InputConstants;
 import fi.dy.masa.malilib.render.GuiContext;
-import fi.dy.masa.malilib.render.RenderUtils;
 import me.aleksilassila.litematica.printer.config.Configs;
 import me.aleksilassila.litematica.printer.enums.WorkingModeType;
 
@@ -63,11 +62,11 @@ final class WorkspaceControls {
 
     static void drawSidebar(ConfigUi screen, GuiContext ctx, WorkspaceLayout layout, WorkspacePage page) {
         if (layout.sidebarWidth() == 0) return;
-        RenderUtils.drawRect(ctx, 8, 42, layout.sidebarWidth(), layout.footerY() - 46, 0xFF19191C);
+        ConfigUi.fillRect(ctx, 8, 42, layout.sidebarWidth(), layout.footerY() - 46, 0xFF19191C);
         int y = layout.navigationY(page);
         int h = layout.navigationButtonHeight();
-        RenderUtils.drawRect(ctx, 12, y, layout.sidebarWidth() - 8, h, 0xFF38383E);
-        RenderUtils.drawRect(ctx, 12, y, 2, h, 0xFFE8E8ED);
+        ConfigUi.fillRect(ctx, 12, y, layout.sidebarWidth() - 8, h, 0xFF38383E);
+        ConfigUi.fillRect(ctx, 12, y, 2, h, 0xFFE8E8ED);
         if (layout.groupGap() >= 15) {
             group(screen, ctx, layout, WorkspacePage.PRINT, "features");
             group(screen, ctx, layout, WorkspacePage.COMMON, "other");
@@ -75,7 +74,7 @@ final class WorkspaceControls {
     }
 
     private static void group(ConfigUi screen, GuiContext ctx, WorkspaceLayout layout, WorkspacePage first, String key) {
-        screen.drawString(ctx, ConfigUi.fitText(ConfigUi.text(key), layout.sidebarWidth() - 18, screen::getStringWidth),
+        ConfigUi.drawText(ctx, screen, ConfigUi.fitText(ConfigUi.text(key), layout.sidebarWidth() - 18, screen::getStringWidth),
                 18, layout.navigationY(first) - 13, 0xFFA9A9B0);
     }
 }

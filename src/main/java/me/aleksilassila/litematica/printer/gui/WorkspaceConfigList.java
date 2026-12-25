@@ -25,7 +25,6 @@ import fi.dy.masa.malilib.gui.wrappers.TextFieldType;
 import fi.dy.masa.malilib.gui.wrappers.TextFieldWrapper;
 import fi.dy.masa.malilib.hotkeys.IHotkey;
 import fi.dy.masa.malilib.render.GuiContext;
-import fi.dy.masa.malilib.render.RenderUtils;
 import fi.dy.masa.malilib.util.StringUtils;
 import me.aleksilassila.litematica.printer.I18n;
 import me.aleksilassila.litematica.printer.utils.PinYinSearchUtils;
@@ -43,7 +42,11 @@ final class WorkspaceConfigList extends WidgetListConfigOptions {
     private final boolean workspace;
 
     WorkspaceConfigList(int x, int y, int width, int height, int configWidth, ConfigUi parent, boolean workspace) {
+        //#if MC >= 260400
+        //$$ super(x, y, width, height, configWidth, false, parent);
+        //#else
         super(x, y, width, height, configWidth, 0, false, parent);
+        //#endif
         this.workspace = workspace;
         if (workspace) {
             WorkspaceLayout layout = parent.workspaceLayout();
@@ -114,7 +117,7 @@ final class WorkspaceConfigList extends WidgetListConfigOptions {
         super.drawContents(ctx, mouseX, mouseY, partialTicks);
         //#endif
         if (this.hasFilter() && this.listContents.isEmpty()) {
-            this.drawString(ctx, ConfigUi.fitText(ConfigUi.text("no_results"), this.browserEntryWidth,
+            ConfigUi.drawText(ctx, this, ConfigUi.fitText(ConfigUi.text("no_results"), this.browserEntryWidth,
                     this::getStringWidth), this.posX + 4, this.posY + this.browserEntriesOffsetY + 8, 0xFFB3B3BA);
         }
     }
@@ -225,7 +228,7 @@ final class WorkspaceConfigList extends WidgetListConfigOptions {
         public void render(GuiContext ctx, int mouseX, int mouseY, boolean selected) {
         //#endif
             if (this.wrapper.getType() == ConfigOptionWrapper.Type.LABEL) {
-                RenderUtils.drawRect(ctx, this.getX(), this.getY() + this.getHeight() - 2,
+                ConfigUi.fillRect(ctx, this.getX(), this.getY() + this.getHeight() - 2,
                         this.getWidth() - 4, 1, 0xFF47474E);
             }
             //#if MC >= 260400
@@ -292,7 +295,11 @@ final class WorkspaceConfigList extends WidgetListConfigOptions {
                 if (fullValue != null && this.getStringWidth(fullValue) > button.getWidth() - 8) {
                     List<String> hover = new ArrayList<>();
                     hover.add(fullValue);
+                    //#if MC >= 260400
+                    //$$ hover.addAll(button.getHoverStrings(mouseX, mouseY));
+                    //#else
                     hover.addAll(button.getHoverStrings());
+                    //#endif
                     new WidgetHoverInfo(button.getX(), button.getY(), button.getWidth(), button.getHeight(),
                             //#if MC >= 260400
                             //$$ String.join("\n", hover)).postRenderHovered(ctx, selected);

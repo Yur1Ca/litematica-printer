@@ -5,7 +5,9 @@ import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Holder;
 import net.minecraft.resources.ResourceKey;
+//#if MC < 260400
 import net.minecraft.tags.FluidTags;
+//#endif
 import net.minecraft.world.effect.MobEffectUtil;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.ai.attributes.AttributeInstance;
@@ -156,7 +158,11 @@ public class PlayerUtils {
         }
         float speed = (float) player.getAttributeValue(Attributes.BLOCK_BREAK_SPEED);
         float submerged = 1.0F;
+        //#if MC >= 260400
+        //$$ if (player.isUnderWater()) {
+        //#else
         if (player.isEyeInFluid(FluidTags.WATER)) {
+        //#endif
             AttributeInstance submergedMiningSpeed = player.getAttribute(Attributes.SUBMERGED_MINING_SPEED);
             if (submergedMiningSpeed != null) submerged = (float) submergedMiningSpeed.getValue();
         }

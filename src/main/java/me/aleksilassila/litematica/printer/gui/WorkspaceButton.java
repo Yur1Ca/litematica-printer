@@ -8,7 +8,6 @@ import fi.dy.masa.malilib.gui.button.ButtonGeneric;
 import fi.dy.masa.malilib.gui.button.IButtonActionListener;
 //#endif
 import fi.dy.masa.malilib.render.GuiContext;
-import fi.dy.masa.malilib.render.RenderUtils;
 
 /** Text-only MaLiLib buttons. The screen owns the navigation selection background. */
 final class WorkspaceButton extends ButtonGeneric {
@@ -58,7 +57,7 @@ final class WorkspaceButton extends ButtonGeneric {
         int y = this.getY() + (this.getHeight() - 8) / 2;
         if (this.style == Style.NAVIGATION) {
             if (this.hovered) {
-                RenderUtils.drawRect(ctx, this.getX() + 2, this.getY(), this.getWidth() - 2, this.getHeight(), 0xFF444449);
+                ConfigUi.fillRect(ctx, this.getX() + 2, this.getY(), this.getWidth() - 2, this.getHeight(), 0xFF444449);
             }
             this.drawString(ctx, this.getX() + 6, y, this.hovered ? 0xFFFFFFFF : 0xFFE2E2E6, this.displayString);
             return;
@@ -73,7 +72,7 @@ final class WorkspaceButton extends ButtonGeneric {
 
     static void drawFace(GuiContext ctx, ButtonGeneric button, boolean hovered, int fill) {
         int x = button.getX(), y = button.getY(), w = button.getWidth(), h = button.getHeight();
-        RenderUtils.drawRect(ctx, x, y, w, h, hovered ? 0xFFFFFFFF : 0xFF606067);
-        RenderUtils.drawRect(ctx, x + 1, y + 1, w - 2, h - 2, fill);
+        ConfigUi.fillRect(ctx, x, y, w, h, hovered ? 0xFFFFFFFF : 0xFF606067);
+        ConfigUi.fillRect(ctx, x + 1, y + 1, w - 2, h - 2, fill);
     }
 }

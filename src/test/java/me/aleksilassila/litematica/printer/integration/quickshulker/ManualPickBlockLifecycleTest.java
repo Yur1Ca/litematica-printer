@@ -5,14 +5,20 @@ import java.util.List;
 import me.aleksilassila.litematica.printer.testsupport.UnsafeTestAccess;
 import me.aleksilassila.litematica.printer.config.Configs;
 import me.aleksilassila.litematica.printer.core.action.ResourceLease;
+import me.aleksilassila.litematica.printer.integration.inventory.ManualEasyPlace;
 import me.aleksilassila.litematica.printer.integration.inventory.MaterialRequestCoordinator;
 import me.aleksilassila.litematica.printer.integration.inventory.PlayerInventoryProvider;
 import me.aleksilassila.litematica.printer.runtime.PrinterRuntime;
 import me.aleksilassila.litematica.printer.utils.InventoryUtils;
 import me.aleksilassila.litematica.printer.utils.mods.QuickShulkerBridge;
+import net.minecraft.core.NonNullList;
+import net.minecraft.core.component.DataComponents;
+import net.minecraft.network.chat.Component;
 import net.minecraft.network.protocol.game.ServerboundSetCarriedItemPacket;
+import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.EntityEquipment;
+import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.ContainerInput;
@@ -63,11 +69,16 @@ class ManualPickBlockLifecycleTest {
 
     static class CountingInventory extends Inventory {
         int searches;
+        int mainStackReads;
         int readsOfUnrelatedSlot;
         CountingInventory(Player player, EntityEquipment equipment) { super(player, equipment); }
         @Override public int findSlotMatchingItem(ItemStack stack) {
             searches++;
             return super.findSlotMatchingItem(stack);
+        }
+        @Override public NonNullList<ItemStack> getNonEquipmentItems() {
+            mainStackReads++;
+            return super.getNonEquipmentItems();
         }
         @Override public ItemStack getItem(int slot) {
             if (slot == 12) readsOfUnrelatedSlot++;
@@ -173,20 +184,77 @@ class ManualPickBlockLifecycleTest {
         try (var f = new RealPick()) {
             var stone = new ItemStack(Items.STONE);
             f.stock.readsOfUnrelatedSlot = 0;
+            f.stock.mainStackReads = 0;
             assertTrue(realPick ? f.pick(stone)
                     : easyPlace(stone).isCancelled());
-            assertEquals(realPick ? 0 : 1, f.stock.readsOfUnrelatedSlot, "Only the input checks loose stock before dispatch");
+            assertEquals(1, f.stock.searches, "Only the input checks loose stock before dispatch");
+            assertEquals(0, f.stock.mainStackReads);
+            assertEquals(0, f.stock.readsOfUnrelatedSlot);
             var requests = f.runtime.materialRequests();
             long token = requests.activeToken();
             assertNotEquals(0, token);
             requests.tick();
             assertEquals(token, requests.activeToken());
-            if (!realPick) assertEquals(2, f.stock.readsOfUnrelatedSlot, "An outstanding request must check fresh inventory");
+            assertEquals(1, f.stock.mainStackReads, "Exact delivery checks read the main stack list directly");
+            assertEquals(1, f.stock.searches);
+            assertEquals(0, f.stock.readsOfUnrelatedSlot);
             f.stock.setItem(2, stone);
             requests.tick();
             assertFalse(requests.isBusy());
             assertTrue(requests.wasPickDelivered(token));
             assertEquals(List.of(Items.STONE), f.external.sent);
+        }
+    }
+
+    @ParameterizedTest @ValueSource(booleans = {false, true})
+    void plainSchematicMaterialRejectsNamedStockUntilAPlainStackArrives(boolean useEasyPlace) throws Exception {
+        try (var f = new RealPick()) {
+            var plain = new ItemStack(Items.WHITE_BANNER);
+            var named = plain.copy();
+            named.set(DataComponents.CUSTOM_NAME, Component.literal("keep"));
+            f.stock.setItem(0, named);
+            assertTrue(useEasyPlace ? easyPlace(plain).isCancelled() : QuickShulkerBridge.handlePickBlock(f.player, plain));
+            var requests = f.runtime.materialRequests();
+            long token = requests.activePickToken(plain);
+            assertNotEquals(0, token);
+            assertEquals(0, requests.activePickToken(named));
+            requests.tick();
+            assertEquals(token, requests.activeToken());
+            f.stock.setItem(2, new ItemStack(Items.WHITE_BANNER, 10));
+            requests.tick();
+            assertTrue(requests.wasPickDelivered(token));
+            assertEquals(2, f.stock.getSelectedSlot());
+            assertSame(named, f.stock.getItem(0));
+        }
+    }
+
+    @Test void plainBuildItemMayUseTheExactOffhandButNotANamedMainHand() throws Exception {
+        try (var f = new RealPick()) {
+            var plain = new ItemStack(Items.WHITE_BANNER);
+            var named = plain.copy();
+            named.set(DataComponents.CUSTOM_NAME, Component.literal("keep"));
+            f.stock.setItem(0, named);
+            f.handEquipment.set(EquipmentSlot.MAINHAND, named);
+            assertTrue(ItemStack.isSameItemSameComponents(named, f.player.getMainHandItem()));
+            assertNull(ManualEasyPlace.verifiedHand(InteractionHand.MAIN_HAND, plain));
+            f.handEquipment.set(EquipmentSlot.OFFHAND, plain.copy());
+            assertFalse(QuickShulkerBridge.handlePickBlock(f.player, plain));
+            assertFalse(easyPlace(plain).isCancelled());
+            assertTrue(f.external.sent.isEmpty());
+            assertSame(InteractionHand.OFF_HAND, ManualEasyPlace.verifiedHand(InteractionHand.MAIN_HAND, plain));
+        }
+    }
+
+    @Test void aGenericToolStillAcceptsWear() throws Exception {
+        try (var f = new RealPick()) {
+            var required = new ItemStack(Items.FLINT_AND_STEEL);
+            var worn = required.copy();
+            worn.setDamageValue(3);
+            f.stock.setItem(0, worn);
+            f.handEquipment.set(EquipmentSlot.MAINHAND, worn);
+            assertFalse(easyPlace(required).isCancelled());
+            assertSame(InteractionHand.MAIN_HAND, ManualEasyPlace.verifiedHand(InteractionHand.MAIN_HAND, required));
+            assertTrue(f.external.sent.isEmpty());
         }
     }
 

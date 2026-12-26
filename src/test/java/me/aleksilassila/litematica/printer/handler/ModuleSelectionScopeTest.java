@@ -14,6 +14,7 @@ import me.aleksilassila.litematica.printer.testsupport.UnsafeTestAccess;
 import me.aleksilassila.litematica.printer.enums.SelectionType;
 import me.aleksilassila.litematica.printer.integration.litematica.LitematicaAdapter;
 import me.aleksilassila.litematica.printer.printer.PrinterBox;
+import me.aleksilassila.litematica.printer.utils.mods.LitematicaUtils;
 import net.minecraft.SharedConstants;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.Bootstrap;
@@ -61,6 +62,22 @@ class ModuleSelectionScopeTest {
             assertTrue(fixture.scope.contains(SECOND));
             assertEquals(List.of(new PrinterBox(SECOND)), fixture.scope.boxes(sameInteractionBox()),
                     "A stationary module must scan the current Litematica selection");
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void renamedSimpleBoxRemainsUsableWithOrWithoutASelectedBox(boolean selected) throws Exception {
+        try (var fixture = new SelectionFixture()) {
+            var area = DataManager.getSimpleArea();
+            assertTrue(area.renameSubRegionBox(area.getName(), "renamed"));
+            if (!selected) field(AreaSelection.class, "currentBox").set(area, null);
+
+            assertTrue(LitematicaUtils.isWithinSelection1ModeRange(FIRST));
+            var contains = LitematicaUtils.createSelection1RangePredicate();
+            assertTrue(contains.test(FIRST));
+            assertFalse(contains.test(SECOND));
+            assertEquals(List.of(new PrinterBox(FIRST)), fixture.scope.boxes(INTERACTION_BOX));
         }
     }
 

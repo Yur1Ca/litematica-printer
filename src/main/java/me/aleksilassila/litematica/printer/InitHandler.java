@@ -26,8 +26,12 @@ public class InitHandler implements IInitializationHandler {
     private void initConfigCallback() {
         Hotkeys.CLOSE_ALL_MODE.getKeybind().setCallback((action, keybind) -> {
             if (keybind.isKeybindHeld()) {
+                Core.PRINT.setBooleanValue(false);
                 Core.MINE.setBooleanValue(false);
+                Core.FILL.setBooleanValue(false);
                 Core.FLUID.setBooleanValue(false);
+                Core.COVER.setBooleanValue(false);
+                Hotkeys.BEDROCK.setBooleanValue(false);
                 Core.WORK_SWITCH.setBooleanValue(false);
                 Core.WORK_MODE_TYPE.setOptionListValue(PrintModeType.PRINTER);
                 MessageUtils.setOverlayMessage(I18n.CLOSE_ALL_MODE_NOTICE.getName());

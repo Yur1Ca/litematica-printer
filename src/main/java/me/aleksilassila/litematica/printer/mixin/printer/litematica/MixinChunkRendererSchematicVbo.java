@@ -8,10 +8,12 @@ import fi.dy.masa.litematica.render.schematic.ChunkCacheSchematic;
 //#endif
 import fi.dy.masa.litematica.render.schematic.ChunkRendererSchematicVbo;
 import me.aleksilassila.litematica.printer.config.Configs;
+import me.aleksilassila.litematica.printer.handler.InventoryAvailabilityTracker;
 import me.aleksilassila.litematica.printer.mixin_extension.InventoryAvailabilityRenderExtension;
 import me.aleksilassila.litematica.printer.runtime.RuntimeAccess;
 import net.minecraft.core.BlockPos;
-import net.minecraft.world.item.Item;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
@@ -40,10 +42,21 @@ public abstract class MixinChunkRendererSchematicVbo implements InventoryAvailab
         }
 
         BlockState stateSchematic = this.schematicWorldView.getBlockState(pos);
-        Item item = stateSchematic.getBlock().asItem();
-        if (!RuntimeAccess.get().inventoryAvailability().isAvailable(item)) {
+        if (!litematicaPrinter$isAvailable(stateSchematic, RuntimeAccess.get().inventoryAvailability())) {
             ci.cancel();
         }
+    }
+
+    @Unique
+    private static boolean litematicaPrinter$isAvailable(BlockState state, InventoryAvailabilityTracker inventory) {
+        if (state.is(Blocks.WATER) && state.getFluidState().isSource()) {
+            return inventory.isAvailable(Items.WATER_BUCKET)
+                    || Configs.Print.PRINT_ICE_FOR_WATER.getBooleanValue() && inventory.isAvailable(Items.ICE);
+        }
+        if (state.is(Blocks.LAVA) && state.getFluidState().isSource()) {
+            return inventory.isAvailable(Items.LAVA_BUCKET);
+        }
+        return inventory.isAvailable(state.getBlock().asItem());
     }
 
     @Override

@@ -209,7 +209,7 @@ public class ManualEasyPlaceReplayTest {
         }
     }
 
-    @ParameterizedTest @ValueSource(strings = {"turn", "new_native_target", "new_state", "input", "menu", "world", "failed"})
+    @ParameterizedTest @ValueSource(strings = {"turn", "new_native_target", "new_state", "input", "menu", "world", "failed", "renamed"})
     void staleOrFailedClickCannotPlaceAfterArrival(String change) throws Exception {
         try (var f = new Fixture(true)) {
             assertTrue(f.click());
@@ -223,6 +223,9 @@ public class ManualEasyPlaceReplayTest {
                 case "failed" -> f.coordinator.reset();
             }
             if (!change.equals("failed")) f.arrive();
+            if (change.equals("renamed")) {
+                f.player.inventory.getItem(2).set(DataComponents.CUSTOM_NAME, Component.literal("keep"));
+            }
             f.clientTick();
             assertEquals(0, f.placements);
             assertEquals(List.of(Items.STONE), f.external.sent);

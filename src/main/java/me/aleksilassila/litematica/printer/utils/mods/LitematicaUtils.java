@@ -12,6 +12,7 @@ import fi.dy.masa.litematica.selection.SelectionMode;
 import fi.dy.masa.litematica.util.EasyPlaceProtocol;
 import fi.dy.masa.litematica.util.PlacementHandler;
 import fi.dy.masa.litematica.util.RayTraceUtils;
+import fi.dy.masa.litematica.util.WorldUtils;
 import fi.dy.masa.litematica.world.SchematicWorldHandler;
 import me.aleksilassila.litematica.printer.config.Configs;
 import me.aleksilassila.litematica.printer.printer.PrinterBox;
@@ -23,7 +24,6 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.SlabBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.SlabType;
-import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 
 import java.util.ArrayList;
@@ -34,13 +34,18 @@ import java.util.function.Predicate;
 
 @SuppressWarnings("BooleanMethodIsAlwaysInverted")
 public class LitematicaUtils {
-    /** Litematica's explicit schematic pick uses the player's six-block ray even in free camera. */
     public static ItemStack schematicPickStack(Minecraft client) {
-        var hit = RayTraceUtils.traceToSchematicWorld(client.player, 6.0D, true, true);
-        if (hit == null || hit.getType() != HitResult.Type.BLOCK) return ItemStack.EMPTY;
+        return schematicPickStack(client, true);
+    }
+
+    public static ItemStack schematicPickStack(Minecraft client, boolean closest) {
+        double range = WorldUtils.getValidBlockRange(client);
+        BlockPos pos = closest
+                ? RayTraceUtils.getSchematicWorldTraceIfClosestNoFluids(client.level, client.player, range)
+                : RayTraceUtils.getFurthestSchematicWorldBlockBeforeVanilla(client.level, client.player, range, true);
+        if (pos == null) return ItemStack.EMPTY;
         var schematic = SchematicWorldHandler.getSchematicWorld();
         if (schematic == null) return ItemStack.EMPTY;
-        BlockPos pos = hit.getBlockPos();
         return MaterialCache.getInstance().getRequiredBuildItemForState(schematic.getBlockState(pos), schematic, pos);
     }
 
@@ -124,6 +129,15 @@ public class LitematicaUtils {
         return false;
     }
 
+    private static Box resolveSimpleSelectionBox(AreaSelection selection) {
+        Box selected = selection.getSelectedSubRegionBox();
+        if (selected != null) return selected;
+        Box named = selection.getSubRegionBox(DataManager.getSimpleArea().getName());
+        if (named != null) return named;
+        List<Box> boxes = selection.getAllSubRegionBoxes();
+        return boxes.isEmpty() ? null : boxes.getFirst();
+    }
+
     public static boolean isWithinSelection1ModeRange(BlockPos pos) {
         AreaSelection selection = DataManager.getSelectionManager().getCurrentSelection();
         if (selection == null) return false;
@@ -136,8 +150,7 @@ public class LitematicaUtils {
             }
             return false;
         } else {
-            Box box = selection.getSubRegionBox(DataManager.getSimpleArea().getName());
-            return comparePos(box, pos);
+            return comparePos(resolveSimpleSelectionBox(selection), pos);
         }
     }
 
@@ -162,8 +175,7 @@ public class LitematicaUtils {
                 return false;
             };
         } else {
-            Box box = selection.getSubRegionBox(DataManager.getSimpleArea().getName());
-            Bounds bounds = Bounds.from(box);
+            Bounds bounds = Bounds.from(resolveSimpleSelectionBox(selection));
             return bounds == null ? pos -> false : bounds::contains;
         }
     }
@@ -181,8 +193,7 @@ public class LitematicaUtils {
                 }
             }
         } else {
-            Box box = selection.getSubRegionBox(DataManager.getSimpleArea().getName());
-            Bounds bounds = Bounds.from(box);
+            Bounds bounds = Bounds.from(resolveSimpleSelectionBox(selection));
             if (bounds != null) {
                 result.add(bounds.toPrinterBox());
             }

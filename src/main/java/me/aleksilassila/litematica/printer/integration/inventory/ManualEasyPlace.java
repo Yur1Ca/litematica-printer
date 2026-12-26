@@ -133,9 +133,9 @@ public final class ManualEasyPlace {
         if (client.player.containerMenu != client.player.inventoryMenu || QuickShulkerBridge.inventoryOperationPending()
                 || EasyPlaceUtilsAccessor.callEasyPlaceIsTooFast()) return;
         retire(client, target);
-        boolean hasMaterial = nativePick || (target.stack.getComponentsPatch().isEmpty()
-                ? InventoryUtils.playerHasItemInInventory(client.player, target.stack.getItem())
-                : InventoryUtils.findLooseSlot(client.player, target.stack) >= 0);
+        boolean hasMaterial = nativePick || (QuickShulkerBridge.requiresExactPick(target.stack)
+                ? InventoryUtils.findLooseSlot(client.player, target.stack) >= 0
+                : InventoryUtils.playerHasItemInInventory(client.player, target.stack.getItem()));
         if (!hasMaterial
                 || target.schematic.getBlockState(target.pos) != target.expected) return;
         // QuickCraft may intercept the legacy wrapper before doEasyPlaceAction; validate its ray first.
@@ -159,7 +159,7 @@ public final class ManualEasyPlace {
 
     /** Litematica's hand selector compares item type only, even for patterned build items. */
     public static InteractionHand verifiedHand(InteractionHand hand, ItemStack required) {
-        if (required.getComponentsPatch().isEmpty()) return hand;
+        if (!QuickShulkerBridge.requiresExactPick(required)) return hand;
         var player = Minecraft.getInstance().player;
         if (player.getAbilities().instabuild || hand != null && ItemStack.isSameItemSameComponents(player.getItemInHand(hand), required)) return hand;
         return ItemStack.isSameItemSameComponents(player.getOffhandItem(), required) ? InteractionHand.OFF_HAND : null;

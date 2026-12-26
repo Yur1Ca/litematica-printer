@@ -6,6 +6,7 @@ import java.util.List;
 import java.util.function.Predicate;
 import me.aleksilassila.litematica.printer.config.Configs;
 import me.aleksilassila.litematica.printer.handler.InventoryAvailabilityTracker;
+import me.aleksilassila.litematica.printer.mixin.printer.litematica.MixinChunkRendererSchematicVbo;
 import me.aleksilassila.litematica.printer.printer.MissingMaterialTracker;
 import me.aleksilassila.litematica.printer.integration.inventory.MaterialRequest;
 import me.aleksilassila.litematica.printer.runtime.PrinterRuntime;
@@ -16,6 +17,10 @@ import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.component.ItemContainerContents;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.LiquidBlock;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -28,6 +33,42 @@ import static org.junit.jupiter.api.Assertions.*;
 /** Characterizes the public material entry points before narrowing their execution dependencies. */
 class MaterialSelectorBaselineTest {
     @BeforeAll static void bootstrap() { InventoryRegressionTest.bootstrap(); }
+
+    @Test void onlyStandaloneSourcesRenderForTheirBucketOrEnabledIce() throws Exception {
+        var visible = MixinChunkRendererSchematicVbo.class.getDeclaredMethod("litematicaPrinter$isAvailable",
+                BlockState.class, InventoryAvailabilityTracker.class);
+        visible.setAccessible(true);
+        boolean render = Configs.Core.RENDER_ONLY_HOLDING_ITEMS.getBooleanValue();
+        boolean ice = Configs.Print.PRINT_ICE_FOR_WATER.getBooleanValue();
+        try (var f = new MaterialSelectionFixture();
+             var schematic = new MineSelectionRefreshTest.HeadlessSchematicBinding()) {
+            Configs.Core.RENDER_ONLY_HOLDING_ITEMS.setBooleanValue(true);
+            Configs.Print.PRINT_ICE_FOR_WATER.setBooleanValue(false);
+            var inventory = new InventoryAvailabilityTracker();
+            var water = Blocks.WATER.defaultBlockState();
+            var lava = Blocks.LAVA.defaultBlockState();
+            var slab = Blocks.OAK_SLAB.defaultBlockState().setValue(BlockStateProperties.WATERLOGGED, true);
+            f.inventory.setItem(0, new ItemStack(Items.WATER_BUCKET));
+            inventory.tick(f.player);
+            assertTrue((boolean) visible.invoke(null, water, inventory));
+            assertFalse((boolean) visible.invoke(null, water.setValue(LiquidBlock.LEVEL, 1), inventory));
+            assertFalse((boolean) visible.invoke(null, lava, inventory));
+            assertFalse((boolean) visible.invoke(null, slab, inventory));
+
+            f.inventory.setItem(0, new ItemStack(Items.LAVA_BUCKET));
+            f.inventory.setItem(1, new ItemStack(Items.ICE));
+            f.inventory.setItem(2, new ItemStack(Items.OAK_SLAB));
+            inventory.tick(f.player);
+            assertTrue((boolean) visible.invoke(null, lava, inventory));
+            assertTrue((boolean) visible.invoke(null, slab, inventory));
+            assertFalse((boolean) visible.invoke(null, water, inventory));
+            Configs.Print.PRINT_ICE_FOR_WATER.setBooleanValue(true);
+            assertTrue((boolean) visible.invoke(null, water, inventory));
+        } finally {
+            Configs.Core.RENDER_ONLY_HOLDING_ITEMS.setBooleanValue(render);
+            Configs.Print.PRINT_ICE_FOR_WATER.setBooleanValue(ice);
+        }
+    }
 
     @Test void missingHudReusesLooseInventoryButExcludesBoxContentsAndRechecksComponents() throws Exception {
         boolean work = Configs.Core.WORK_SWITCH.getBooleanValue();

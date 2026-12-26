@@ -64,6 +64,7 @@ public class LegacyEasyPlaceTargetTest {
         final boolean oldFirst = Configs.Generic.EASY_PLACE_FIRST.getBooleanValue();
         final List<Item> requests = new ArrayList<>();
         RayTraceWrapper selected = new RayTraceWrapper(HitType.SCHEMATIC_BLOCK, HIT);
+        BlockPos lastPick = TARGET;
         Entity easyPlaceCamera;
         RayTraceWrapper cameraHit;
         Entity vanillaTraceEntity;
@@ -122,7 +123,7 @@ public class LegacyEasyPlaceTargetTest {
                 assertEquals(closest, args[0]);
                 assertSame(game.client, args[1]);
                 try {
-                    var callback = programmaticPick();
+                    var callback = programmaticPick((boolean) args[0]);
                     return callback.isCancelled() && callback.getReturnValue();
                 } catch (Exception e) {
                     throw new AssertionError(e);
@@ -139,12 +140,16 @@ public class LegacyEasyPlaceTargetTest {
         }
 
         CallbackInfoReturnable<Boolean> programmaticPick() throws Exception {
+            return programmaticPick(true);
+        }
+
+        CallbackInfoReturnable<Boolean> programmaticPick(boolean closest) throws Exception {
             schematic.states.values().forEach(MaterialCache.getInstance()::getRequiredBuildItemForState);
             var method = mixin.getDeclaredMethod("schematicWorldPickBlock", boolean.class, Minecraft.class,
                     CallbackInfoReturnable.class);
             method.setAccessible(true);
             var callback = new CallbackInfoReturnable<Boolean>("doSchematicWorldPickBlock", true);
-            method.invoke(null, true, game.client, callback);
+            method.invoke(null, closest, game.client, callback);
             if (!callback.isCancelled()) nativePicks++;
             return callback;
         }
@@ -254,6 +259,22 @@ public class LegacyEasyPlaceTargetTest {
             assertTrue(f.game.player.getMainHandItem().isEmpty());
             assertTrue(f.rightClick());
             assertEquals(List.of(target.equals("matching_half_slab") ? Items.STONE_SLAB : Items.STONE), f.requests);
+        }
+    }
+
+    @Test void firstAndLastPickRequestTheNativeTargetsAtPlayerReach() throws Exception {
+        try (var f = new Fixture()) {
+            f.schematic.states.put(OTHER, Blocks.DIRT.defaultBlockState());
+            f.lastPick = OTHER;
+            assertTrue(f.userPick(true, false));
+            assertEquals(4.5D, f.tracedRange);
+            assertTrue(f.userPick(false, false));
+            assertEquals(4.5D, f.tracedRange);
+            assertEquals(List.of(Items.STONE, Items.DIRT), f.requests);
+
+            f.lastPick = null;
+            assertFalse(f.userPick(false, true));
+            assertEquals(List.of(Items.STONE, Items.DIRT), f.requests);
         }
     }
 
@@ -402,11 +423,19 @@ public class LegacyEasyPlaceTargetTest {
     }
 
     public static final class Traces {
-        public static BlockHitResult traceToSchematicWorld(Entity entity, double range, boolean fluids, boolean rangeOnly) {
-            assertSame(active.game.player, entity, "Independent schematic picks keep their original ray");
+        public static BlockPos getSchematicWorldTraceIfClosestNoFluids(Level world, Entity entity, double range) {
+            assertSame(active.real, world);
+            assertSame(active.game.player, entity);
             active.tracedRange = range;
-            active.traceMethod = "schematic_only";
-            return HIT;
+            return TARGET;
+        }
+        public static BlockPos getFurthestSchematicWorldBlockBeforeVanilla(Level world, Entity entity, double range,
+                                                                          boolean requireVanillaBlockBehind) {
+            assertSame(active.real, world);
+            assertSame(active.game.player, entity);
+            assertTrue(requireVanillaBlockBehind);
+            active.tracedRange = range;
+            return active.lastPick;
         }
         public static RayTraceWrapper getGenericTrace(Level world, Entity entity, double range, boolean respectRange,
                                                        boolean targetFluids, boolean visibleOnly) {

@@ -256,12 +256,7 @@ public final class BedrockInventory {
         }
         if (player.hasEffect(MobEffects.MINING_FATIGUE)) {
             int amplifier = player.getEffect(MobEffects.MINING_FATIGUE).getAmplifier();
-            speed *= switch (amplifier) {
-                case 0 -> 0.3F;
-                case 1 -> 0.09F;
-                case 2 -> 0.0027F;
-                default -> 8.1E-4F;
-            };
+            speed *= PlayerUtils.miningFatigueMultiplier(amplifier);
         }
         AttributeInstance breakSpeed = player.getAttribute(Attributes.BLOCK_BREAK_SPEED);
         if (breakSpeed != null) {

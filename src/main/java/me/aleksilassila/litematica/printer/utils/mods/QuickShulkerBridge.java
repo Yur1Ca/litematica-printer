@@ -65,7 +65,7 @@ public final class QuickShulkerBridge {
             return true;
         }
         if (player.containerMenu != player.inventoryMenu) return inventoryOperationPending();
-        if (exactStack != null ? player.getInventory().findSlotMatchingItem(exactStack) >= 0
+        if (exactStack != null ? InventoryUtils.findLooseSlot(player, exactStack) >= 0
                 : InventoryUtils.playerHasItemInInventory(player, item)) {
             return inventoryOperationPending();
         }
@@ -123,15 +123,15 @@ public final class QuickShulkerBridge {
         if (player == null || stack == null || stack.isEmpty()) {
             return false;
         }
-        return handleMissingPickBlock(player, stack.getItem(),
-                stack.getComponentsPatch().isEmpty() ? null : stack);
+        return handleMissingPickBlock(player, stack.getItem(), requiresExactPick(stack) ? stack : null);
+    }
+
+    /** A plain build item requires an empty patch. A generic tool may already have wear. */
+    public static boolean requiresExactPick(ItemStack stack) {
+        return !stack.isDamageableItem() || !stack.getComponentsPatch().isEmpty();
     }
 
     public static boolean handleEasyPlacePickBlock(LocalPlayer player, ItemStack stack) {
-        if (player != null && stack != null && !stack.isEmpty() && !stack.getComponentsPatch().isEmpty()
-                && ItemStack.isSameItemSameComponents(player.getOffhandItem(), stack)) {
-            return inventoryOperationPending();
-        }
         return handlePickBlock(player, stack);
     }
 

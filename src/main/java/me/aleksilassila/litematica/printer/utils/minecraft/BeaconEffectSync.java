@@ -20,7 +20,7 @@ public final class BeaconEffectSync {
             List.of(MobEffects.SPEED, MobEffects.HASTE),
             List.of(MobEffects.REGENERATION, MobEffects.RESISTANCE),
             List.of(MobEffects.JUMP_BOOST, MobEffects.STRENGTH),
-            List.of()
+            List.of(MobEffects.REGENERATION)
     );
 
     public static void syncFromConfig() {

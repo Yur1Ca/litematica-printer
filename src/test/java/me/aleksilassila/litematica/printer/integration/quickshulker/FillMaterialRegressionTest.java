@@ -70,6 +70,16 @@ class FillMaterialRegressionTest {
 
     @BeforeAll static void bootstrap() { InventoryRegressionTest.bootstrap(); }
 
+    @Test void blocklistKeepsOnlyPlaceableBlocksInConfiguredOrder() throws Exception {
+        try (var f = new Fixture()) {
+            f.blocklist("minecraft:stone_hoe", "minecraft:stone", "minecraft:flint_and_steel", "minecraft:dirt");
+            assertArrayEquals(new Item[]{Items.STONE, Items.DIRT}, f.fill.getFillModeItemList());
+            f.blocklist("minecraft:stone_hoe", "minecraft:flint_and_steel");
+            assertArrayEquals(new Item[0], f.fill.getFillModeItemList());
+            assertEquals(HudStatus.LIST_NO_MATCH, f.reason());
+        }
+    }
+
     @Test void returningFromHandheldRepeatedlyRestoresTheUnchangedConfiguredList() throws Exception {
         try (var f = new Fixture()) {
             f.blocklist("minecraft:stone");

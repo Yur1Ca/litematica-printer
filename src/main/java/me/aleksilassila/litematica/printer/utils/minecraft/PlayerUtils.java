@@ -144,17 +144,26 @@ public class PlayerUtils {
         return f;
     }
 
+    public static float miningFatigueMultiplier(int amplifier) {
+        //#if MC >= 260300
+        //$$ return (float) Math.pow(0.3, amplifier + 1);
+        //#else
+        return switch (amplifier) {
+            case 0 -> 0.3F;
+            case 1 -> 0.09F;
+            case 2 -> 0.0027F;
+            default -> 8.1E-4F;
+        };
+        //#endif
+    }
+
     private static MiningSpeed miningSpeed(LocalPlayer player) {
         float haste = MobEffectUtil.hasDigSpeed(player)
                 ? 1.0F + (MobEffectUtil.getDigSpeedAmplification(player) + 1) * 0.2F : 1.0F;
         float fatigue = 1.0F;
         if (player.hasEffect(MobEffects.MINING_FATIGUE)) {
-            fatigue = switch (Objects.requireNonNull(player.getEffect(MobEffects.MINING_FATIGUE)).getAmplifier()) {
-                case 0 -> 0.3F;
-                case 1 -> 0.09F;
-                case 2 -> 0.0027F;
-                default -> 8.1E-4F;
-            };
+            int amplifier = Objects.requireNonNull(player.getEffect(MobEffects.MINING_FATIGUE)).getAmplifier();
+            fatigue = miningFatigueMultiplier(amplifier);
         }
         float speed = (float) player.getAttributeValue(Attributes.BLOCK_BREAK_SPEED);
         float submerged = 1.0F;

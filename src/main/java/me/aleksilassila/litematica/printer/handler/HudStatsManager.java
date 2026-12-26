@@ -6,6 +6,7 @@ import me.aleksilassila.litematica.printer.core.runtime.RuntimeEvent;
 import me.aleksilassila.litematica.printer.runtime.RuntimeAccess;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.BlockPos;
+import net.minecraft.world.level.block.LiquidBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import org.jetbrains.annotations.Nullable;
 
@@ -219,7 +220,7 @@ public final class HudStatsManager implements RuntimeComponent {
             this.stats.get(Mode.PRINT).recordConfirmedUnit(now, 1);
         }
 
-        if (authoritativeState.isAir() && this.pendingMineTargets.remove(pos) != null) {
+        if (isMineCleared(authoritativeState) && this.pendingMineTargets.remove(pos) != null) {
             this.stats.get(Mode.MINE).recordConfirmedUnit(now, 1);
         }
 
@@ -266,6 +267,10 @@ public final class HudStatsManager implements RuntimeComponent {
         }
     }
 
+    private static boolean isMineCleared(BlockState state) {
+        return state.isAir() || state.getBlock() instanceof LiquidBlock;
+    }
+
     private void flushConfirmedMineClears(Minecraft client, long now, int maxChecks) {
         int checks = Math.min(maxChecks, this.pendingMineTargets.size());
         for (int checked = 0; checked < checks; checked++) {
@@ -277,7 +282,7 @@ public final class HudStatsManager implements RuntimeComponent {
             if (now > expireTick) {
                 continue;
             }
-            if (client.level.getBlockState(pos).isAir()) {
+            if (isMineCleared(client.level.getBlockState(pos))) {
                 this.stats.get(Mode.MINE).recordConfirmedUnit(now, 1);
             } else {
                 this.pendingMineTargets.put(pos, expireTick);

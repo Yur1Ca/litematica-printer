@@ -62,6 +62,7 @@ public class HotkeyConfigBuilder extends BaseConfigBuilder<ConfigHotkey, HotkeyC
     }
 
     private boolean onKeyAction(ConfigOptionList config) {
+        if (visible != null && !visible.getAsBoolean()) return false;
         IConfigOptionListEntry cycle = config.getOptionListValue().cycle(true);
         config.setOptionListValue(cycle);
         if (config.getOptionListValue() instanceof PrintModeType mode) {

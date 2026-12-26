@@ -112,8 +112,8 @@ public class FillHandler extends FeatureModuleBase {
                         this.hudStats.recordStatus(HudStatsManager.Mode.FILL, HudStatus.FILL_LIST_EMPTY);
                         return;
                     }
-                    List<Item> items = RegistryFilterResolver.resolveItems(fillCacheBlocklist);
-                    fillModeItemList = items.toArray(new Item[0]);
+                    fillModeItemList = RegistryFilterResolver.resolveItems(fillCacheBlocklist).stream()
+                            .filter(BlockItem.class::isInstance).toArray(Item[]::new);
                 }
                 break;
             case HANDHELD:  // 手持物品

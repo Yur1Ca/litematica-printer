@@ -61,6 +61,32 @@ class PrintScanRecoveryTest {
         Bootstrap.bootStrap();
     }
 
+    @ParameterizedTest @ValueSource(booleans = {true, false})
+    void miningWaterloggedBlocksCountsOnceWhenOnlyWaterRemains(boolean authoritative) throws Exception {
+        try (var world = new ScanIntegrationFixture(1)) {
+            var client = ScanIntegrationFixture.allocate(Minecraft.class);
+            client.level = world.level;
+            var stats = new HudStatsManager(client, world.level::getGameTime);
+            var mode = HudStatsManager.Mode.MINE;
+            var pos = BlockPos.ZERO;
+            var wetSlab = Blocks.OAK_SLAB.defaultBlockState().setValue(BlockStateProperties.WATERLOGGED, true);
+            world.tick(10);
+            stats.trackExpectedMineClear(mode, pos);
+            stats.confirmBlockUpdate(pos, wetSlab);
+            assertEquals(0, stats.snapshot(mode).finished());
+
+            var water = Blocks.WATER.defaultBlockState();
+            world.level.world.put(pos, water);
+            if (authoritative) stats.confirmBlockUpdate(pos, water);
+            else stats.tick();
+            assertEquals(1, stats.snapshot(mode).finished());
+            world.tick(11);
+            stats.tick();
+            stats.confirmBlockUpdate(pos, Blocks.AIR.defaultBlockState());
+            assertEquals(1, stats.snapshot(mode).finished());
+        }
+    }
+
     @ParameterizedTest @EnumSource(value = HudStatsManager.Mode.class, names = {"MINE", "FILL", "FLUID", "COVER"})
     void fallbackReadsEachUnchangedPendingPositionOncePerTick(HudStatsManager.Mode mode) throws Exception {
         try (var world = new ScanIntegrationFixture(1)) {

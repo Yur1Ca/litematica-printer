@@ -7,6 +7,7 @@ import me.aleksilassila.litematica.printer.printer.SchematicBlockContext;
 import me.aleksilassila.litematica.printer.printer.action.Action;
 import net.minecraft.core.Direction;
 import net.minecraft.world.level.block.StairBlock;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.level.block.state.properties.Half;
 import net.minecraft.world.phys.Vec3;
 
@@ -22,7 +23,7 @@ public class StairGuide extends Guide {
     @Override
     protected Result onBuildActionWrongState(BlockMatchResult state) {
         // Neighbours determine the corner. Placing the same stairs again cannot change it.
-        return requiredState.setValue(StairBlock.SHAPE, currentState.getValue(StairBlock.SHAPE)).equals(currentState)
+        return statesEqualIgnoreProperties(requiredState, currentState, StairBlock.SHAPE, BlockStateProperties.WATERLOGGED)
                 ? Result.SKIP : Result.PASS;
     }
 

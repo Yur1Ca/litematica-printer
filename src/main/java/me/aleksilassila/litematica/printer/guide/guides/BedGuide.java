@@ -7,8 +7,10 @@ import me.aleksilassila.litematica.printer.printer.SchematicBlockContext;
 import me.aleksilassila.litematica.printer.printer.action.Action;
 import net.minecraft.core.Direction;
 import net.minecraft.core.BlockPos;
-import net.minecraft.world.level.block.BedBlock;
 import net.minecraft.world.level.block.state.properties.BedPart;
+
+import static net.minecraft.world.level.block.state.properties.BlockStateProperties.BED_PART;
+import static net.minecraft.world.level.block.state.properties.BlockStateProperties.HORIZONTAL_FACING;
 
 /**
  * 床
@@ -20,8 +22,8 @@ public class BedGuide extends Guide {
 
     @Override
     protected Result onBuildActionMissingBlock(BlockMatchResult state) {
-        Direction facing = getProperty(requiredState, BedBlock.FACING).orElseThrow();
-        BedPart bedPart = getProperty(requiredState, BedBlock.PART).orElseThrow();
+        Direction facing = requiredState.getValue(HORIZONTAL_FACING);
+        BedPart bedPart = requiredState.getValue(BED_PART);
         // 只放置床尾，床头自动生成
         if (bedPart == BedPart.HEAD) {
             return Result.SKIP;
@@ -31,8 +33,8 @@ public class BedGuide extends Guide {
         var plannedHead = schematic.getBlockState(head);
         var liveHead = level.getBlockState(head);
         if (plannedHead.getBlock() != requiredBlock
-                || plannedHead.getValue(BedBlock.PART) != BedPart.HEAD
-                || plannedHead.getValue(BedBlock.FACING) != facing
+                || plannedHead.getValue(BED_PART) != BedPart.HEAD
+                || plannedHead.getValue(HORIZONTAL_FACING) != facing
                 || !liveHead.canBeReplaced()) {
             return Result.SKIP;
         }

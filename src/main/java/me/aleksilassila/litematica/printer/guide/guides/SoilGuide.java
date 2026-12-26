@@ -40,7 +40,7 @@ public class SoilGuide extends Guide {
             Block[] soilBlocks = {Blocks.GRASS_BLOCK, Blocks.DIRT, Blocks.DIRT_PATH, Blocks.COARSE_DIRT};
             for (Block soilBlock : soilBlocks) {
                 if (currentBlock.equals(soilBlock)) {
-                    return Result.success(new ClickAction().setItems(Reference.HOE_ITEMS));
+                    return Result.success(ClickAction.forBlockTransformation(client.player).setItems(Reference.HOE_ITEMS));
                 }
             }
         }
@@ -48,11 +48,11 @@ public class SoilGuide extends Guide {
             Block[] soilBlocks = {Blocks.GRASS_BLOCK, Blocks.DIRT, Blocks.COARSE_DIRT, Blocks.ROOTED_DIRT, Blocks.MYCELIUM, Blocks.PODZOL};
             for (Block soilBlock : soilBlocks) {
                 if (currentBlock.equals(soilBlock)) {
-                    return Result.success(new ClickAction().setItems(Reference.SHOVEL_ITEMS));
+                    return Result.success(ClickAction.forBlockTransformation(client.player).setItems(Reference.SHOVEL_ITEMS));
                 }
             }
         }
-        return Result.SKIP;
+        return Result.PASS;
     }
 
     private boolean isDirtPath() {

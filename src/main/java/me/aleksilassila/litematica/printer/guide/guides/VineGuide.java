@@ -13,7 +13,7 @@ import net.minecraft.world.level.block.VineBlock;
 import net.minecraft.world.phys.Vec3;
 
 /**
- * 藤蔓/发光地衣
+ * 藤蔓、发光地衣、树脂团和幽匿脉络共用附着面。只有藤蔓能沿上方同向的藤蔓向下延伸。
  */
 public class VineGuide extends Guide {
 

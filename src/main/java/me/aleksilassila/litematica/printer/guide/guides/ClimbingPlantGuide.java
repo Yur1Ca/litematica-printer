@@ -56,6 +56,16 @@ public class ClimbingPlantGuide extends Guide {
     }
 
     @Override
+    protected Result onBuildActionWrongBlock(BlockMatchResult state) {
+        if (requiredBlock == Blocks.TWISTING_VINES_PLANT && currentBlock == Blocks.TWISTING_VINES
+                || requiredBlock == Blocks.WEEPING_VINES_PLANT && currentBlock == Blocks.WEEPING_VINES
+                || requiredBlock == Blocks.CAVE_VINES_PLANT && currentBlock == Blocks.CAVE_VINES) {
+            return Result.SKIP;
+        }
+        return Result.PASS;
+    }
+
+    @Override
     protected Result onBuildActionWrongState(BlockMatchResult state) {
         if ((requiredBlock instanceof net.minecraft.world.level.block.WeepingVinesBlock
                 || requiredBlock instanceof net.minecraft.world.level.block.TwistingVinesBlock

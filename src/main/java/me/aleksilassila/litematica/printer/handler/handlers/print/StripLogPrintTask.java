@@ -62,8 +62,11 @@ final class StripLogPrintTask implements PrintTask {
         if (axis == null) return null;
         Block source = strippableBlocks.sourceFor(context.requiredState.getBlock());
         if (source == null) return null;
-        Block current = context.currentState.getBlock();
-        if (!BlockStateUtils.isReplaceable(context.currentState) && current != source) return null;
+        if (context.currentState.getBlock() == source) {
+            if (!hasAxis(context.currentState, axis)) return null;
+        } else if (!BlockStateUtils.isReplaceable(context.currentState)) {
+            return null;
+        }
         return new StripLogPrintTask(
                 context.blockPos,
                 source,
@@ -85,9 +88,7 @@ final class StripLogPrintTask implements PrintTask {
     public boolean shouldKeep(ClientLevel level, WorldSchematic schematic) {
         if (!Configs.Print.STRIP_LOGS.getBooleanValue()) return false;
         BlockState required = schematic.getBlockState(this.pos);
-        if (required.getBlock() != this.requiredBlock
-                || !required.hasProperty(BlockStateProperties.AXIS)
-                || required.getValue(BlockStateProperties.AXIS) != this.axis) return false;
+        if (required.getBlock() != this.requiredBlock || !hasAxis(required, this.axis)) return false;
         this.reconcile(level.getBlockState(this.pos));
         return this.stage != StripLogTaskStage.COMPLETE;
     }
@@ -118,7 +119,7 @@ final class StripLogPrintTask implements PrintTask {
                     this.newActionHandle(StripLogTaskStage.PLACE_LOG, StripLogTaskStage.WAIT_LOG_CONFIRM)
             );
             case STRIP_LOG -> PrintTaskBuildResult.action(
-                    new ClickAction().setItems(Reference.AXE_ITEMS),
+                    ClickAction.forBlockTransformation(context.client.player).setItems(Reference.AXE_ITEMS),
                     this.newActionHandle(StripLogTaskStage.STRIP_LOG, StripLogTaskStage.WAIT_STRIP_CONFIRM)
             );
             case WAIT_LOG_CONFIRM, WAIT_STRIP_CONFIRM, RETRY_WAIT, COMPLETE -> PrintTaskBuildResult.SKIP;
@@ -178,10 +179,15 @@ final class StripLogPrintTask implements PrintTask {
         if (this.stage == StripLogTaskStage.COMPLETE) return;
         long now = this.tickClock.getAsLong();
         StripLogStageResolver.Observation observation;
-        if (isCorrectFinalState(current)) observation = StripLogStageResolver.Observation.COMPLETE;
-        else if (current.getBlock() == this.sourceBlock) observation = StripLogStageResolver.Observation.SOURCE_LOG;
-        else if (BlockStateUtils.isReplaceable(current)) observation = StripLogStageResolver.Observation.REPLACEABLE;
-        else observation = StripLogStageResolver.Observation.BLOCKED;
+        if (current.getBlock() == this.requiredBlock && hasAxis(current, this.axis)) {
+            observation = StripLogStageResolver.Observation.COMPLETE;
+        } else if (current.getBlock() == this.sourceBlock && hasAxis(current, this.axis)) {
+            observation = StripLogStageResolver.Observation.SOURCE_LOG;
+        } else if (BlockStateUtils.isReplaceable(current)) {
+            observation = StripLogStageResolver.Observation.REPLACEABLE;
+        } else {
+            observation = StripLogStageResolver.Observation.BLOCKED;
+        }
         this.transition(StripLogStageResolver.resolve(
                 this.stage,
                 observation,
@@ -190,10 +196,8 @@ final class StripLogPrintTask implements PrintTask {
         ));
     }
 
-    private boolean isCorrectFinalState(BlockState current) {
-        return current.getBlock() == this.requiredBlock
-                && current.hasProperty(BlockStateProperties.AXIS)
-                && current.getValue(BlockStateProperties.AXIS) == this.axis;
+    private static boolean hasAxis(BlockState state, Direction.Axis axis) {
+        return state.hasProperty(BlockStateProperties.AXIS) && state.getValue(BlockStateProperties.AXIS) == axis;
     }
 
     private void transition(StripLogTaskStage next) {

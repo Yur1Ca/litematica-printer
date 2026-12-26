@@ -50,9 +50,17 @@ public class CauldronGuide extends Guide {
 
     @Override
     protected Result onBuildActionWrongBlock(BlockMatchResult state) {
-        if (requiredState.is(Blocks.WATER_CAULDRON) && currentState.is(Blocks.CAULDRON)) {
-            int requiredLevel = getProperty(requiredState, LayeredCauldronBlock.LEVEL).orElse(1);
-            return this.buildWaterFillAction(requiredLevel);
+        if (currentBlock == Blocks.CAULDRON) {
+            if (requiredBlock == Blocks.LAVA_CAULDRON) {
+                return Result.success(new ClickAction().setItem(Items.LAVA_BUCKET));
+            }
+            if (requiredBlock == Blocks.POWDER_SNOW_CAULDRON) {
+                return Result.success(new ClickAction().setItem(Items.POWDER_SNOW_BUCKET));
+            }
+            if (requiredBlock == Blocks.WATER_CAULDRON) {
+                int requiredLevel = getProperty(requiredState, LayeredCauldronBlock.LEVEL).orElse(1);
+                return this.buildWaterFillAction(requiredLevel);
+            }
         }
         if (requiredState.is(Blocks.CAULDRON)
                 && currentState.is(Blocks.WATER_CAULDRON)

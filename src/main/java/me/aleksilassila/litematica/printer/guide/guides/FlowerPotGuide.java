@@ -27,13 +27,13 @@ public class FlowerPotGuide extends Guide {
 
     @Override
     protected Result onBuildActionWrongBlock(BlockMatchResult state) {
-        if (requiredBlock instanceof FlowerPotBlock potBlock) {
+        if (currentBlock == Blocks.FLOWER_POT && requiredBlock instanceof FlowerPotBlock potBlock) {
             Block content = potBlock.getPotted();
             if (content != Blocks.AIR) {
                 return Result.success(new ClickAction().setItem(content.asItem()));
             }
         }
-        return Result.SKIP;
+        return Result.PASS;
     }
 
     @Override

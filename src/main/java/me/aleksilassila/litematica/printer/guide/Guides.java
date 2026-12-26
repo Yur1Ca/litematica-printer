@@ -39,8 +39,12 @@ public class Guides {
                 BaseTorchBlock.class
         );
 
-        // 紫水晶芽
+        // 晶簇
+        //#if MC >= 260400
+        //$$ register(AmethystGuide::new, AbstractCrystalClusterBlock.class);
+        //#else
         register(AmethystGuide::new, AmethystClusterBlock.class);
+        //#endif
 
         // 花
         register(FlowerGuide::new, FlowerBlock.class);
@@ -68,7 +72,11 @@ public class Guides {
         register(FenceGateGuide::new, FenceGateBlock.class);
 
         // 床
+        //#if MC >= 260300
+        //$$ register(BedGuide::new, AbstractBedBlock.class);
+        //#else
         register(BedGuide::new, BedBlock.class);
+        //#endif
 
         // 钟
         register(BellGuide::new, BellBlock.class);
@@ -107,7 +115,11 @@ public class Guides {
 
         // 末地烛/避雷针
         register(RodGuide::new, RodBlock.class);
+        //#if MC >= 260200
+        //$$ register(PointedDripstoneGuide::new, SpeleothemBlock.class);
+        //#else
         register(PointedDripstoneGuide::new, PointedDripstoneBlock.class);
+        //#endif
 
         // 漏斗
         register(HopperGuide::new, HopperBlock.class);
@@ -185,8 +197,8 @@ public class Guides {
                 FlowerBedBlock.class
         );
 
-        // 藤蔓/发光地衣
-        register(VineGuide::new, VineBlock.class, GlowLichenBlock.class);
+        // 藤蔓和多面附着方块
+        register(VineGuide::new, VineBlock.class, MultifaceBlock.class);
 
         // 火/灵魂火
         register(FireGuide::new, FireBlock.class, SoulFireBlock.class);

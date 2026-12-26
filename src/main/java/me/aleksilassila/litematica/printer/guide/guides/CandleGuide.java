@@ -30,6 +30,7 @@ public class CandleGuide extends Guide {
         }
         // 点燃
         if (!currentLit && requiredLit) {
+            if (currentState.getValue(CandleBlock.WATERLOGGED)) return Result.SKIP;
             return Result.success(new ClickAction().setItems(Items.FIRE_CHARGE, Items.FLINT_AND_STEEL));
         }
         // 熄灭

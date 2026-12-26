@@ -83,9 +83,11 @@ public class DefaultGuide extends Guide {
             }
             // BaseEntityBlock（篝火、装饰盆等）
             if (requiredBlock instanceof BaseEntityBlock) {
-                if (requiredState.hasProperty(BlockStateProperties.HORIZONTAL_FACING)) {
+                boolean horizontal = requiredState.hasProperty(BlockStateProperties.HORIZONTAL_FACING);
+                if (horizontal) {
                     Direction entityFacing = facing;
-                    if (requiredBlock instanceof DecoratedPotBlock || requiredBlock instanceof CampfireBlock) {
+                    if (requiredBlock instanceof DecoratedPotBlock || requiredBlock instanceof CampfireBlock
+                            || requiredBlock instanceof CalibratedSculkSensorBlock) {
                         entityFacing = entityFacing.getOpposite();
                     }
                     action.setSides(entityFacing).setLookDirection(entityFacing.getOpposite());
@@ -102,8 +104,8 @@ public class DefaultGuide extends Guide {
                     action.setSides(entityFacing).setLookDirection(entityFacing.getOpposite());
                 }
                 // 这些方块只按视角定向。保留原先的首选面，缺少支撑或超距时再借其他面。
-                if ((requiredBlock instanceof AbstractFurnaceBlock || requiredBlock instanceof BarrelBlock
-                        || requiredBlock instanceof DispenserBlock) && action.clicksSupportBlock()) {
+                if ((horizontal || requiredBlock instanceof BarrelBlock || requiredBlock instanceof DispenserBlock)
+                        && action.clicksSupportBlock()) {
                     for (Direction side : Direction.values()) action.getSides().putIfAbsent(side, Vec3.ZERO);
                 }
             }

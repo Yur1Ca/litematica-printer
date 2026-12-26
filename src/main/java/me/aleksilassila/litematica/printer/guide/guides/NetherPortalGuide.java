@@ -10,6 +10,7 @@ import net.minecraft.world.item.Items;
 import net.minecraft.core.Direction;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.BlockGetter;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.NetherPortalBlock;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
@@ -25,6 +26,7 @@ public class NetherPortalGuide extends Guide {
 
     @Override
     protected Result onBuildActionMissingBlock(BlockMatchResult state) {
+        if (level.dimension() != Level.OVERWORLD && level.dimension() != Level.NETHER) return Result.SKIP;
         Direction.Axis requiredAxis = getProperty(requiredState, NetherPortalBlock.AXIS)
                 .orElse(Direction.Axis.X);
         // 原版点火先尝试 X 轴。Z 轴门框应从不与可点燃的 X 轴门框重合的底格点火。

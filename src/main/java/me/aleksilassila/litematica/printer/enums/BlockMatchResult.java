@@ -4,6 +4,7 @@ import me.aleksilassila.litematica.printer.printer.SchematicBlockContext;
 import me.aleksilassila.litematica.printer.utils.minecraft.BlockStateUtils;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.ComposterBlock;
+import net.minecraft.world.level.block.SnowLayerBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.level.block.state.properties.Property;
@@ -71,6 +72,8 @@ public enum BlockMatchResult {
             return WRONG_STATE;
         }
         if (!context.requiredState.isAir() && BlockStateUtils.isReplaceable(context.currentState)) {
+            if (context.currentState.getBlock() instanceof SnowLayerBlock
+                    && context.currentState.getValue(SnowLayerBlock.LAYERS) > 1) return WRONG_BLOCK;
             return MISSING;
         }
         return WRONG_BLOCK;

@@ -4,12 +4,21 @@ import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.core.component.DataComponents;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.level.block.Block;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 public class ClickAction extends Action {
+    public static ClickAction forBlockTransformation(@Nullable LocalPlayer player) {
+        var action = new ClickAction();
+        if (player != null && player.getOffhandItem().has(DataComponents.BLOCKS_ATTACKS)) {
+            action.setShift();
+        }
+        return action;
+    }
+
     @Override
     public boolean queueAction(
             @NotNull ActionPort actionBroker,
@@ -23,7 +32,7 @@ public class ClickAction extends Action {
                 blockPos,
                 side,
                 getSides().get(side),
-                false,
+                Boolean.TRUE.equals(this.getShift()),
                 this.clickRepeatCount,
                 expectedItems,
                 ActionPort.ActionSource.PRINT

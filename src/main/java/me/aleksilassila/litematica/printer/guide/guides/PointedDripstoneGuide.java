@@ -7,8 +7,15 @@ import me.aleksilassila.litematica.printer.guide.Result;
 import me.aleksilassila.litematica.printer.printer.SchematicBlockContext;
 import me.aleksilassila.litematica.printer.printer.action.Action;
 
+//#if MC >= 260200
+//$$ import static net.minecraft.world.level.block.SpeleothemBlock.THICKNESS;
+//$$ import static net.minecraft.world.level.block.SpeleothemBlock.TIP_DIRECTION;
+//$$ import static net.minecraft.world.level.block.state.properties.SpeleothemThickness.TIP;
+//#else
 import static net.minecraft.world.level.block.PointedDripstoneBlock.THICKNESS;
 import static net.minecraft.world.level.block.PointedDripstoneBlock.TIP_DIRECTION;
+import static net.minecraft.world.level.block.state.properties.DripstoneThickness.TIP;
+//#endif
 
 public final class PointedDripstoneGuide extends Guide {
     public PointedDripstoneGuide(SchematicBlockContext context) { super(context); }
@@ -33,11 +40,12 @@ public final class PointedDripstoneGuide extends Guide {
 
     @Override
     protected Result onBuildActionWrongState(BlockMatchResult state) {
-        // 对面的尖端尚未放置时，第一个尖端还无法合并。
         var direction = requiredState.getValue(TIP_DIRECTION);
+        if (currentState.getValue(TIP_DIRECTION) != direction) return Result.PASS;
         return switch (requiredState.getValue(THICKNESS)) {
-            case TIP_MERGE -> currentState.getValue(TIP_DIRECTION) == direction
-                    && !level.getBlockState(blockPos.relative(direction)).is(requiredBlock) ? Result.SKIP : Result.PASS;
+            // 后续方块放上后，原版才会把尖端变成柱身或合并尖端。
+            case FRUSTUM, BASE, MIDDLE -> currentState.getValue(THICKNESS) == TIP ? Result.SKIP : Result.PASS;
+            case TIP_MERGE -> level.getBlockState(blockPos.relative(direction)).is(requiredBlock) ? Result.PASS : Result.SKIP;
             default -> Result.PASS;
         };
     }

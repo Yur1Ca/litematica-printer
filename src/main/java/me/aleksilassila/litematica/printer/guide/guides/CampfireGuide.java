@@ -28,6 +28,7 @@ public class CampfireGuide extends Guide {
             return Result.success(new ClickAction().setItems(Reference.SHOVEL_ITEMS).setSides(Direction.UP));
         }
         if (requiredLit && !currentLit) {
+            if (currentState.getValue(CampfireBlock.WATERLOGGED)) return Result.SKIP;
             return Result.success(new ClickAction().setItems(Items.FIRE_CHARGE, Items.FLINT_AND_STEEL));
         }
 

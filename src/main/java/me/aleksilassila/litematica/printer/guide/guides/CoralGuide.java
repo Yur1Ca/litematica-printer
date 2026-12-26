@@ -10,6 +10,11 @@ import me.aleksilassila.litematica.printer.utils.minecraft.BlockUtils;
 import me.aleksilassila.litematica.printer.utils.minecraft.IdentifierUtils;
 import net.minecraft.core.Direction;
 import net.minecraft.resources.Identifier;
+//#if MC >= 260400
+//$$ import net.minecraft.world.level.material.Fluids;
+//#else
+import net.minecraft.tags.FluidTags;
+//#endif
 import net.minecraft.world.item.Item;
 import net.minecraft.world.level.block.BaseCoralPlantTypeBlock;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
@@ -44,7 +49,7 @@ public class CoralGuide extends Guide {
 
         if (Configs.Print.REPLACE_CORAL.getBooleanValue()) {
             Identifier coralId = IdentifierUtils.of(blockId.toString().replace("dead_", ""));
-            if (!blockId.equals(coralId)) {
+            if (!blockId.equals(coralId) && !hasAdjacentWater()) {
                 items.add(BlockUtils.getBlock(coralId).asItem());
             }
         }
@@ -62,5 +67,22 @@ public class CoralGuide extends Guide {
         }
 
         return Result.success(action);
+    }
+
+    private boolean hasAdjacentWater() {
+        if (hasWaterFluid(currentState)) return true;
+        for (Direction side : Direction.values()) {
+            if (hasWaterFluid(level.getBlockState(blockPos.relative(side)))) return true;
+        }
+        return false;
+    }
+
+    private static boolean hasWaterFluid(net.minecraft.world.level.block.state.BlockState state) {
+        var fluid = state.getFluidState();
+        //#if MC >= 260400
+        //$$ return fluid.is(Fluids.WATER);
+        //#else
+        return fluid.is(FluidTags.WATER);
+        //#endif
     }
 }

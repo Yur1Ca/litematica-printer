@@ -70,17 +70,16 @@ public abstract class Guide extends BlockStateUtils {
                     && requiredState.getValue(BlockStateProperties.DOUBLE_BLOCK_HALF) == DoubleBlockHalf.UPPER) {
                 return Result.PASS;
             }
-        }
-
-        // Vanilla aquatic plants accept full water, including a full falling stream.
-        if (BlockStateUtils.requiresWaterToPlace(requiredBlock)) {
-            var fluid = level.getBlockState(blockPos).getFluidState();
-            //#if MC >= 260400
-            //$$ if (fluid.getType() != Fluids.WATER || fluid.getAmount() != 8) {
-            //#else
-            if (!fluid.is(FluidTags.WATER) || fluid.getAmount() != 8) {
-            //#endif
-                return Result.PASS;
+            // Vanilla aquatic plants accept full water, including a full falling stream.
+            if (BlockStateUtils.requiresWaterToPlace(requiredBlock)) {
+                var fluid = level.getBlockState(blockPos).getFluidState();
+                //#if MC >= 260400
+                //$$ if (fluid.getType() != Fluids.WATER || fluid.getAmount() != 8) {
+                //#else
+                if (!fluid.is(FluidTags.WATER) || fluid.getAmount() != 8) {
+                //#endif
+                    return Result.PASS;
+                }
             }
         }
 

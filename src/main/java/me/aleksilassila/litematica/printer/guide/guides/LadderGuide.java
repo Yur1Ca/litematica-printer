@@ -21,6 +21,7 @@ public class LadderGuide extends Guide {
         var ladderFacing = getProperty(requiredState, LadderBlock.FACING).orElseThrow();
         return Result.success(new Action()
                 .setSides(ladderFacing.getOpposite())
+                .setRequiresSupport()
                 .setLookDirection(ladderFacing.getOpposite()));
     }
 }

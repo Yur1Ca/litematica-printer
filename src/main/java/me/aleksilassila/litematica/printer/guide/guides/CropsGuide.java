@@ -85,6 +85,10 @@ public class CropsGuide extends Guide {
 
     @Override
     protected Result onBuildActionWrongBlock(BlockMatchResult state) {
+        if (requiredBlock == Blocks.ATTACHED_MELON_STEM && currentBlock == Blocks.MELON_STEM
+                || requiredBlock == Blocks.ATTACHED_PUMPKIN_STEM && currentBlock == Blocks.PUMPKIN_STEM) {
+            return Result.SKIP;
+        }
         String requiredKey = BlockUtils.getKeyString(requiredBlock);
         String currentKey = BlockUtils.getKeyString(currentBlock);
         boolean wrongStem = requiredKey.contains("pumpkin_stem") && !currentKey.contains("pumpkin_stem")

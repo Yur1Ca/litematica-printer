@@ -10,6 +10,7 @@ import me.aleksilassila.litematica.printer.interaction.StrippableBlockPort;
 import me.aleksilassila.litematica.printer.printer.SchematicBlockContext;
 import me.aleksilassila.litematica.printer.printer.PrinterBox;
 import me.aleksilassila.litematica.printer.printer.action.Action;
+import me.aleksilassila.litematica.printer.utils.minecraft.BucketPlacement;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -189,17 +190,21 @@ public final class PrintWorkflowScheduler {
     }
 
     public PrintTaskBuildResult buildAction(SchematicBlockContext context) {
+        PrintTask task = this.tasks.get(context.blockPos);
         if (context.requiredState.getBlock() instanceof LeavesBlock
-                && LeavesGuide.deferNaturalPlacement(context, this.tasks.get(context.blockPos) instanceof WaterPrintTask
+                && LeavesGuide.deferNaturalPlacement(context, task instanceof WaterPrintTask
                         || WaterPlacementRules.isCandidate(context))) {
             return PrintTaskBuildResult.SKIP;
         }
         this.observeManualWaterSource(context.level, context.schematic);
         long key = context.blockPos.asLong();
-        if (me.aleksilassila.litematica.printer.utils.minecraft.BucketPlacement.enabledFor(context.requiredState)) {
+        // A refill must not abandon a submitted click or leave a temporary ice block behind.
+        boolean finishingIce = task instanceof WaterPrintTask water && (water.hasInFlightOwnership()
+                || water.hasStarted() && context.currentState.getBlock() instanceof IceBlock);
+        if (!finishingIce && BucketPlacement.enabledFor(context.requiredState)) {
             // A previous manual-water decision must not suppress the explicitly selected bucket path.
             this.manualWaterTargets.remove(key);
-            if (this.tasks.get(context.blockPos) instanceof WaterPrintTask) this.remove(context.blockPos);
+            if (task instanceof WaterPrintTask) this.remove(context.blockPos);
             return PrintTaskBuildResult.PASS;
         }
         BlockState manualTarget = this.manualWaterTargets.get(key);
@@ -207,7 +212,6 @@ public final class PrintWorkflowScheduler {
             if (manualTarget.equals(context.requiredState)) return withoutAutomaticWater(context.requiredState);
             this.manualWaterTargets.remove(key);
         }
-        PrintTask task = this.tasks.get(context.blockPos);
         if (task == null) {
             task = PrintTasks.tryCreate(context, this.tickClock, this.strippableBlocks);
             if (task == null) return PrintTaskBuildResult.PASS;

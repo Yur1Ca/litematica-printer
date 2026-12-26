@@ -226,7 +226,7 @@
   "litematica-printer.config.printReserveItemCount": "打印耗材保留数量",
   "litematica-printer.config.printReserveItemCount.desc": "每种实际打印耗材至少保留的数量。达到保留数量后会暂停消耗，补充材料后自动继续。",
   "litematica-printer.config.printWaterBuckets": "自动水桶放水",
-  "litematica-printer.config.printWaterBuckets.desc": "允许自动使用水桶放水。默认关闭，破冰放水优先。",
+  "litematica-printer.config.printWaterBuckets.desc": "允许自动使用水桶放水。默认关闭。\n同时开启破冰放水时，优先使用水桶，背包里没有水桶才使用冰。",
   "litematica-printer.config.printLavaBuckets": "自动岩浆桶放岩浆",
   "litematica-printer.config.printLavaBuckets.desc": "允许自动使用岩浆桶。默认关闭，放置前检查边界。",
   "litematica-printer.config.printIceForWater": "破冰放水",

@@ -6,11 +6,13 @@ import fi.dy.masa.litematica.world.SchematicWorldHandler;
 import java.util.ArrayList;
 import java.util.List;
 import me.aleksilassila.litematica.printer.Reference;
+import me.aleksilassila.litematica.printer.config.BucketPrintOptions;
 import me.aleksilassila.litematica.printer.config.Configs;
 import me.aleksilassila.litematica.printer.core.runtime.FeatureLifecycle;
 import me.aleksilassila.litematica.printer.core.runtime.RuntimeEpoch;
 import me.aleksilassila.litematica.printer.handler.handlers.print.FallingPlacementTracker;
 import me.aleksilassila.litematica.printer.handler.handlers.print.PrintPlacementExecutor;
+import me.aleksilassila.litematica.printer.utils.minecraft.BucketPlacement;
 import me.aleksilassila.litematica.printer.utils.minecraft.FluidContainment;
 import me.aleksilassila.litematica.printer.handler.handlers.print.PrintPlacementResult;
 import me.aleksilassila.litematica.printer.handler.handlers.print.PrintTaskBuildResult;
@@ -25,6 +27,7 @@ import me.aleksilassila.litematica.printer.utils.CooldownUtils;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Blocks;
@@ -43,6 +46,43 @@ class WaterIcePlacementQueueTest {
     private static final BlockPos POS = new BlockPos(0, 64, 0);
 
     @BeforeAll static void bootstrap() { BedrockPlacementRegressionTest.bootstrap(); }
+
+    @Test void bothOptionsPreferFullBucketsAndFollowInventoryChanges() throws Exception {
+        boolean original = BucketPrintOptions.WATER.getBooleanValue();
+        try (var f = new WaterSupportRegressionTest.WaterFixture()) {
+            BucketPrintOptions.WATER.setBooleanValue(true);
+            f.setSchematicTarget(POS, Blocks.WATER.defaultBlockState());
+            var inventory = f.client.player.getInventory();
+            inventory.setItem(9, new ItemStack(Items.BUCKET));
+            assertTrue(f.build(POS).hasAction());
+            inventory.setItem(9, new ItemStack(Items.WATER_BUCKET));
+            assertSame(PrintTaskBuildResult.PASS, f.build(POS));
+            assertFalse(f.workflows.isActiveTaskPos(POS));
+            inventory.setItem(9, ItemStack.EMPTY);
+            assertTrue(f.build(POS).hasAction());
+            f.client.player.getAbilities().instabuild = true;
+            assertSame(PrintTaskBuildResult.PASS, f.build(POS));
+        } finally {
+            BucketPrintOptions.WATER.setBooleanValue(original);
+        }
+    }
+
+    @Test void bucketRefillDoesNotAbandonAlreadyPlacedIce() throws Exception {
+        boolean original = BucketPrintOptions.WATER.getBooleanValue();
+        try (var f = new WaterSupportRegressionTest.WaterFixture()) {
+            BucketPrintOptions.WATER.setBooleanValue(true);
+            f.setSchematicTarget(POS, Blocks.WATER.defaultBlockState());
+            var ice = f.build(POS);
+            f.workflows.onActionSuccess(ice.actionHandle(), f.context(POS), ice.action());
+            f.client.player.getInventory().setItem(Inventory.SLOT_OFFHAND, new ItemStack(Items.WATER_BUCKET));
+            assertTrue(BucketPlacement.enabledFor(Blocks.WATER.defaultBlockState()));
+            f.observe(POS, 1, Blocks.ICE.defaultBlockState());
+            f.build(POS);
+            assertEquals(List.of(POS), f.mining.requests);
+        } finally {
+            BucketPrintOptions.WATER.setBooleanValue(original);
+        }
+    }
 
     @Test void selectsAReachableSupportAtTheEdgeOfARow() throws Exception {
         boolean sort = Configs.Print.PRINT_SORT_SIDES.getBooleanValue();
@@ -128,8 +168,9 @@ class WaterIcePlacementQueueTest {
                 new FluidContainment());
     }
 
-    @ParameterizedTest @ValueSource(strings = {"flow", "source", "secondSource", "finished", "schematicReplaced", "schematicCleared", "skipWaterlogged", "moved", "lostSide"})
+    @ParameterizedTest @ValueSource(strings = {"flow", "source", "secondSource", "finished", "schematicReplaced", "schematicCleared", "skipWaterlogged", "moved", "lostSide", "bucketArrived"})
     void iceRechecksTheLiveTargetWhenItsClickResumesAfterRotation(String afterRotation) throws Exception {
+        boolean buckets = BucketPrintOptions.WATER.getBooleanValue();
         boolean precision = Configs.Print.EASY_PLACE_PROTOCOL.getBooleanValue();
         boolean reserve = Configs.Print.PRINT_RESERVE_ITEMS.getBooleanValue();
         var holder = SchematicWorldHandler.INSTANCE;
@@ -140,6 +181,7 @@ class WaterIcePlacementQueueTest {
             Configs.Print.PRINT_RESERVE_ITEMS.setBooleanValue(false);
             var broker = prepareIce(f);
             var executor = executor(f, broker);
+            if (afterRotation.equals("bucketArrived")) BucketPrintOptions.WATER.setBooleanValue(true);
             Configs.Core.CHECK_PLAYER_INTERACTION_RANGE.setBooleanValue(true);
             set(f.client.player, Entity.class, "position", afterRotation.equals("moved")
                     ? new Vec3(4.85, 64.8, 0.5) : Vec3.atCenterOf(POS.north()));
@@ -176,6 +218,8 @@ class WaterIcePlacementQueueTest {
                 set(f.client.player, Entity.class, "position", new Vec3(5, 64.8, 0.5));
             } else if (afterRotation.equals("lostSide")) {
                 f.level.blocks.remove(POS.east());
+            } else if (afterRotation.equals("bucketArrived")) {
+                f.client.player.getInventory().setItem(1, new ItemStack(Items.WATER_BUCKET));
             }
             var sent = broker.sendQueue(f.client.player);
             if (afterRotation.equals("flow")) {
@@ -195,6 +239,7 @@ class WaterIcePlacementQueueTest {
                 }
             }
         } finally {
+            BucketPrintOptions.WATER.setBooleanValue(buckets);
             set(holder, SchematicWorldHandler.class, "world", previousSchematic);
             Configs.Print.EASY_PLACE_PROTOCOL.setBooleanValue(precision);
             Configs.Print.PRINT_RESERVE_ITEMS.setBooleanValue(reserve);

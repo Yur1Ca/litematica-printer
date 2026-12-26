@@ -59,6 +59,22 @@ class GuideRepairRegressionTest {
         }
     }
 
+    @Test void onlyExcessSeaPicklesNeedWrongStateRemoval() throws Exception {
+        try (var f = new Fixture()) {
+            for (boolean wet : List.of(false, true)) {
+                var one = Blocks.SEA_PICKLE.defaultBlockState().setValue(WATERLOGGED, wet);
+                var four = one.setValue(PICKLES, 4);
+                Configs.Print.BREAK_WRONG_STATE_BLOCK.setBooleanValue(false);
+                f.expectRepair(one, four, false);
+                Configs.Print.BREAK_WRONG_STATE_BLOCK.setBooleanValue(true);
+                f.expectRepair(one, four, true);
+                f.expectRepair(one, one, false);
+                assertInstanceOf(ClickAction.class, f.guides.buildAction(f.context(four, one)).orElseThrow());
+                assertFalse(f.runtime.interactionUtils().isBreakPending(POS));
+            }
+        }
+    }
+
     @Test void onlyEmptyPotsReceiveFlowers() throws Exception {
         try (var f = new Fixture()) {
             var flower = Blocks.POTTED_POPPY.defaultBlockState();

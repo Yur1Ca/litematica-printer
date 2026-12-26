@@ -8,6 +8,7 @@ import me.aleksilassila.litematica.printer.printer.SchematicBlockContext;
 import me.aleksilassila.litematica.printer.printer.action.Action;
 import me.aleksilassila.litematica.printer.utils.InteractionUtils;
 import me.aleksilassila.litematica.printer.utils.minecraft.BlockStateUtils;
+import me.aleksilassila.litematica.printer.utils.minecraft.BucketPlacement;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -391,6 +392,7 @@ public final class WaterPrintTask implements PrintTask {
             return this.token == actionGeneration && context.client.level == context.level
                     && Configs.Print.PRINT_ICE_FOR_WATER.getBooleanValue()
                     && (stage == WaterTaskStage.PLACE_ICE || stage == WaterTaskStage.WAIT_ICE_CONFIRM)
+                    && !BucketPlacement.enabledFor(context.requiredState)
                     && !shouldSkipWaterloggedTarget(context.requiredState)
                     && context.schematic.getBlockState(pos).equals(context.requiredState)
                     && observe(stage, pos, context.level, context.requiredState, context.level.getBlockState(pos))

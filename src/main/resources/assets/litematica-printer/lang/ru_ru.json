@@ -226,7 +226,7 @@
   "litematica-printer.config.printReserveItemCount": "Запас материалов печати",
   "litematica-printer.config.printReserveItemCount.desc": "Минимальное сохраняемое количество каждого фактически используемого материала. Расход приостанавливается на уровне запаса и возобновляется после пополнения.",
   "litematica-printer.config.printWaterBuckets": "Автоматическая установка воды вёдрами",
-  "litematica-printer.config.printWaterBuckets.desc": "Разрешает автоматически разливать воду. По умолчанию выключено; ледяной режим имеет приоритет.",
+  "litematica-printer.config.printWaterBuckets.desc": "Автоматически разливать воду из вёдер. По умолчанию выключено.\nЕсли также включён режим со льдом, лёд используется только при отсутствии вёдер с водой.",
   "litematica-printer.config.printLavaBuckets": "Автоматическая установка лавы вёдрами",
   "litematica-printer.config.printLavaBuckets.desc": "Разрешает автоматически разливать лаву. По умолчанию выключено. Перед установкой проверяются границы.",
   "litematica-printer.config.printIceForWater": "Ломать лёд для воды",

@@ -226,7 +226,7 @@
   "litematica-printer.config.printReserveItemCount": "Printing Material Reserve",
   "litematica-printer.config.printReserveItemCount.desc": "Minimum quantity to keep for each actual printing material. Consumption pauses at the reserve and resumes after the material is replenished.",
   "litematica-printer.config.printWaterBuckets": "Automatic Water Buckets",
-  "litematica-printer.config.printWaterBuckets.desc": "Allow automatic water pouring with buckets. Off by default; ice mode takes precedence.",
+  "litematica-printer.config.printWaterBuckets.desc": "Automatically pour water from buckets. Off by default.\nIf ice mode is also enabled, use ice only when you have no water buckets.",
   "litematica-printer.config.printLavaBuckets": "Automatic Lava Buckets",
   "litematica-printer.config.printLavaBuckets.desc": "Allow automatic lava pouring with buckets. Off by default. Check containment before pouring.",
   "litematica-printer.config.printIceForWater": "Break Ice for Water",

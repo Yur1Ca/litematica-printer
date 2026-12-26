@@ -4,6 +4,7 @@ import me.aleksilassila.litematica.printer.printer.PlayerLook;
 import me.aleksilassila.litematica.printer.printer.SchematicBlockContext;
 import me.aleksilassila.litematica.printer.config.Configs;
 import me.aleksilassila.litematica.printer.config.BucketPrintOptions;
+import me.aleksilassila.litematica.printer.utils.InventoryUtils;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.player.LocalPlayer;
@@ -37,7 +38,7 @@ public final class BucketPlacement {
         return null;
     }
 
-    /** Legacy ice mode owns water and waterlogging; lava remains independent. */
+    /** Only missing stock can select ice. A blocked bucket pour must still wait for a safe target. */
     public static boolean enabledFor(BlockState goal) {
         return enabledFor(goal, Configs.Print.PRINT_ICE_FOR_WATER.getBooleanValue(),
                 Configs.Print.SKIP_WATERLOGGED_BLOCK.getBooleanValue(),
@@ -49,8 +50,10 @@ public final class BucketPlacement {
         if (!waterEnabled && !lavaEnabled) return false;
         Item bucket = bucketFor(goal);
         if (bucket == Items.LAVA_BUCKET) return lavaEnabled;
-        return bucket == Items.WATER_BUCKET && waterEnabled && !iceMode
-                && !(skipWaterlogged && isWaterlogged(goal));
+        if (bucket != Items.WATER_BUCKET || !waterEnabled || skipWaterlogged && isWaterlogged(goal)) return false;
+        if (!iceMode) return true;
+        var client = Minecraft.getInstance();
+        return client != null && InventoryUtils.playerHasItemInInventory(client.player, Items.WATER_BUCKET);
     }
 
     private static boolean isWaterlogged(BlockState state) {

@@ -102,12 +102,11 @@ public class Render2D {
 
         int padding = Math.max(1, Math.round(HUD_PADDING * layout.scale()));
         int lineStep = Math.max(1, Math.round(HUD_LINE_HEIGHT * layout.scale()));
-        int panelHeight = Math.max(1, Math.round(layout.baseHeight() * layout.scale()));
         Render2DUtils.fill(
                 layout.drawX(),
                 layout.drawY(),
                 layout.drawX() + layout.scaledWidth(),
-                layout.drawY() + panelHeight,
+                layout.bottom(),
                 new Color(0, 0, 0, 110)
         );
 
@@ -119,9 +118,13 @@ public class Render2D {
         }
     }
 
-    private PanelLayout computeHudPanelLayout(int x, int y, List<HudLine> lines, float scaledWidth, float scaledHeight, float scale) {
+    private static int panelHeight(int lineCount, float scale) {
+        return lineCount == 0 ? 0 : Math.round((lineCount * HUD_LINE_HEIGHT + HUD_PADDING * 2) * scale);
+    }
+
+    private PanelLayout computeHudPanelLayout(int x, int y, List<HudLine> lines, float scaledWidth, int panelHeight, float scale) {
         if (lines.isEmpty()) {
-            return new PanelLayout(lines, x, y, 0, 0, 0, scale);
+            return new PanelLayout(lines, x, y, 0, 0, scale);
         }
 
         Minecraft mc = Minecraft.getInstance();
@@ -131,12 +134,9 @@ public class Render2D {
         }
 
         int baseWidth = maxWidth + HUD_PADDING * 2;
-        int baseHeight = lines.size() * HUD_LINE_HEIGHT + HUD_PADDING * 2;
         int scaledWidthPixels = Math.max(1, Math.round(baseWidth * scale));
-        int scaledHeightPixels = Math.max(1, Math.round(baseHeight * scale));
         int drawX = Math.max(0, Math.min(x, (int) scaledWidth - scaledWidthPixels));
-        int drawY = Math.max(0, Math.min(y, (int) scaledHeight - scaledHeightPixels));
-        return new PanelLayout(lines, drawX, drawY, baseHeight, scaledWidthPixels, scaledHeightPixels, scale);
+        return new PanelLayout(lines, drawX, y, scaledWidthPixels, panelHeight, scale);
     }
 
     public HudBounds getHudBounds(float scaledWidth, float scaledHeight) {
@@ -174,22 +174,15 @@ public class Render2D {
         }
 
         float hudScale = getHudScale();
-        PanelLayout summary = computeHudPanelLayout(
-                baseX,
-                baseY,
-                buildHudSummaryLines(),
-                scaledWidth,
-                scaledHeight,
-                hudScale
-        );
-        PanelLayout modes = computeHudPanelLayout(
-                baseX,
-                summary.bottom() + Math.max(4, Math.round(6 * hudScale)),
-                buildHudModeLines(),
-                scaledWidth,
-                scaledHeight,
-                hudScale
-        );
+        List<HudLine> summaryLines = buildHudSummaryLines();
+        List<HudLine> modeLines = buildHudModeLines();
+        int summaryHeight = panelHeight(summaryLines.size(), hudScale);
+        int modeHeight = panelHeight(modeLines.size(), hudScale);
+        int gap = summaryLines.isEmpty() || modeLines.isEmpty() ? 0 : Math.max(4, Math.round(6 * hudScale));
+        int stackHeight = summaryHeight + gap + modeHeight;
+        int drawY = Math.max(0, Math.min(baseY, (int) scaledHeight - stackHeight));
+        PanelLayout summary = computeHudPanelLayout(baseX, drawY, summaryLines, scaledWidth, summaryHeight, hudScale);
+        PanelLayout modes = computeHudPanelLayout(baseX, summary.bottom() + gap, modeLines, scaledWidth, modeHeight, hudScale);
         this.cachedHudTick = tick;
         this.cachedHudWidth = scaledWidth;
         this.cachedHudHeight = scaledHeight;
@@ -317,7 +310,6 @@ public class Render2D {
             List<HudLine> lines,
             int drawX,
             int drawY,
-            int baseHeight,
             int scaledWidth,
             int scaledHeight,
             float scale

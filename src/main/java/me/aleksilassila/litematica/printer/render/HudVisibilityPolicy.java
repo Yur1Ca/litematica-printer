@@ -8,8 +8,9 @@ public final class HudVisibilityPolicy {
     public static boolean shouldRender(
             boolean workEnabled,
             boolean renderHud,
-            boolean renderMissingMaterials
+            boolean renderMissingMaterials,
+            boolean guiHidden
     ) {
-        return workEnabled && (renderHud || renderMissingMaterials);
+        return !guiHidden && workEnabled && (renderHud || renderMissingMaterials);
     }
 }

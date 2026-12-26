@@ -45,15 +45,17 @@ public abstract class MixinGui {
     //#endif
         Minecraft mc = Minecraft.getInstance();
         if (mc.player == null || mc.level == null) return;
+        //#if MC >= 260200
+        //$$ boolean guiHidden = ((Hud) (Object) this).isHidden();
+        //#else
+        boolean guiHidden = mc.options.hideGui;
+        //#endif
         boolean printerHud = !mc.player.isSpectator() && HudVisibilityPolicy.shouldRender(
                 Configs.Core.WORK_SWITCH.getBooleanValue(),
                 Configs.Core.RENDER_HUD.getBooleanValue(),
-                Configs.Core.MISSING_MATERIAL_HUD.getBooleanValue());
-        //#if MC >= 260200
-        //$$ boolean progressHud = ProgressHudConfig.ENABLED.getBooleanValue() && !((Hud) (Object) this).isHidden();
-        //#else
-        boolean progressHud = ProgressHudConfig.ENABLED.getBooleanValue() && !mc.options.hideGui;
-        //#endif
+                Configs.Core.MISSING_MATERIAL_HUD.getBooleanValue(),
+                guiHidden);
+        boolean progressHud = !guiHidden && ProgressHudConfig.ENABLED.getBooleanValue();
         if (printerHud || progressHud) {
             Render2DUtils.initGuiGraphics(guiGraphics);
             int width = mc.getWindow().getGuiScaledWidth();

@@ -148,10 +148,15 @@ final class WorkspaceConfigList extends WidgetListConfigOptions {
             this.searchBox.setValueWrapper(text);
         }
 
+        // Let the screen handle Escape even while the workspace search is open.
         @Override
+        //#if MC >= 260400
+        //$$ public boolean onKeyTyped(KeyEvent event) {
+        //$$     return event.key() != InputConstants.KEY_ESCAPE && super.onKeyTyped(event);
+        //#else
         protected boolean onKeyTypedImpl(KeyEvent event) {
-            // The visible workspace search must not consume Escape before the screen can close.
             return event.key() != InputConstants.KEY_ESCAPE && super.onKeyTypedImpl(event);
+        //#endif
         }
     }
 

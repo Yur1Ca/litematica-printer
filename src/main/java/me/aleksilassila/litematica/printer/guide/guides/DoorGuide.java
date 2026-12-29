@@ -75,7 +75,7 @@ public class DoorGuide extends Guide {
                 && getProperty(rightState, BlockStateProperties.DOUBLE_BLOCK_HALF).orElse(null) == DoubleBlockHalf.LOWER;
 
         if (resolveHinge(occupancy, isLeftDoor, isRightDoor, doorHinge) != doorHinge
-                && !LitematicaUtils.canSetDoorHinge()) {
+                && !LitematicaUtils.hasV3Decoder()) {
             // Do not fall through to DefaultGuide, which ignores the hinge.
             return Result.SKIP;
         }

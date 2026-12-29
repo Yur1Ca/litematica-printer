@@ -53,8 +53,8 @@ public class LitematicaUtils {
         return DataManager.getRenderLayerRange().isPositionWithinRange(pos);
     }
 
-    /** Only V3 can override a hinge forced by neighbors. A manually selected V3 does not confirm server support. */
-    public static boolean canSetDoorHinge() {
+    /** Selecting V3 manually does not confirm a decoder on the other end. */
+    public static boolean hasV3Decoder() {
         if (!Configs.Print.EASY_PLACE_PROTOCOL.getBooleanValue()
                 || PlacementHandler.getEffectiveProtocolVersion() != EasyPlaceProtocol.V3) return false;
         if (Minecraft.getInstance().getSingleplayerServer() != null) return singleplayerDecoderEnabled();

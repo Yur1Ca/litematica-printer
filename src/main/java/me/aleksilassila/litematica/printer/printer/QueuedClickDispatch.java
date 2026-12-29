@@ -29,6 +29,9 @@ final class QueuedClickDispatch {
         if (player == null) {
             return manager.finish(click, SendResult.NO_PLAYER);
         }
+        if (manager.look != null && !manager.look.isFinite()) {
+            return manager.finish(click, SendResult.INTERACTION_REJECTED);
+        }
         var runtime = click.source == ActionSource.PRINT ? RuntimeAccess.currentOrNull() : null;
         var guard = runtime == null || click.warehouseTarget != null ? null : runtime.inventorySwitchGuard();
         var printInventory = guard == null ? null : guard.printInventory();

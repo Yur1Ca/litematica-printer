@@ -14,6 +14,7 @@ import me.aleksilassila.litematica.printer.utils.minecraft.NetworkUtils;
 import me.aleksilassila.litematica.printer.utils.minecraft.PredictiveAction;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.game.ServerGamePacketListener;
 import net.minecraft.network.protocol.game.ServerboundMovePlayerPacket;
@@ -43,16 +44,28 @@ import me.aleksilassila.litematica.printer.core.runtime.FeatureLifecycle;
 import me.aleksilassila.litematica.printer.core.runtime.RuntimeEpoch;
 import me.aleksilassila.litematica.printer.enums.BlockMatchResult;
 import me.aleksilassila.litematica.printer.guide.guides.DoorGuide;
+import me.aleksilassila.litematica.printer.guide.Guides;
+import me.aleksilassila.litematica.printer.handler.handlers.print.FallingPlacementTracker;
+import me.aleksilassila.litematica.printer.handler.handlers.print.PrintPlacementExecutor;
+import me.aleksilassila.litematica.printer.integration.inventory.MaterialRequestCoordinator;
+import me.aleksilassila.litematica.printer.integration.inventory.PlayerInventoryProvider;
+import me.aleksilassila.litematica.printer.integration.litematica.LitematicaAdapter;
+import me.aleksilassila.litematica.printer.printer.MissingMaterialTracker;
+import me.aleksilassila.litematica.printer.utils.CooldownUtils;
+import me.aleksilassila.litematica.printer.utils.minecraft.FluidContainment;
 import net.minecraft.world.item.context.BlockPlaceContext;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.BedBlock;
 import net.minecraft.world.level.block.DoorBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+import net.minecraft.world.level.block.state.properties.BedPart;
 import net.minecraft.world.level.block.state.properties.DoorHingeSide;
 import net.minecraft.world.level.block.state.properties.DoubleBlockHalf;
 import java.util.HashMap;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.IntPredicate;
@@ -70,6 +83,106 @@ class PrintDispatchRegressionTest {
     @BeforeAll
     static void bootstrap() {
         BedrockPlacementRegressionTest.bootstrap();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"stairs", "piston", "auto", "manualOnly", "v2", "disabled", "bed"})
+    void precisionOmitsRotationOnlyForKnownV3Placements(String scenario) throws Exception {
+        try (var f = new DispatchFixture()) {
+            BedrockPlacementRegressionTest.set(f.client, net.minecraft.client.Minecraft.class, "gameDirectory", new java.io.File("."));
+            var protocol = fi.dy.masa.litematica.config.Configs.Generic.EASY_PLACE_PROTOCOL;
+            var previous = protocol.getOptionListValue();
+            boolean enabled = Configs.Print.EASY_PLACE_PROTOCOL.getBooleanValue();
+            boolean reserve = Configs.Print.PRINT_RESERVE_ITEMS.getBooleanValue();
+            boolean servux = setServux(!scenario.equals("manualOnly"));
+            try {
+                Configs.Print.PRINT_RESERVE_ITEMS.setBooleanValue(false);
+                Configs.Print.EASY_PLACE_PROTOCOL.setBooleanValue(!scenario.equals("disabled"));
+                protocol.setOptionListValue(switch (scenario) {
+                    case "auto" -> EasyPlaceProtocol.AUTO;
+                    case "v2" -> EasyPlaceProtocol.V2;
+                    default -> EasyPlaceProtocol.V3;
+                });
+                var goal = switch (scenario) {
+                    case "piston" -> Blocks.PISTON.defaultBlockState().setValue(BlockStateProperties.FACING, Direction.SOUTH);
+                    case "bed" -> BuiltInRegistries.BLOCK.stream().filter(BedBlock.class::isInstance)
+                            .findFirst().orElseThrow().defaultBlockState()
+                            .setValue(BlockStateProperties.HORIZONTAL_FACING, Direction.EAST)
+                            .setValue(BlockStateProperties.BED_PART, BedPart.FOOT);
+                    default -> Blocks.OAK_STAIRS.defaultBlockState().setValue(BlockStateProperties.HORIZONTAL_FACING, Direction.EAST);
+                };
+                var schematic = f.allocate(RailRepairRegressionTest.Schematic.class);
+                schematic.states = new HashMap<>();
+                schematic.states.put(TARGET, goal);
+                if (scenario.equals("bed")) {
+                    schematic.states.put(TARGET.east(), goal.setValue(BlockStateProperties.BED_PART, BedPart.HEAD));
+                }
+                f.level.blocks.clear();
+                f.level.blocks.put(TARGET.below(), Blocks.STONE.defaultBlockState());
+                f.client.player.getInventory().setItem(0, new ItemStack(goal.getBlock().asItem(), 16));
+                var context = new SchematicBlockContext(f.client, f.level, schematic, TARGET);
+                var action = new Guides().buildAction(context).orElseThrow();
+                assertNotNull(action.getPlayerLook());
+                var life = new FeatureLifecycle();
+                life.observe("print", true);
+                var broker = new ActionBroker(() -> RuntimeEpoch.INITIAL, () -> life, new ActionManager());
+                var adapter = new LitematicaAdapter();
+                var executor = new PrintPlacementExecutor(broker, new CooldownUtils(), f.runtime.inventorySwitchGuard(),
+                        f.runtime.hudStats(), new MissingMaterialTracker(), adapter, new FallingPlacementTracker(),
+                        new MaterialRequestCoordinator(List.of(new PlayerInventoryProvider(f.client))), new FluidContainment());
+                executor.execute(context, action, null);
+                var use = assertInstanceOf(ServerboundUseItemOnPacket.class, f.transport.packets.getLast());
+                if (!scenario.equals("disabled")) {
+                    var encoded = adapter.usePrecisionPlacement(TARGET, goal);
+                    assertNotNull(encoded);
+                    //#if MC >= 260300
+                    //$$ assertEquals(encoded, use.hitResult().getLocation());
+                    //#else
+                    assertEquals(encoded, use.getHitResult().getLocation());
+                    //#endif
+                }
+                boolean skip = List.of("stairs", "piston", "auto").contains(scenario);
+                assertEquals(skip ? 0 : 1, f.transport.packets.stream().filter(ServerboundMovePlayerPacket.Rot.class::isInstance).count());
+            } finally {
+                setServux(servux);
+                protocol.setOptionListValue(previous);
+                Configs.Print.EASY_PLACE_PROTOCOL.setBooleanValue(enabled);
+                Configs.Print.PRINT_RESERVE_ITEMS.setBooleanValue(reserve);
+            }
+        }
+    }
+
+    private static boolean setServux(boolean available) {
+        //#if MC >= 260400
+        //$$ boolean before = DataManager.getInstance().hasServuxServer();
+        //$$ DataManager.getInstance().setHasServuxServer(available);
+        //#else
+        boolean before = DataManager.hasServuxServer();
+        DataManager.setHasServuxServer(available);
+        //#endif
+        return before;
+    }
+
+    @Test
+    void invalidRotationCannotOverrideMovementOrDispatchAnUnaimedClick() throws Exception {
+        var previous = NetworkUtils.getScopedLookOverride();
+        try (var f = new DispatchFixture()) {
+            for (var invalid : List.of(new PlayerLook(10, Float.NaN), new PlayerLook(Float.POSITIVE_INFINITY, 5),
+                    new PlayerLook(0, Float.NEGATIVE_INFINITY))) {
+                f.queue(1);
+                f.manager.setLook(invalid);
+                assertNull(f.manager.getLook());
+                assertEquals(ActionManager.SendResult.INTERACTION_REJECTED, f.manager.sendQueue(f.client.player));
+                NetworkUtils.setScopedLookOverride(invalid);
+                assertNull(NetworkUtils.getScopedLookOverride());
+                NetworkUtils.sendLookPacket(f.client.player, invalid);
+                assertTrue(f.transport.packets.isEmpty());
+            }
+            f.queue(1);
+            assertEquals(ActionManager.SendResult.SENT, f.manager.sendQueue(f.client.player));
+        } finally {
+            NetworkUtils.setScopedLookOverride(previous);
+        }
     }
 
     @ParameterizedTest

@@ -14,6 +14,10 @@ public class PlayerLook {
         this.pitch = pitch;
     }
 
+    public boolean isFinite() {
+        return Float.isFinite(yaw) && Float.isFinite(pitch);
+    }
+
     public PlayerLook(Direction lookDirection) {
         this(DirectionUtils.getRequiredYaw(lookDirection), DirectionUtils.getRequiredPitch(lookDirection));
     }

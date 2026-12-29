@@ -119,6 +119,7 @@ public class NetworkUtils {
     }
 
     public static void sendLookPacket(LocalPlayer playerEntity, float lookYaw, float lookPitch) {
+        if (!Float.isFinite(lookYaw) || !Float.isFinite(lookPitch)) return;
         playerEntity.connection.send(new ServerboundMovePlayerPacket.Rot(
                 lookYaw,
                 lookPitch,
@@ -160,7 +161,7 @@ public class NetworkUtils {
     }
 
     public static void setScopedLookOverride(PlayerLook playerLook) {
-        scopedLookOverride = playerLook;
+        scopedLookOverride = playerLook != null && playerLook.isFinite() ? playerLook : null;
     }
 
     public static void clearScopedLookOverride() {

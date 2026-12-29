@@ -103,7 +103,8 @@ public class ActionManager {
 
     @Nullable
     public PlayerLook getLook() {
-        return this.look;
+        // Keep invalid input private until dispatch rejects the click. Never override vanilla movement with it.
+        return this.look != null && this.look.isFinite() ? this.look : null;
     }
 
     public void setLook(@Nullable PlayerLook look) {

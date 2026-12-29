@@ -4,6 +4,8 @@ import fi.dy.masa.litematica.world.SchematicWorldHandler;
 import me.aleksilassila.litematica.printer.printer.PrinterBox;
 import me.aleksilassila.litematica.printer.utils.mods.LitematicaUtils;
 import net.minecraft.core.BlockPos;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.StairBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.Vec3;
 
@@ -53,5 +55,13 @@ public final class LitematicaAdapter {
 
     public Vec3 usePrecisionPlacement(BlockPos pos, BlockState state) {
         return LitematicaUtils.usePrecisionPlacement(pos, state);
+    }
+
+    /** Only for an encoded hit. Beds, doors and attachments can depend on look before V3 decoding. */
+    public boolean canOmitPlacementLook(BlockState goal) {
+        return (goal.getBlock().getClass() == StairBlock.class || goal.is(Blocks.PISTON)
+                || goal.is(Blocks.STICKY_PISTON) || goal.is(Blocks.OBSERVER)
+                || goal.is(Blocks.DISPENSER) || goal.is(Blocks.DROPPER) || goal.is(Blocks.BARREL))
+                && LitematicaUtils.hasV3Decoder();
     }
 }

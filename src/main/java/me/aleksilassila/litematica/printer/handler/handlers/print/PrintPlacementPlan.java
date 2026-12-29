@@ -132,14 +132,19 @@ record PrintPlacementPlan(
         } else if (diodeSequence != null) {
             executor.actionBroker.onQueuedUseItemOnSent(sequence -> diodeSequence[0] = sequence);
         }
+        PlayerLook look = action.getPlayerLook();
         if (hitModifier != null && !passiveItemAdjustment && !(action instanceof IronTrapdoorDebugAction)) {
             executor.actionBroker.useProtocolHitModifier(hitModifier);
+            if (look != null && action.getClass() == Action.class && taskAction == null && !warehousePlace
+                    && context.currentState.isAir() && executor.litematica.canOmitPlacementLook(context.requiredState)) {
+                look = null;
+            }
         }
         if (action.requiresExactLook()) {
             executor.actionBroker.setWaitForHorizontalLook(false);
-            executor.actionBroker.setLook(action.getPlayerLook());
+            executor.actionBroker.setLook(look);
         } else {
-            executor.actionBroker.setLook(adjustHorizontalLook(action.getPlayerLook(), context));
+            executor.actionBroker.setLook(adjustHorizontalLook(look, context));
         }
         executor.actionBroker.setNeedWaitModifyLookFromAction(action.isNeedWaitModifyLook());
         boolean consumedEffectiveExecution = action.isConsumeEffectiveExecution();

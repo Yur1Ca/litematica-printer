@@ -61,7 +61,9 @@ public final class LitematicaAdapter {
     public boolean canOmitPlacementLook(BlockState goal) {
         return (goal.getBlock().getClass() == StairBlock.class || goal.is(Blocks.PISTON)
                 || goal.is(Blocks.STICKY_PISTON) || goal.is(Blocks.OBSERVER)
-                || goal.is(Blocks.DISPENSER) || goal.is(Blocks.DROPPER) || goal.is(Blocks.BARREL))
+                || goal.is(Blocks.DISPENSER) || goal.is(Blocks.DROPPER) || goal.is(Blocks.BARREL)
+                || goal.is(Blocks.RAIL) || goal.is(Blocks.POWERED_RAIL)
+                || goal.is(Blocks.DETECTOR_RAIL) || goal.is(Blocks.ACTIVATOR_RAIL))
                 && LitematicaUtils.hasV3Decoder();
     }
 }

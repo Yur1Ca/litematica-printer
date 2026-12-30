@@ -34,6 +34,7 @@ import net.minecraft.world.phys.Vec3;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
@@ -63,6 +64,7 @@ import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.level.block.state.properties.BedPart;
 import net.minecraft.world.level.block.state.properties.DoorHingeSide;
 import net.minecraft.world.level.block.state.properties.DoubleBlockHalf;
+import net.minecraft.world.level.block.state.properties.RailShape;
 import java.util.HashMap;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -86,8 +88,13 @@ class PrintDispatchRegressionTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"stairs", "piston", "auto", "manualOnly", "v2", "disabled", "bed"})
-    void precisionOmitsRotationOnlyForKnownV3Placements(String scenario) throws Exception {
+    @CsvSource({
+            "stairs, v3, true", "piston, v3, true", "observer, v3, true", "bed, v3, false",
+            "stairs, auto, true", "stairs, manualOnly, false", "stairs, v2, false", "stairs, disabled, false",
+            "rail, v3, true", "powered, auto, true", "detector, v3, true", "activator, v3, true",
+            "rail, manualOnly, false", "rail, v2, false", "rail, disabled, false"
+    })
+    void precisionOmitsRotationOnlyForKnownV3Placements(String block, String scenario, boolean skip) throws Exception {
         try (var f = new DispatchFixture()) {
             BedrockPlacementRegressionTest.set(f.client, net.minecraft.client.Minecraft.class, "gameDirectory", new java.io.File("."));
             var protocol = fi.dy.masa.litematica.config.Configs.Generic.EASY_PLACE_PROTOCOL;
@@ -103,18 +110,25 @@ class PrintDispatchRegressionTest {
                     case "v2" -> EasyPlaceProtocol.V2;
                     default -> EasyPlaceProtocol.V3;
                 });
-                var goal = switch (scenario) {
+                var goal = switch (block) {
                     case "piston" -> Blocks.PISTON.defaultBlockState().setValue(BlockStateProperties.FACING, Direction.SOUTH);
+                    case "observer" -> Blocks.OBSERVER.defaultBlockState().setValue(BlockStateProperties.FACING, Direction.SOUTH);
+                    case "rail" -> Blocks.RAIL.defaultBlockState().setValue(BlockStateProperties.RAIL_SHAPE, RailShape.EAST_WEST);
+                    case "powered" -> Blocks.POWERED_RAIL.defaultBlockState()
+                            .setValue(BlockStateProperties.RAIL_SHAPE_STRAIGHT, RailShape.ASCENDING_EAST);
+                    case "detector" -> Blocks.DETECTOR_RAIL.defaultBlockState();
+                    case "activator" -> Blocks.ACTIVATOR_RAIL.defaultBlockState();
                     case "bed" -> BuiltInRegistries.BLOCK.stream().filter(BedBlock.class::isInstance)
                             .findFirst().orElseThrow().defaultBlockState()
                             .setValue(BlockStateProperties.HORIZONTAL_FACING, Direction.EAST)
                             .setValue(BlockStateProperties.BED_PART, BedPart.FOOT);
-                    default -> Blocks.OAK_STAIRS.defaultBlockState().setValue(BlockStateProperties.HORIZONTAL_FACING, Direction.EAST);
+                    case "stairs" -> Blocks.OAK_STAIRS.defaultBlockState().setValue(BlockStateProperties.HORIZONTAL_FACING, Direction.EAST);
+                    default -> throw new IllegalArgumentException(block);
                 };
                 var schematic = f.allocate(RailRepairRegressionTest.Schematic.class);
                 schematic.states = new HashMap<>();
                 schematic.states.put(TARGET, goal);
-                if (scenario.equals("bed")) {
+                if (block.equals("bed")) {
                     schematic.states.put(TARGET.east(), goal.setValue(BlockStateProperties.BED_PART, BedPart.HEAD));
                 }
                 f.level.blocks.clear();
@@ -132,8 +146,10 @@ class PrintDispatchRegressionTest {
                         new MaterialRequestCoordinator(List.of(new PlayerInventoryProvider(f.client))), new FluidContainment());
                 executor.execute(context, action, null);
                 var use = assertInstanceOf(ServerboundUseItemOnPacket.class, f.transport.packets.getLast());
-                if (!scenario.equals("disabled")) {
-                    var encoded = adapter.usePrecisionPlacement(TARGET, goal);
+                var encoded = adapter.usePrecisionPlacement(TARGET, goal);
+                if (scenario.equals("disabled") || (scenario.equals("v2") && block.equals("rail"))) {
+                    assertNull(encoded);
+                } else {
                     assertNotNull(encoded);
                     //#if MC >= 260300
                     //$$ assertEquals(encoded, use.hitResult().getLocation());
@@ -141,7 +157,6 @@ class PrintDispatchRegressionTest {
                     assertEquals(encoded, use.getHitResult().getLocation());
                     //#endif
                 }
-                boolean skip = List.of("stairs", "piston", "auto").contains(scenario);
                 assertEquals(skip ? 0 : 1, f.transport.packets.stream().filter(ServerboundMovePlayerPacket.Rot.class::isInstance).count());
             } finally {
                 setServux(servux);

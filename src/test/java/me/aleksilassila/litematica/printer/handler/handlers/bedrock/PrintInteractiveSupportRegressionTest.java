@@ -27,6 +27,7 @@ import me.aleksilassila.litematica.printer.printer.ActionManager;
 import me.aleksilassila.litematica.printer.printer.MissingMaterialTracker;
 import me.aleksilassila.litematica.printer.printer.PlayerLook;
 import me.aleksilassila.litematica.printer.printer.SchematicBlockContext;
+import me.aleksilassila.litematica.printer.printer.action.Action;
 import me.aleksilassila.litematica.printer.printer.action.ActionPort;
 import me.aleksilassila.litematica.printer.runtime.PrinterRuntime;
 import me.aleksilassila.litematica.printer.utils.CooldownUtils;
@@ -46,6 +47,7 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.ai.attributes.AttributeMap;
 import net.minecraft.world.entity.ai.attributes.Attributes;
+import net.minecraft.world.entity.player.Input;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
@@ -109,7 +111,7 @@ class PrintInteractiveSupportRegressionTest {
             f.execute();
             assertEquals(TARGET.below(), f.dispatch.hits.get(0).getBlockPos());
             assertEquals(Direction.UP, f.dispatch.hits.get(0).getDirection());
-            assertFalse(f.dispatch.sneakingAtUse.get(0));
+            assertFalse(f.dispatch.shiftFlagAtUse.get(0));
 
             f.resetCapture();
             f.move(-20.0D);
@@ -117,7 +119,7 @@ class PrintInteractiveSupportRegressionTest {
             assertEquals(TARGET.below(), f.dispatch.hits.get(0).getBlockPos(),
                     "A view-preferred button must not outrank an available noninteractive support");
             assertEquals(Direction.UP, f.dispatch.hits.get(0).getDirection());
-            assertFalse(f.dispatch.sneakingAtUse.get(0));
+            assertFalse(f.dispatch.shiftFlagAtUse.get(0));
         }
     }
 
@@ -162,7 +164,7 @@ class PrintInteractiveSupportRegressionTest {
             var hit = f.dispatch.hits.getFirst();
             assertEquals(BUTTON, hit.getBlockPos());
             assertEquals(TARGET, f.serverPlacementPosition(hit));
-            assertTrue(f.dispatch.sneakingAtUse.getFirst());
+            assertTrue(f.dispatch.shiftFlagAtUse.getFirst());
         }
     }
 
@@ -323,7 +325,7 @@ class PrintInteractiveSupportRegressionTest {
                             net.minecraft.network.chat.Component.literal("custom"));
                     inventory.setItem(0, held);
                 }
-                if (scenario.equals("sneaking")) f.client.player.setShiftKeyDown(true);
+                if (scenario.equals("sneaking")) f.pressShift();
                 if (scenario.equals("changedHand")) f.beforeSend = () -> inventory.setItem(0, new ItemStack(Items.STONE));
             }
 
@@ -362,6 +364,64 @@ class PrintInteractiveSupportRegressionTest {
     }
 
     @ParameterizedTest @ValueSource(booleans = {false, true})
+    void airPlacementIgnoresAnUnclickedHopperButHonorsForcedSneak(boolean forced) throws Exception {
+        try (var f = new ClickFixture(Blocks.AIR.defaultBlockState())) {
+            Configs.Print.PLACE_IN_AIR.setBooleanValue(true);
+            Configs.Print.PRINT_FORCED_SNEAK.setBooleanValue(forced);
+            f.level.blocks.put(TARGET.above(), Blocks.HOPPER.defaultBlockState());
+            f.move(-2);
+            f.execute();
+            assertEquals(TARGET, f.dispatch.hits.getFirst().getBlockPos());
+            assertEquals(forced ? 3 : 1, f.transport.packets.size());
+            assertInstanceOf(ServerboundUseItemOnPacket.class, f.transport.packets.get(forced ? 1 : 0));
+            if (forced) {
+                assertTrue(assertInstanceOf(ServerboundPlayerInputPacket.class, f.transport.packets.getFirst()).input().shift());
+                assertFalse(assertInstanceOf(ServerboundPlayerInputPacket.class, f.transport.packets.getLast()).input().shift());
+            }
+        }
+    }
+
+    @ParameterizedTest @ValueSource(booleans = {false, true})
+    void placingStonePreservesHeldShiftWithoutReleasingAndRepressingIt(boolean inAir) throws Exception {
+        try (var f = new ClickFixture(Blocks.STONE.defaultBlockState())) {
+            Configs.Print.PLACE_IN_AIR.setBooleanValue(inAir);
+            f.move(-2);
+            f.pressShift();
+            f.execute();
+            assertEquals(inAir ? TARGET : BUTTON, f.dispatch.hits.getFirst().getBlockPos());
+            assertEquals(1, f.transport.packets.size());
+            assertInstanceOf(ServerboundUseItemOnPacket.class, f.transport.packets.getFirst());
+            assertTrue(f.dispatch.shiftFlagAtUse.getFirst());
+            assertTrue(f.client.player.isShiftKeyDown());
+        }
+    }
+
+    @ParameterizedTest @ValueSource(booleans = {false, true})
+    void specialSupportAndExplicitNonSneakingUseKeepTheOriginalShiftSequence(boolean explicit) throws Exception {
+        try (var f = new ClickFixture(Blocks.PISTON.defaultBlockState())) {
+            Configs.Print.PLACE_IN_AIR.setBooleanValue(explicit);
+            f.move(-2);
+            f.pressShift();
+            var held = f.client.player.input.keyPresses;
+            if (explicit) {
+                var context = new SchematicBlockContext(f.client, f.level, f.schematic, TARGET);
+                f.executor.execute(context, new Action().setShift(false), null);
+            } else {
+                f.execute();
+                assertEquals(BUTTON, f.dispatch.hits.getFirst().getBlockPos());
+            }
+            assertEquals(3, f.transport.packets.size());
+            assertEquals(new Input(true, false, false, true, false, false, false),
+                    assertInstanceOf(ServerboundPlayerInputPacket.class, f.transport.packets.getFirst()).input());
+            assertInstanceOf(ServerboundUseItemOnPacket.class, f.transport.packets.get(1));
+            assertEquals(held, assertInstanceOf(ServerboundPlayerInputPacket.class, f.transport.packets.getLast()).input());
+            assertEquals(held, f.dispatch.inputAtUse);
+            assertFalse(f.dispatch.shiftFlagAtUse.getFirst());
+            assertTrue(((SneakPlayer) f.client.player).shiftFlag);
+        }
+    }
+
+    @ParameterizedTest @ValueSource(booleans = {false, true})
     void anUnavoidableButtonSupportIsSneakedBeforeTheUseAndRestoredAfterwards(boolean wooden) throws Exception {
         try (var f = new ClickFixture((wooden ? Blocks.OAK_BUTTON : Blocks.STONE_BUTTON).defaultBlockState())) {
             f.move(-20.0D);
@@ -370,29 +430,34 @@ class PrintInteractiveSupportRegressionTest {
             assertEquals(Direction.NORTH, f.dispatch.hits.get(0).getDirection());
             assertEquals(TARGET, f.serverPlacementPosition(f.dispatch.hits.get(0)),
                     "The selected support face still resolves to the requested ghost coordinate");
-            assertTrue(f.dispatch.sneakingAtUse.get(0), "The click must bypass the button interaction before placing the item");
+            assertTrue(f.dispatch.shiftFlagAtUse.get(0));
+            assertFalse(f.dispatch.inputAtUse.shift(), "Simulated sneaking must not press the player's descent key");
             assertEquals(3, f.transport.packets.size());
             assertTrue(assertInstanceOf(ServerboundPlayerInputPacket.class, f.transport.packets.get(0)).input().shift());
             assertInstanceOf(ServerboundUseItemOnPacket.class, f.transport.packets.get(1));
             assertFalse(assertInstanceOf(ServerboundPlayerInputPacket.class, f.transport.packets.get(2)).input().shift());
-            assertFalse(f.client.player.isShiftKeyDown(), "Packet sneaking restores the original player state");
+            assertFalse(((SneakPlayer) f.client.player).shiftFlag);
+            assertFalse(f.client.player.isShiftKeyDown());
         }
     }
 
     private static class SneakPlayer extends TestPlayer {
-        boolean shift;
-        @Override public boolean isShiftKeyDown() { return this.shift; }
-        @Override public void setShiftKeyDown(boolean shift) { this.shift = shift; }
+        // LocalPlayer reads the physical input. Entity.setShiftKeyDown only writes the shared flag.
+        boolean shiftFlag;
+        @Override public boolean isShiftKeyDown() { return input.keyPresses.shift(); }
+        @Override public void setShiftKeyDown(boolean shift) { this.shiftFlag = shift; }
     }
 
     private static class ClickGameMode extends TestGameMode {
         ClickFixture fixture;
-        List<Boolean> sneakingAtUse;
+        List<Boolean> shiftFlagAtUse;
+        Input inputAtUse;
         @Override public InteractionResult litematica_printer$useItemOn(boolean prediction, InteractionHand hand, BlockHitResult hit) {
             assertTrue(prediction);
             assertEquals(InteractionHand.MAIN_HAND, hand);
             this.hits.add(hit);
-            this.sneakingAtUse.add(this.fixture.client.player.isShiftKeyDown());
+            this.shiftFlagAtUse.add(((SneakPlayer) this.fixture.client.player).shiftFlag);
+            this.inputAtUse = this.fixture.client.player.input.keyPresses;
             this.fixture.connection.send(new ServerboundUseItemOnPacket(hand, hit, this.hits.size()));
             return InteractionResult.PASS;
         }
@@ -455,7 +520,7 @@ class PrintInteractiveSupportRegressionTest {
             dispatch = allocate(ClickGameMode.class);
             dispatch.fixture = this;
             dispatch.hits = new ArrayList<>();
-            dispatch.sneakingAtUse = new ArrayList<>();
+            dispatch.shiftFlagAtUse = new ArrayList<>();
             client.gameMode = dispatch;
             ActionPort port = (ActionPort) Proxy.newProxyInstance(getClass().getClassLoader(), new Class<?>[]{ActionPort.class},
                     (proxy, method, args) -> switch (method.getName()) {
@@ -495,6 +560,10 @@ class PrintInteractiveSupportRegressionTest {
         }
 
         void move(double z) throws Exception { set(client.player, Entity.class, "position", new Vec3(0.5, 64, z)); }
+        void pressShift() {
+            client.player.input.keyPresses = new Input(true, false, false, true, false, true, false);
+            client.player.setShiftKeyDown(true);
+        }
         void bindSchematic() throws Exception { schematicField.set(SchematicWorldHandler.INSTANCE, schematic); }
         void execute() {
             assertTrue(ConfigUtils.canInteracted(TARGET), "The ghost is legal with the player's modified reach and reach checking enabled");
@@ -513,7 +582,8 @@ class PrintInteractiveSupportRegressionTest {
         }
         void resetCapture() {
             dispatch.hits.clear();
-            dispatch.sneakingAtUse.clear();
+            dispatch.shiftFlagAtUse.clear();
+            dispatch.inputAtUse = null;
             transport.packets.clear();
         }
         @Override public void close() throws Exception {

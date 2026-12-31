@@ -21,6 +21,7 @@ import me.aleksilassila.litematica.printer.utils.minecraft.DirectionUtils;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -62,7 +63,7 @@ record PrintPlacementPlan(
         int rejectedIceNonce
 ) {
     PrintPlacementResult send(boolean passiveItemAdjustment) {
-        boolean useShift = getUseShift(context, action, side, requiredItems);
+        boolean useShift = useShiftForPlacement();
         if (!action.queueAction(executor.actionBroker, blockPos, side, useShift, context.client.player, requiredItems)) {
             executor.hudStats.recordDeferred(HudStatsManager.Mode.PRINT, HudStatus.ACTION_QUEUE_BUSY);
             return PrintPlacementResult.cancelled(true);
@@ -298,6 +299,31 @@ record PrintPlacementPlan(
                 || WaterPlacementRules.canReachIceFace(player, support, side.getOpposite()))
                 && Action.isUsableSupport(context.level, support, context.level.getBlockState(support))
                 && collisionFree.getAsBoolean();
+    }
+
+    private boolean useShiftForPlacement() {
+        Block block = context.requiredState.getBlock();
+        if (action.getClass() == Action.class && action.getShift() == null && taskAction == null
+                && !warehousePlace && context.currentState.isAir() && requiredItems.length == 1
+                && requiredItems[0] == block.asItem()) {
+            boolean support = action.clicksSupportBlock();
+            if (!player.isShiftKeyDown()) {
+                // A direct air click never uses the adjacent device.
+                if (!support) return Configs.Print.PRINT_FORCED_SNEAK.getBooleanValue();
+            } else if (canKeepShift(block) && (!support
+                    || context.level.getBlockState(blockPos.relative(side)).getBlock().getClass() == Block.class)) {
+                return true;
+            }
+        }
+        return getUseShift(context, action, side, requiredItems);
+    }
+
+    private boolean canKeepShift(Block block) {
+        // A look wait could outlive the physical key press.
+        if (action.isNeedWaitModifyLook() && hitModifier == null) return false;
+        return requiredItems[0].getClass() == BlockItem.class
+                && (block.getClass() == Block.class || block == Blocks.OBSERVER || block == Blocks.RAIL
+                || block == Blocks.POWERED_RAIL || block == Blocks.DETECTOR_RAIL || block == Blocks.ACTIVATOR_RAIL);
     }
 
     private static boolean getUseShift(SchematicBlockContext context, Action action, Direction side, Item[] items) {
